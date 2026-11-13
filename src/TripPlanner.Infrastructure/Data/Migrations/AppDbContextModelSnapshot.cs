@@ -118,6 +118,9 @@ namespace TripPlanner.Infrastructure.Data.Migrations
                     b.Property<string>("FromPlace")
                         .HasColumnType("text");
 
+                    b.Property<string>("Notes")
+                        .HasColumnType("text");
+
                     b.Property<string>("OvernightCity")
                         .HasColumnType("text");
 

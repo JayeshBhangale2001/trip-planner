@@ -127,6 +127,7 @@ public sealed class TripTools(TripWriteService writes, TripQueryService queries,
         string? to_place = null,
         string? overnight_city = null,
         string? summary = null,
+        [Description("Longer notes for this day. Markdown links are shown in the itinerary.")] string? notes = null,
         decimal? drive_km_est = null,
         decimal? drive_hrs_est = null,
         long? expected_version = null,
@@ -141,6 +142,7 @@ public sealed class TripTools(TripWriteService writes, TripQueryService queries,
             ToPlace = to_place,
             OvernightCity = overnight_city,
             Summary = summary,
+            Notes = notes,
             DriveKmEst = drive_km_est,
             DriveHrsEst = drive_hrs_est
         }, cancellationToken));
@@ -319,18 +321,19 @@ public sealed class TripTools(TripWriteService writes, TripQueryService queries,
         }, cancellationToken));
 
     [McpServerTool(Name = "add_link", Idempotent = true, Destructive = false, UseStructuredContent = true)]
-    [Description("Save a map, booking, operator, or flight-search link. The same URL is not stored twice. Prefer build_map_links for multi-stop driving directions.")]
+    [Description("Save a link on a trip, day, stop, route, or place. The same URL can be attached to different items. The same URL on the same item is stored once. Set reattach=true to move an existing URL onto a new item instead of adding another copy.")]
     public Task<WriteResult> AddLink(
         string trip_id,
         string idempotency_key,
         string url,
         RequestContext<CallToolRequestParams> context,
         string? label = null,
-        [Description("map, booking, flight, operator, or info.")] string? kind = null,
-        string? entity_type = null,
+        [Description("map, photo, image, history, flight, booking, operator, or info.")] string? kind = null,
+        [Description("day, stop, route, place, or trip.")] string? entity_type = null,
         string? entity_id = null,
         int? part = null,
         int? part_count = null,
+        [Description("Move an existing copy of this URL onto entity_type/entity_id.")] bool? reattach = null,
         long? expected_version = null,
         SourceInput? source = null,
         CancellationToken cancellationToken = default) =>
@@ -342,7 +345,8 @@ public sealed class TripTools(TripWriteService writes, TripQueryService queries,
             EntityType = entity_type,
             EntityId = entity_id is null ? null : ParseId(entity_id, "entity_id"),
             Part = part,
-            PartCount = part_count
+            PartCount = part_count,
+            Reattach = reattach
         }, cancellationToken));
 
     [McpServerTool(Name = "add_note", Idempotent = true, Destructive = false, UseStructuredContent = true)]
@@ -409,6 +413,151 @@ public sealed class TripTools(TripWriteService writes, TripQueryService queries,
         _ = trip_id;
         return Guard(() => writes.ResolveSuggestionAsync(Ctx("resolve_suggestion", idempotency_key, null, source, context), ParseId(suggestion_id, "suggestion_id"), action, cancellationToken));
     }
+
+    [McpServerTool(Name = "update_day", Idempotent = true, Destructive = false, UseStructuredContent = true)]
+    [Description("Update one existing day by day_number. Use this to set only the date, notes, or title without rewriting the rest of the day. Same behavior as add_day when the day already exists.")]
+    public Task<WriteResult> UpdateDay(
+        string trip_id,
+        string idempotency_key,
+        int day_number,
+        RequestContext<CallToolRequestParams> context,
+        string? title = null,
+        [Description("yyyy-MM-dd or an ISO date-time. Only the calendar day is stored.")] string? date = null,
+        string? from_place = null,
+        string? to_place = null,
+        string? overnight_city = null,
+        string? summary = null,
+        string? notes = null,
+        decimal? drive_km_est = null,
+        decimal? drive_hrs_est = null,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default) =>
+        Guard(() => writes.AddDayAsync(Ctx("update_day", idempotency_key, expected_version, source, context), ParseId(trip_id, "trip_id"), new AddDayRequest
+        {
+            DayNumber = day_number,
+            Title = title,
+            Date = date,
+            FromPlace = from_place,
+            ToPlace = to_place,
+            OvernightCity = overnight_city,
+            Summary = summary,
+            Notes = notes,
+            DriveKmEst = drive_km_est,
+            DriveHrsEst = drive_hrs_est
+        }, cancellationToken));
+
+    [McpServerTool(Name = "update_link", Idempotent = true, Destructive = false, UseStructuredContent = true)]
+    [Description("Change a link's label, kind, or which day, stop, route, or place it is attached to. Use clear_attachment=true to make it a trip-level link.")]
+    public Task<WriteResult> UpdateLink(
+        string trip_id,
+        string idempotency_key,
+        string link_id,
+        RequestContext<CallToolRequestParams> context,
+        string? label = null,
+        string? kind = null,
+        string? entity_type = null,
+        string? entity_id = null,
+        bool? clear_attachment = null,
+        string? url = null,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default) =>
+        Guard(() => writes.UpdateLinkAsync(Ctx("update_link", idempotency_key, expected_version, source, context), ParseId(trip_id, "trip_id"), new UpdateLinkRequest
+        {
+            LinkId = ParseId(link_id, "link_id"),
+            Label = label,
+            Kind = kind,
+            EntityType = entity_type,
+            EntityId = entity_id is null ? null : ParseId(entity_id, "entity_id"),
+            ClearAttachment = clear_attachment == true,
+            Url = url
+        }, cancellationToken));
+
+    [McpServerTool(Name = "delete_link", Idempotent = true, Destructive = true, UseStructuredContent = true)]
+    [Description("Remove a link by id, every link attached to one day/stop/route/place, or unattached trip-level links (unattached=true). Records who deleted it.")]
+    public Task<WriteResult> DeleteLink(
+        string trip_id,
+        string idempotency_key,
+        RequestContext<CallToolRequestParams> context,
+        string? link_id = null,
+        string? entity_type = null,
+        string? entity_id = null,
+        [Description("Delete links that are not attached to a day, stop, place, or route.")] bool? unattached = null,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default) =>
+        Guard(() => writes.DeleteLinksAsync(Ctx("delete_link", idempotency_key, expected_version, source, context), ParseId(trip_id, "trip_id"), new DeleteLinkRequest
+        {
+            LinkId = link_id is null ? null : ParseId(link_id, "link_id"),
+            EntityType = entity_type,
+            EntityId = entity_id is null ? null : ParseId(entity_id, "entity_id"),
+            Unattached = unattached
+        }, cancellationToken));
+
+    [McpServerTool(Name = "delete_stop", Idempotent = true, Destructive = true, UseStructuredContent = true)]
+    [Description("Remove one stop from a day. Later stops are renumbered. Records who deleted it.")]
+    public Task<WriteResult> DeleteStop(
+        string trip_id,
+        string idempotency_key,
+        string stop_id,
+        RequestContext<CallToolRequestParams> context,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default)
+    {
+        _ = trip_id;
+        return Guard(() => writes.DeleteStopAsync(Ctx("delete_stop", idempotency_key, expected_version, source, context), ParseId(stop_id, "stop_id"), cancellationToken));
+    }
+
+    [McpServerTool(Name = "delete_note", Idempotent = true, Destructive = true, UseStructuredContent = true)]
+    [Description("Remove one note. Records who deleted it.")]
+    public Task<WriteResult> DeleteNote(
+        string trip_id,
+        string idempotency_key,
+        string note_id,
+        RequestContext<CallToolRequestParams> context,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default)
+    {
+        _ = trip_id;
+        return Guard(() => writes.DeleteNoteAsync(Ctx("delete_note", idempotency_key, expected_version, source, context), ParseId(note_id, "note_id"), cancellationToken));
+    }
+
+    [McpServerTool(Name = "delete_place", Idempotent = true, Destructive = true, UseStructuredContent = true)]
+    [Description("Remove one place. Records who deleted it. Links already attached to the place are left in place until you delete them.")]
+    public Task<WriteResult> DeletePlace(
+        string trip_id,
+        string idempotency_key,
+        string place_id,
+        RequestContext<CallToolRequestParams> context,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default)
+    {
+        _ = trip_id;
+        return Guard(() => writes.DeletePlaceAsync(Ctx("delete_place", idempotency_key, expected_version, source, context), ParseId(place_id, "place_id"), cancellationToken));
+    }
+
+    [McpServerTool(Name = "reorder_stops", Idempotent = true, Destructive = false, UseStructuredContent = true)]
+    [Description("Set the order of stops on a day. Pass stop ids in the new order. Stops you omit stay after the ones you list, in their previous order.")]
+    public Task<WriteResult> ReorderStops(
+        string trip_id,
+        string idempotency_key,
+        RequestContext<CallToolRequestParams> context,
+        List<string>? stop_ids = null,
+        int? day_number = null,
+        string? day_id = null,
+        long? expected_version = null,
+        SourceInput? source = null,
+        CancellationToken cancellationToken = default) =>
+        Guard(() => writes.ReorderStopsAsync(Ctx("reorder_stops", idempotency_key, expected_version, source, context), ParseId(trip_id, "trip_id"), new ReorderStopsRequest
+        {
+            DayNumber = day_number,
+            DayId = day_id is null ? null : ParseId(day_id, "day_id"),
+            StopIds = stop_ids?.Select(id => ParseId(id, "stop_ids")).ToList()
+        }, cancellationToken));
 
     private WriteContext Ctx(string tool, string key, long? expected, SourceInput? source, RequestContext<CallToolRequestParams> context)
     {

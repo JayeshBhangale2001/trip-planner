@@ -91,6 +91,10 @@ h1 input:focus, h3 input:focus, .ghost:focus { outline: 2px solid #e7c089; backg
 .trail span { background: var(--paper); border-radius: 999px; padding: 0.15rem 0.6rem; }
 .links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .links a { background: var(--saffron-soft); color: #6d3b0c; text-decoration: none; border-radius: 10px; padding: 0.35rem 0.65rem; }
+.link-group { margin: 0.45rem 0; }
+.link-group .kicker { margin-bottom: 0.2rem; }
+.md a { color: var(--pine); }
+.stop .btn, .stop .btn-quiet, .card .btn { width: auto; margin: 0.25rem 0.25rem 0 0; }
 
 label { display: block; font-weight: 600; margin: 0.7rem 0 0.25rem; }
 input, select, textarea { width: 100%; border: 1px solid var(--line); background: white; border-radius: 10px; padding: 0.5rem 0.65rem; }

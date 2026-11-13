@@ -50,7 +50,7 @@ public class StructuredContentSchemaTests
         using var provider = services.BuildServiceProvider();
         var names = provider.GetServices<McpServerTool>().Select(tool => tool.ProtocolTool.Name).OrderBy(name => name).ToArray();
         Assert.Equal(
-            ["add_day", "add_link", "add_note", "add_package_quote", "add_place", "add_route_option", "add_stop", "build_map_links", "create_trip", "get_trip", "list_suggestions", "list_trips", "resolve_suggestion", "search", "update_stop", "update_trip"],
+            ["add_day", "add_link", "add_note", "add_package_quote", "add_place", "add_route_option", "add_stop", "build_map_links", "create_trip", "delete_link", "delete_note", "delete_place", "delete_stop", "get_trip", "list_suggestions", "list_trips", "reorder_stops", "resolve_suggestion", "search", "update_day", "update_link", "update_stop", "update_trip"],
             names);
     }
 

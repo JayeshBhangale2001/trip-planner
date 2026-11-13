@@ -8,7 +8,7 @@ using TripPlanner.Infrastructure.Data;
 
 namespace TripPlanner.Infrastructure.Trips;
 
-public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifier)
+public sealed partial class TripWriteService(AppDbContext db, ITripChangeNotifier notifier)
 {
     private static readonly HashSet<string> TripStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -107,6 +107,7 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
             draft.SetDecimal("driveHrsEst", created ? null : day.DriveHrsEst, request.DriveHrsEst, value => day.DriveHrsEst = value);
             draft.Set("overnightCity", created ? null : day.OvernightCity, Clean(request.OvernightCity), value => day.OvernightCity = value);
             draft.Set("summary", created ? null : day.Summary, Clean(request.Summary), value => day.Summary = value);
+            draft.Set("notes", created ? null : day.Notes, request.Notes is null ? null : request.Notes.Trim(), value => day.Notes = value);
             if (created && string.IsNullOrWhiteSpace(day.Title))
             {
                 day.Title = $"Day {day.DayNumber}";
@@ -141,7 +142,7 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
                 CreatedAt = now,
                 CreatedByActorId = ctx.Actor.Id,
                 CreatedByName = ctx.Actor.Name,
-                Seq = request.Position ?? (existing.Count == 0 ? 1 : existing.Max(item => item.Seq) + 1),
+                Seq = existing.Count + 1,
                 Name = name,
                 Category = "sight",
                 Status = "planned"
@@ -158,9 +159,9 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
             draft.Set("plannedTime", created ? null : stop.PlannedTime, Clean(request.PlannedTime), value => stop.PlannedTime = value);
             draft.SetInt("durationMin", created ? null : stop.DurationMin, request.DurationMin, value => stop.DurationMin = value);
             draft.Set("notes", created ? null : stop.Notes, Clean(request.Notes), value => stop.Notes = value);
-            if (request.Position is int position)
+            if (created || request.Position is not null)
             {
-                draft.Set("seq", created ? null : stop.Seq.ToString(CultureInfo.InvariantCulture), position.ToString(CultureInfo.InvariantCulture), value => stop.Seq = int.Parse(value, CultureInfo.InvariantCulture));
+                PlaceStop(existing, stop, request.Position ?? existing.Count + 1);
             }
 
             stop.SourceId = source.Id;
@@ -199,7 +200,8 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
 
             if (request.Position is int position)
             {
-                draft.Set("seq", stop.Seq.ToString(CultureInfo.InvariantCulture), position.ToString(CultureInfo.InvariantCulture), value => stop.Seq = int.Parse(value, CultureInfo.InvariantCulture));
+                var siblings = await db.Stops.Where(item => item.DayId == stop.DayId).ToListAsync(ct);
+                PlaceStop(siblings, stop, position);
             }
 
             stop.SourceId = source.Id;
@@ -402,20 +404,36 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
                 return conflict;
             }
 
-            var existing = await db.Links.FirstOrDefaultAsync(link => link.TripId == trip.Id && link.Url == url, ct);
-            if (existing is not null)
+            var entityType = Clean(request.EntityType)?.ToLowerInvariant();
+            var sameTarget = await db.Links.FirstOrDefaultAsync(link =>
+                link.TripId == trip.Id && link.Url == url && link.EntityType == entityType && link.EntityId == request.EntityId, ct);
+            if (sameTarget is not null)
             {
+                if (request.Reattach == true)
+                {
+                    return await MoveLinkAsync(ctx, trip, sameTarget, entityType, request.EntityId, Clean(request.Label), Clean(request.Kind)?.ToLowerInvariant(), ct);
+                }
+
                 return new WriteResult
                 {
                     Status = "applied",
                     EntityType = "link",
-                    EntityId = existing.Id,
-                    Version = existing.Version,
+                    EntityId = sameTarget.Id,
+                    Version = sameTarget.Version,
                     TripVersion = trip.Version,
                     TripId = trip.Id,
-                    WebUrl = Web(ctx, trip.Id, "#routes"),
-                    Summary = "Link already saved."
+                    WebUrl = Web(ctx, trip.Id, "#itinerary"),
+                    Summary = "Link already saved on this item."
                 };
+            }
+
+            if (request.Reattach == true)
+            {
+                var previous = await db.Links.FirstOrDefaultAsync(link => link.TripId == trip.Id && link.Url == url, ct);
+                if (previous is not null)
+                {
+                    return await MoveLinkAsync(ctx, trip, previous, entityType, request.EntityId, Clean(request.Label), Clean(request.Kind)?.ToLowerInvariant(), ct);
+                }
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -424,7 +442,7 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
             {
                 Id = Guid.CreateVersion7(),
                 TripId = trip.Id,
-                EntityType = Clean(request.EntityType),
+                EntityType = entityType,
                 EntityId = request.EntityId,
                 Kind = Clean(request.Kind)?.ToLowerInvariant() ?? "info",
                 Label = Clean(request.Label) ?? url,

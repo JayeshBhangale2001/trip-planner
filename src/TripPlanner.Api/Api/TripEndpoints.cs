@@ -93,8 +93,26 @@ public static class TripEndpoints
         api.MapPatch("/stops/{id:guid}", async (HttpContext http, TripWriteService writes, Guid id, UpdateStopRequest body, CancellationToken ct) =>
             FromWrite(await writes.UpdateStopAsync(Context(http, "update_stop"), id, body, ct)));
 
+        api.MapDelete("/stops/{id:guid}", async (HttpContext http, TripWriteService writes, Guid id, CancellationToken ct) =>
+            FromWrite(await writes.DeleteStopAsync(Context(http, "delete_stop"), id, ct)));
+
+        api.MapPost("/days/{dayId:guid}/stops/reorder", async (HttpContext http, TripWriteService writes, AppDbContext db, Guid dayId, ReorderStopsRequest body, CancellationToken ct) =>
+        {
+            var tripId = await db.Days.Where(day => day.Id == dayId).Select(day => day.TripId).FirstOrDefaultAsync(ct);
+            if (tripId == Guid.Empty)
+            {
+                throw new TripException("Day not found.");
+            }
+
+            body.DayId = dayId;
+            return FromWrite(await writes.ReorderStopsAsync(Context(http, "reorder_stops"), tripId, body, ct));
+        });
+
         api.MapPost("/trips/{id:guid}/places", async (HttpContext http, TripWriteService writes, Guid id, AddPlaceRequest body, CancellationToken ct) =>
             FromWrite(await writes.AddPlaceAsync(Context(http, "add_place"), id, body, ct)));
+
+        api.MapDelete("/places/{id:guid}", async (HttpContext http, TripWriteService writes, Guid id, CancellationToken ct) =>
+            FromWrite(await writes.DeletePlaceAsync(Context(http, "delete_place"), id, ct)));
 
         api.MapPost("/trips/{id:guid}/routes", async (HttpContext http, TripWriteService writes, Guid id, AddRouteRequest body, CancellationToken ct) =>
             FromWrite(await writes.AddRouteAsync(Context(http, "add_route_option"), id, body, ct)));
@@ -108,6 +126,18 @@ public static class TripEndpoints
         api.MapPost("/trips/{id:guid}/links", async (HttpContext http, TripWriteService writes, Guid id, AddLinkRequest body, CancellationToken ct) =>
             FromWrite(await writes.AddLinkAsync(Context(http, "add_link"), id, body, ct)));
 
+        api.MapPatch("/trips/{id:guid}/links/{linkId:guid}", async (HttpContext http, TripWriteService writes, Guid id, Guid linkId, UpdateLinkRequest body, CancellationToken ct) =>
+        {
+            body.LinkId = linkId;
+            return FromWrite(await writes.UpdateLinkAsync(Context(http, "update_link"), id, body, ct));
+        });
+
+        api.MapDelete("/trips/{id:guid}/links/{linkId:guid}", async (HttpContext http, TripWriteService writes, Guid id, Guid linkId, CancellationToken ct) =>
+            FromWrite(await writes.DeleteLinksAsync(Context(http, "delete_link"), id, new DeleteLinkRequest { LinkId = linkId }, ct)));
+
+        api.MapDelete("/trips/{id:guid}/links", async (HttpContext http, TripWriteService writes, Guid id, string? entityType, Guid? entityId, bool? unattached, CancellationToken ct) =>
+            FromWrite(await writes.DeleteLinksAsync(Context(http, "delete_link"), id, new DeleteLinkRequest { EntityType = entityType, EntityId = entityId, Unattached = unattached }, ct)));
+
         api.MapPost("/trips/{id:guid}/notes", async (HttpContext http, TripWriteService writes, Guid id, AddNoteRequest body, CancellationToken ct) =>
             FromWrite(await writes.AddNoteAsync(Context(http, "add_note"), id, body, ct)));
 
@@ -116,6 +146,9 @@ public static class TripEndpoints
             body.NoteId = id;
             return FromWrite(await writes.AddNoteAsync(Context(http, "add_note"), tripId, body, ct));
         });
+
+        api.MapDelete("/notes/{id:guid}", async (HttpContext http, TripWriteService writes, Guid id, CancellationToken ct) =>
+            FromWrite(await writes.DeleteNoteAsync(Context(http, "delete_note"), id, ct)));
 
         api.MapGet("/trips/{id:guid}/suggestions", async (HttpContext http, TripQueryService queries, Guid id, string? status, CancellationToken ct) =>
             Results.Ok(await queries.ListSuggestionsAsync(http.GetActor(), id, status, ct)));

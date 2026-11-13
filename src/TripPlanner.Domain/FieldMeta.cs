@@ -35,7 +35,23 @@ public sealed class FieldMetaDocument
 
         try
         {
-            return JsonSerializer.Deserialize<FieldMetaDocument>(json, TripJson.Options) ?? new FieldMetaDocument();
+            using var document = JsonDocument.Parse(json);
+            var result = new FieldMetaDocument();
+            if (!document.RootElement.TryGetProperty("fields", out var fields) || fields.ValueKind != JsonValueKind.Object)
+            {
+                return result;
+            }
+
+            foreach (var property in fields.EnumerateObject())
+            {
+                var ownership = property.Value.Deserialize<FieldOwnership>(TripJson.Options);
+                if (ownership is not null)
+                {
+                    result.Fields[property.Name] = ownership;
+                }
+            }
+
+            return result;
         }
         catch (JsonException)
         {

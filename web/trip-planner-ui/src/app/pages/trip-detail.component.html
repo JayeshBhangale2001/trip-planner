@@ -67,7 +67,18 @@
             <article class="card">
               <p class="kicker">{{ place.kind }} · {{ place.region }}</p>
               <h3>{{ place.name }}</h3>
-              <p>{{ place.notes }}</p>
+              @if (place.notes) { <div class="md" [innerHTML]="md(place.notes)"></div> }
+              @for (group of linkGroups(place.id); track group.title) {
+                <div class="link-group">
+                  <p class="kicker">{{ group.title }}</p>
+                  <div class="links">
+                    @for (link of group.links; track link.id) {
+                      <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
+                    }
+                  </div>
+                </div>
+              }
+              <button class="btn danger" type="button" (click)="removePlace(place.id, place.name)">Delete place</button>
             </article>
           }
         </div>
@@ -92,6 +103,20 @@
                 @if (day.driveHrsEst) { · ~{{ day.driveHrsEst }} h }
               </p>
               <p>{{ day.summary }}</p>
+              @if (day.notes) { <div class="md" [innerHTML]="md(day.notes)"></div> }
+              <label>Day notes
+                <textarea [value]="day.notes" (change)="saveDayNotes(day, $any($event.target).value)" [attr.aria-label]="'Day ' + day.dayNumber + ' notes'"></textarea>
+              </label>
+              @for (group of linkGroups(day.id); track group.title) {
+                <div class="link-group">
+                  <p class="kicker">{{ group.title }}</p>
+                  <div class="links">
+                    @for (link of group.links; track link.id) {
+                      <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
+                    }
+                  </div>
+                </div>
+              }
               @for (stop of day.stops; track stop.id) {
                 <div class="stop">
                   <span>{{ stop.seq }}</span>
@@ -99,21 +124,29 @@
                     <input [value]="stop.name" (change)="saveStop(stop, { name: $any($event.target).value })" [attr.aria-label]="'Stop ' + stop.name" />
                     @if (owned(stop.userOwnedFields, 'name')) { <span class="pill you">You</span> }
                     <span class="pill">{{ stop.category }}</span>
-                    @if (stop.notes) { <p class="empty">{{ stop.notes }}</p> }
+                    <button class="btn-quiet" type="button" (click)="moveStop(day, stop, -1)" [disabled]="stop.seq === 1">Up</button>
+                    <button class="btn-quiet" type="button" (click)="moveStop(day, stop, 1)" [disabled]="stop.seq === day.stops.length">Down</button>
+                    <button class="btn danger" type="button" (click)="removeStop(stop)">Delete</button>
+                    @if (stop.notes) { <div class="md" [innerHTML]="md(stop.notes)"></div> }
+                    @for (group of linkGroups(stop.id); track group.title) {
+                      <div class="link-group">
+                        <p class="kicker">{{ group.title }}</p>
+                        <div class="links">
+                          @for (link of group.links; track link.id) {
+                            <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
+                          }
+                        </div>
+                      </div>
+                    }
                   </div>
                 </div>
               }
               <div class="row">
                 <label>Add a stop
-                  <input [(ngModel)]="stopName" name="stop-{{ day.id }}" placeholder="Name" />
+                  <input #stopInput placeholder="Name" (keydown.enter)="addStop(day, stopInput.value); stopInput.value = ''" />
                 </label>
               </div>
-              <button class="btn-quiet" type="button" (click)="addStop(day)">Add stop</button>
-              <div class="links">
-                @for (link of links('map', day.id); track link.id) {
-                  <a [href]="link.url" target="_blank" rel="noopener">{{ link.label }}</a>
-                }
-              </div>
+              <button class="btn-quiet" type="button" (click)="addStop(day, stopInput.value); stopInput.value = ''">Add stop</button>
             </div>
           </article>
         }
@@ -194,7 +227,9 @@
         <section class="section">
           <p class="kicker">{{ note.kind }} @if (note.pinned) { · pinned }</p>
           <h2>{{ note.title }} @if (owned(note.userOwnedFields, 'bodyMd')) { <span class="pill you">You</span> }</h2>
+          <div class="md" [innerHTML]="md(note.bodyMd)"></div>
           <textarea [value]="note.bodyMd" (change)="saveNote(note.id, $any($event.target).value)"></textarea>
+          <button class="btn danger" type="button" (click)="removeNote(note.id, note.title)">Delete note</button>
         </section>
       }
     }

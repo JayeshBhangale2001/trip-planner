@@ -100,7 +100,7 @@ On the free web plan the service is asleep after 15 minutes of no requests. Wake
 
 The server name is `trip-planner`. These tools are available:
 
-`list_trips`, `get_trip`, `search`, `list_suggestions`, `create_trip`, `update_trip`, `add_day`, `add_stop`, `update_stop`, `add_place`, `add_route_option`, `add_package_quote`, `add_link`, `add_note`, `build_map_links`, `resolve_suggestion`.
+`list_trips`, `get_trip`, `search`, `list_suggestions`, `create_trip`, `update_trip`, `add_day`, `update_day`, `add_stop`, `update_stop`, `reorder_stops`, `delete_stop`, `add_place`, `delete_place`, `add_route_option`, `add_package_quote`, `add_link`, `update_link`, `delete_link`, `add_note`, `delete_note`, `build_map_links`, `resolve_suggestion`.
 
 Every write takes an `idempotency_key` (8–100 characters). Sending the same key and the same arguments again returns the original result and does not write a second time. A field you edited in the UI is left alone; the assistant gets `suggested` back and the proposal shows on the Suggestions tab.
 

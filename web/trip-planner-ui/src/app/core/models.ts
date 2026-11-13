@@ -45,6 +45,7 @@ export interface Day {
   driveHrsEst: number | null;
   overnightCity: string | null;
   summary: string | null;
+  notes: string | null;
   version: number;
   userOwnedFields: string[];
   stops: Stop[];

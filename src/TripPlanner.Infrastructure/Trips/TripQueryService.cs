@@ -53,13 +53,20 @@ public sealed class TripQueryService(AppDbContext db)
         var trip = await db.Trips.AsNoTracking().FirstOrDefaultAsync(item => item.Id == tripId, ct) ?? throw new TripException("Trip not found.");
         var days = await db.Days.AsNoTracking().Where(day => day.TripId == tripId).OrderBy(day => day.DayNumber).ToListAsync(ct);
         var dayIds = days.Select(day => day.Id).ToList();
-        var stops = await db.Stops.AsNoTracking().Where(stop => dayIds.Contains(stop.DayId)).OrderBy(stop => stop.Seq).ToListAsync(ct);
+        var stops = dayIds.Count == 0
+            ? []
+            : await db.Stops.AsNoTracking().Where(stop => dayIds.Contains(stop.DayId)).OrderBy(stop => stop.Seq).ToListAsync(ct);
         var places = await db.Places.AsNoTracking().Where(place => place.TripId == tripId).OrderBy(place => place.Name).ToListAsync(ct);
         var routes = await db.RouteOptions.AsNoTracking().Where(route => route.TripId == tripId).OrderByDescending(route => route.IsPrimary).ThenBy(route => route.Code).ToListAsync(ct);
         var quotes = await db.PackageQuotes.AsNoTracking().Where(quote => quote.TripId == tripId).OrderBy(quote => quote.PricePerPerson).ToListAsync(ct);
         var links = await db.Links.AsNoTracking().Where(link => link.TripId == tripId).OrderBy(link => link.Part).ThenBy(link => link.Label).ToListAsync(ct);
-        var notes = await db.Notes.AsNoTracking().Where(note => note.TripId == tripId).OrderByDescending(note => note.Pinned).ThenByDescending(note => note.UpdatedAt).ToListAsync(ct);
-        var suggestions = await db.Suggestions.AsNoTracking().Where(suggestion => suggestion.TripId == tripId && suggestion.Status == "pending").OrderByDescending(suggestion => suggestion.CreatedAt).ToListAsync(ct);
+        var notes = (await db.Notes.AsNoTracking().Where(note => note.TripId == tripId).ToListAsync(ct))
+            .OrderByDescending(note => note.Pinned)
+            .ThenByDescending(note => note.UpdatedAt)
+            .ToList();
+        var suggestions = (await db.Suggestions.AsNoTracking().Where(suggestion => suggestion.TripId == tripId && suggestion.Status == "pending").ToListAsync(ct))
+            .OrderByDescending(suggestion => suggestion.CreatedAt)
+            .ToList();
         _ = changesSince;
 
         return new TripDetail(
@@ -82,7 +89,7 @@ public sealed class TripQueryService(AppDbContext db)
             Meta(trip.FieldMetaJson),
             UserOwned(trip.FieldMetaJson),
             days.Select(day => new DayDto(
-                day.Id, day.DayNumber, day.Date, day.Title, day.FromPlace, day.ToPlace, day.DriveKmEst, day.DriveHrsEst, day.OvernightCity, day.Summary, day.Version, UserOwned(day.FieldMetaJson),
+                day.Id, day.DayNumber, day.Date, day.Title, day.FromPlace, day.ToPlace, day.DriveKmEst, day.DriveHrsEst, day.OvernightCity, day.Summary, day.Notes, day.Version, UserOwned(day.FieldMetaJson),
                 stops.Where(stop => stop.DayId == day.Id).Select(stop => new StopDto(stop.Id, stop.DayId, stop.Seq, stop.Name, stop.PlaceQuery, stop.Category, stop.PlannedTime, stop.DurationMin, stop.Notes, stop.Status, stop.Version, UserOwned(stop.FieldMetaJson))).ToList()
             )).ToList(),
             places.Select(place => new PlaceDto(place.Id, place.Name, place.Region, place.Kind, place.Notes, place.Lat, place.Lng, place.Version, UserOwned(place.FieldMetaJson))).ToList(),
@@ -179,7 +186,13 @@ public sealed class TripQueryService(AppDbContext db)
     private static IReadOnlyDictionary<string, FieldOwnershipDto> Meta(string json)
     {
         var document = FieldMetaDocument.Parse(json);
-        return document.Fields.ToDictionary(pair => pair.Key, pair => new FieldOwnershipDto(pair.Value.Owner, pair.Value.Actor, pair.Value.At), StringComparer.OrdinalIgnoreCase);
+        var meta = new Dictionary<string, FieldOwnershipDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in document.Fields)
+        {
+            meta[pair.Key] = new FieldOwnershipDto(pair.Value.Owner, pair.Value.Actor, pair.Value.At);
+        }
+
+        return meta;
     }
 
     private static IReadOnlyList<string> UserOwned(string json) => FieldMetaDocument.Parse(json).UserOwnedFields();

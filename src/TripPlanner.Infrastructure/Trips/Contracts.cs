@@ -99,6 +99,7 @@ public sealed class AddDayRequest
     public decimal? DriveHrsEst { get; set; }
     public string? OvernightCity { get; set; }
     public string? Summary { get; set; }
+    public string? Notes { get; set; }
 }
 
 public sealed class AddStopRequest
@@ -183,6 +184,7 @@ public sealed class AddLinkRequest
     public string? Url { get; set; }
     public int? Part { get; set; }
     public int? PartCount { get; set; }
+    public bool? Reattach { get; set; }
 }
 
 public sealed class AddNoteRequest
@@ -267,9 +269,36 @@ public sealed record DayDto(
     decimal? DriveHrsEst,
     string? OvernightCity,
     string? Summary,
+    string? Notes,
     long Version,
     IReadOnlyList<string> UserOwnedFields,
     IReadOnlyList<StopDto> Stops);
+
+public sealed class UpdateLinkRequest
+{
+    public Guid? LinkId { get; set; }
+    public string? EntityType { get; set; }
+    public Guid? EntityId { get; set; }
+    public bool ClearAttachment { get; set; }
+    public string? Label { get; set; }
+    public string? Kind { get; set; }
+    public string? Url { get; set; }
+}
+
+public sealed class DeleteLinkRequest
+{
+    public Guid? LinkId { get; set; }
+    public string? EntityType { get; set; }
+    public Guid? EntityId { get; set; }
+    public bool? Unattached { get; set; }
+}
+
+public sealed class ReorderStopsRequest
+{
+    public Guid? DayId { get; set; }
+    public int? DayNumber { get; set; }
+    public List<Guid>? StopIds { get; set; }
+}
 
 public sealed record StopDto(
     Guid Id,

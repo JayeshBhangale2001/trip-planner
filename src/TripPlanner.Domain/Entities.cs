@@ -55,6 +55,7 @@ public sealed class Day : EntityBase
     public decimal? DriveHrsEst { get; set; }
     public string? OvernightCity { get; set; }
     public string? Summary { get; set; }
+    public string? Notes { get; set; }
     public List<Stop> Stops { get; set; } = [];
 }
 

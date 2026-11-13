@@ -76,25 +76,37 @@ app.MapGet("/healthz", async (AppDbContext db, CancellationToken ct) =>
 app.MapTripEndpoints();
 app.MapHub<TripHub>("/hubs/trips");
 app.MapMcp("/mcp");
-
-if (app.Environment.IsDevelopment() && Directory.Exists(spaDist))
+app.MapFallback(async context =>
 {
-    app.MapFallback(async context =>
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp") || path.StartsWithSegments("/hubs") || path.StartsWithSegments("/healthz"))
     {
-        context.Response.ContentType = "text/html; charset=utf-8";
-        await context.Response.SendFileAsync(Path.Combine(spaDist, "index.html"));
-    });
-}
-else
-{
-    app.MapFallbackToFile("index.html");
-}
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
 
-await using (var scope = app.Services.CreateAsyncScope())
+    var index = app.Environment.IsDevelopment() && File.Exists(Path.Combine(spaDist, "index.html"))
+        ? Path.Combine(spaDist, "index.html")
+        : Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html");
+    if (!File.Exists(index))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        await context.Response.WriteAsync("The trip planner UI has not been built.");
+        return;
+    }
+
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.SendFileAsync(index);
+});
+
+if (!app.Environment.IsEnvironment("Testing"))
 {
+    await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<HimachalSeeder>().SeedAsync(CancellationToken.None);
 }
 
 app.Run();
+
+public partial class Program;

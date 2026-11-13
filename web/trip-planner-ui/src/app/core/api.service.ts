@@ -39,12 +39,28 @@ export class ApiService {
     return firstValueFrom(this.http.patch(`/api/v1/stops/${id}`, body));
   }
 
+  deleteStop(id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`/api/v1/stops/${id}`));
+  }
+
+  reorderStops(dayId: string, stopIds: string[]): Promise<unknown> {
+    return firstValueFrom(this.http.post(`/api/v1/days/${dayId}/stops/reorder`, { stopIds }));
+  }
+
+  deletePlace(id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`/api/v1/places/${id}`));
+  }
+
   addNote(tripId: string, body: { title: string; bodyMd: string; kind: string }): Promise<unknown> {
     return firstValueFrom(this.http.post(`/api/v1/trips/${tripId}/notes`, body));
   }
 
   patchNote(tripId: string, noteId: string, bodyMd: string): Promise<unknown> {
     return firstValueFrom(this.http.patch(`/api/v1/notes/${noteId}?tripId=${tripId}`, { bodyMd }));
+  }
+
+  deleteNote(id: string): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`/api/v1/notes/${id}`));
   }
 
   rebuildMaps(tripId: string, routeId: string): Promise<unknown> {
