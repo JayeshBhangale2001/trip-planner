@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+*.user
+*.db
+*.db-shm
+*.db-wal
+TestResults/
+
+web/trip-planner-ui/node_modules/
+web/trip-planner-ui/dist/
+web/trip-planner-ui/.angular/
+
+src/TripPlanner.Api/wwwroot/*
+!src/TripPlanner.Api/wwwroot/.gitkeep
+!src/TripPlanner.Api/wwwroot/index.html

@@ -1,0 +1,14 @@
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" routerLink="/trips">Trip <span>Planner</span></a>
+    @if (auth.token()) {
+      <nav>
+        <a routerLink="/trips" routerLinkActive="active">Trips</a>
+        <a routerLink="/tokens" routerLinkActive="active">Access tokens</a>
+      </nav>
+      <span class="spacer"></span>
+      <button type="button" (click)="signOut()">Sign out</button>
+    }
+  </header>
+  <router-outlet />
+</div>

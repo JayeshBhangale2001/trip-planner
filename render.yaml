@@ -1,0 +1,29 @@
+# Trip Planner — one web service and one Postgres database, both in Singapore.
+# Free Postgres expires 30 days after creation and has no backups.
+# Change the database plan to 0.1c-256mb before then if the trip should be kept.
+services:
+  - type: web
+    name: trip-planner
+    runtime: docker
+    region: singapore
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: trip-planner-db
+          property: connectionString
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+
+databases:
+  - name: trip-planner-db
+    region: singapore
+    plan: free
+    databaseName: trip_planner
+    user: trip_planner

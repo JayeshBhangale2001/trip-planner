@@ -1,2 +1,128 @@
-# trip-planner
-AI-connected trip planning workspace with MCP server
+# Trip Planner
+
+A personal trip workspace. You edit the plan in the browser. An assistant connected over MCP can read it and add to it, and a field you have edited is not overwritten: the assistant's change becomes a suggestion you accept or reject.
+
+One ASP.NET Core process serves the REST API, the MCP endpoint, the live-update hub, and the Angular app.
+
+## What you can do
+
+- Keep a trip with days and stops, places, route options, operator package quotes, links, and notes.
+- Open multi-stop Google Maps direction links. A link holds at most 10 stops; a longer route is split, and the next part starts where the previous part ended.
+- Sign in with the admin token, then mint a personal access token for each assistant.
+- Watch the open trip refresh when an assistant writes to it.
+
+The seeded trip is the April 2027 Himachal plan (Chamba, Dalhousie, Khajjiar, Dharamshala), including routes A–H and the Spiti circuit. It is booked as operator tour packages. The app does not suggest trains or buses.
+
+## Local run
+
+Docker Compose starts Postgres 17 and the app.
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080 and sign in with `dev-admin-token`.
+
+The compose file sets:
+
+| Variable | Value |
+| --- | --- |
+| `PORT` | `8080` |
+| `ADMIN_TOKEN` | `dev-admin-token` |
+| `DATABASE_URL` | `postgres://trip:trip@db:5432/trip_planner` |
+
+`postgres://` URLs are converted to an Npgsql connection string on startup. A host without a dot (the Compose service name, or Render's internal host) uses SSL disabled. A public host uses SSL required unless the URL already has `sslmode`.
+
+Migrations run on startup. The Himachal trip is inserted once; later startups leave it alone.
+
+### Without Docker
+
+Install the .NET 10 SDK, Node 22, and PostgreSQL 16 or 17.
+
+```bash
+export ADMIN_TOKEN=dev-admin-token
+export DATABASE_URL='Host=localhost;Port=5432;Database=trip_planner;Username=trip;Password=trip;Ssl Mode=Disable'
+dotnet run --project src/TripPlanner.Api
+```
+
+Build the UI first if `wwwroot` only has the placeholder page:
+
+```bash
+cd web/trip-planner-ui
+npm ci
+npx ng build --configuration=production
+```
+
+Copy `web/trip-planner-ui/dist/trip-planner-ui/browser` onto `src/TripPlanner.Api/wwwroot`, or run the API with `ASPNETCORE_ENVIRONMENT=Development` after `ng build`. In Development the API serves that `dist` folder directly.
+
+```bash
+dotnet test
+```
+
+## Deploy on Render
+
+`render.yaml` defines:
+
+- Web service `trip-planner`, Docker, region Singapore, plan `starter` (always on; a free instance sleeps and is a poor fit for an MCP connector).
+- Postgres `trip-planner-db`, region Singapore, plan `free`.
+
+Free Postgres expires 30 days after creation, has no backups, and a workspace can have only one. Change `plan` to `0.1c-256mb` before then if this trip should be kept.
+
+Apply the Blueprint from the Render dashboard (or `render blueprints`). Render generates `ADMIN_TOKEN` and sets `DATABASE_URL` from the database. Copy `ADMIN_TOKEN` out of the service's environment to sign in. The service listens on `$PORT` and the health check is `/healthz`.
+
+| Variable | Who sets it | Purpose |
+| --- | --- | --- |
+| `ADMIN_TOKEN` | Render `generateValue` | Bearer token for the UI and for minting personal access tokens |
+| `DATABASE_URL` | `fromDatabase` `connectionString` | Postgres URL; the app converts `postgres://` itself |
+| `PORT` | Render | HTTP port |
+| `ASPNETCORE_ENVIRONMENT` | Blueprint, `Production` | Static files come from `wwwroot` |
+
+## Connect an assistant
+
+The MCP endpoint is Streamable HTTP:
+
+```text
+https://<your-host>/mcp
+```
+
+Send `Authorization: Bearer <token>`. Use `ADMIN_TOKEN` while you are trying it, then mint a named token under **Access tokens** (for example "Grok Bot") and use that. The raw token is shown once.
+
+The server name is `trip-planner`. These tools are available:
+
+`list_trips`, `get_trip`, `search`, `list_suggestions`, `create_trip`, `update_trip`, `add_day`, `add_stop`, `update_stop`, `add_place`, `add_route_option`, `add_package_quote`, `add_link`, `add_note`, `build_map_links`, `resolve_suggestion`.
+
+Every write takes an `idempotency_key` (8–100 characters). Sending the same key and the same arguments again returns the original result and does not write a second time. A field you edited in the UI is left alone; the assistant gets `suggested` back and the proposal shows on the Suggestions tab.
+
+### Grok
+
+In Grok, add a remote MCP connector. The URL is `https://<host>/mcp`. Put the bearer token in the connector's authorization header (`Authorization: Bearer tpk_...`). Grok's remote MCP tool accepts an authorization value the same way.
+
+### Cursor
+
+Cursor Settings → MCP → add a remote server. URL `https://<host>/mcp`, header `Authorization: Bearer tpk_...`.
+
+### ChatGPT
+
+Settings → Connectors → create a connector with the same URL. This MVP authenticates with the bearer token. OAuth 2.1 (so ChatGPT can sign in without a pasted token) is the next step, described in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+A quick check from your machine:
+
+```bash
+curl -sS https://<host>/mcp \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Layout
+
+```text
+src/TripPlanner.Api                 host, REST, MCP, SignalR, wwwroot
+src/TripPlanner.Domain              entities, field ownership, map-link builder
+src/TripPlanner.Infrastructure      EF Core, Postgres, seed, write service
+web/trip-planner-ui                 Angular 22
+tests/TripPlanner.Tests             edit protection, idempotency, map split, seed
+```
+
+`dotnet build`, `dotnet test`, and `npx ng build --configuration=production` are the checks that matter before a deploy.

@@ -1,0 +1,10 @@
+**/.git
+**/.vs
+**/bin
+**/obj
+**/node_modules
+web/trip-planner-ui/dist
+**/*.db
+tests
+docs
+seed/himachal-trip-planner.html
