@@ -61,14 +61,19 @@ dotnet test
 
 ## Deploy on Render
 
-`render.yaml` defines:
+`render.yaml` defines both resources in Singapore on the free plan:
 
-- Web service `trip-planner`, Docker, region Singapore, plan `starter` (always on; a free instance sleeps and is a poor fit for an MCP connector).
-- Postgres `trip-planner-db`, region Singapore, plan `free`.
+- Web service `trip-planner`, Docker, plan `free` (512 MB RAM).
+- Postgres `trip-planner-db`, plan `free`.
 
-Free Postgres expires 30 days after creation, has no backups, and a workspace can have only one. Change `plan` to `0.1c-256mb` before then if this trip should be kept.
+Free-plan limits:
 
-Apply the Blueprint from the Render dashboard (or `render blueprints`). Render generates `ADMIN_TOKEN` and sets `DATABASE_URL` from the database. Copy `ADMIN_TOKEN` out of the service's environment to sign in. The service listens on `$PORT` and the health check is `/healthz`.
+- The web service spins down after about 15 minutes without incoming traffic. The next request starts it again, which can take half a minute or more. A health check does not count as traffic, and an MCP client may need to retry that first call.
+- Free Postgres expires 30 days after creation. It then stops accepting connections unless you upgrade it. There is a short grace period after expiry, then Render deletes the data. There are no backups, and a workspace can have only one free database. Change the database `plan` to `0.1c-256mb` before the 30 days are up if this trip should be kept.
+
+The process is tuned for 512 MB: workstation GC (`DOTNET_gcServer=0`), concurrent GC off (`DOTNET_gcConcurrent=0`), and a 256 MiB heap cap (`DOTNET_GCHeapHardLimit=10000000`, which is hexadecimal bytes). The same GC settings are baked into the published app.
+
+Apply the Blueprint from the Render dashboard. Render generates `ADMIN_TOKEN` and sets `DATABASE_URL` from the database. Copy `ADMIN_TOKEN` out of the service's environment to sign in. The service listens on `$PORT` and the health check is `/healthz`.
 
 | Variable | Who sets it | Purpose |
 | --- | --- | --- |
@@ -76,6 +81,10 @@ Apply the Blueprint from the Render dashboard (or `render blueprints`). Render g
 | `DATABASE_URL` | `fromDatabase` `connectionString` | Postgres URL; the app converts `postgres://` itself |
 | `PORT` | Render | HTTP port |
 | `ASPNETCORE_ENVIRONMENT` | Blueprint, `Production` | Static files come from `wwwroot` |
+| `DOTNET_gcServer` | Blueprint, `0` | Workstation GC instead of server GC |
+| `DOTNET_gcConcurrent` | Blueprint, `0` | Non-concurrent GC, lower memory |
+| `DOTNET_GCConserveMemory` | Blueprint, `9` | Collect more aggressively |
+| `DOTNET_GCHeapHardLimit` | Blueprint, `10000000` | Heap cap of 256 MiB, hex bytes |
 
 ## Connect an assistant
 
@@ -86,6 +95,8 @@ https://<your-host>/mcp
 ```
 
 Send `Authorization: Bearer <token>`. Use `ADMIN_TOKEN` while you are trying it, then mint a named token under **Access tokens** (for example "Grok Bot") and use that. The raw token is shown once.
+
+On the free web plan the service is asleep after 15 minutes of no requests. Wake it with a browser load or a `curl` to `/healthz`, then connect the assistant. If the first MCP call times out, send it again.
 
 The server name is `trip-planner`. These tools are available:
 

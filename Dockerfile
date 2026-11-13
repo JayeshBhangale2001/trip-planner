@@ -17,6 +17,10 @@ COPY --from=build /app/publish .
 COPY --from=ui /src/dist/trip-planner-ui/browser ./wwwroot
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-ENV ASPNETCORE_ENVIRONMENT=Production
+ENV ASPNETCORE_ENVIRONMENT=Production \
+    DOTNET_gcServer=0 \
+    DOTNET_gcConcurrent=0 \
+    DOTNET_GCConserveMemory=9 \
+    DOTNET_GCHeapHardLimit=10000000
 EXPOSE 8080
 ENTRYPOINT ["/entrypoint.sh"]

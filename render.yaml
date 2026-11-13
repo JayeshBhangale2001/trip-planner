@@ -1,12 +1,13 @@
-# Trip Planner — one web service and one Postgres database, both in Singapore.
-# Free Postgres expires 30 days after creation and has no backups.
-# Change the database plan to 0.1c-256mb before then if the trip should be kept.
+# Trip Planner — one web service and one Postgres database, both in Singapore, both on the free plan.
+# Free web services spin down after 15 minutes without traffic. The first request after that wakes the instance.
+# Free Postgres expires 30 days after creation, has no backups, and a workspace can have only one.
+# Move the database plan to 0.1c-256mb before then if the trip should be kept.
 services:
   - type: web
     name: trip-planner
     runtime: docker
     region: singapore
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
@@ -20,6 +21,15 @@ services:
           property: connectionString
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      # 512 MB instance. Workstation GC, no concurrent GC, heap capped at 256 MiB (hex bytes).
+      - key: DOTNET_gcServer
+        value: "0"
+      - key: DOTNET_gcConcurrent
+        value: "0"
+      - key: DOTNET_GCConserveMemory
+        value: "9"
+      - key: DOTNET_GCHeapHardLimit
+        value: "10000000"
 
 databases:
   - name: trip-planner-db
