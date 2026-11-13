@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Protocol;
 using TripPlanner.Api;
 using TripPlanner.Api.Auth;
+using TripPlanner.Api.Mcp;
 using TripPlanner.Api.Realtime;
 using TripPlanner.Infrastructure;
 using TripPlanner.Infrastructure.Data;
@@ -34,7 +35,7 @@ builder.Services.AddMcpServer(options =>
         "Trip Planner is the user's system of record for trips. Call list_trips or search before create_trip. Read with get_trip before writing. Every write needs a unique idempotency_key. Fields the user edited are protected: a write may come back as suggested, not applied. Tell the user and do not retry that field. Prices are INR unless stated. This traveller books operator tour packages, not trains or buses. Use build_map_links instead of hand-writing Google Maps URLs; links split after 10 stops.";
 })
 .WithHttpTransport(options => options.Stateless = true)
-.WithToolsFromAssembly();
+.AddTripPlannerTools();
 
 var app = builder.Build();
 

@@ -84,6 +84,92 @@ public sealed class EditProtectionTests
     }
 }
 
+public sealed class PartialUpdateTests
+{
+    [Fact]
+    public async Task Setting_only_a_day_date_persists()
+    {
+        await using var handle = TestDb.Open();
+        var svc = new TripWriteService(handle.Db, new NoopTripChangeNotifier());
+        var human = TestActors.Human();
+        var created = await svc.CreateTripAsync(TestActors.Ctx(human, "create_trip", "partial-trip-01"), new CreateTripRequest { Title = "Dates" }, CancellationToken.None);
+        await svc.AddDayAsync(TestActors.Ctx(human, "add_day", "partial-day-01"), created.EntityId, new AddDayRequest { DayNumber = 1, Title = "Arrival" }, CancellationToken.None);
+
+        var updated = await svc.AddDayAsync(TestActors.Ctx(human, "add_day", "partial-day-02"), created.EntityId, new AddDayRequest { DayNumber = 1, Date = "2027-05-02" }, CancellationToken.None);
+
+        Assert.Equal("applied", updated.Status);
+        Assert.Contains("date", updated.AppliedFields);
+        Assert.Equal(new DateOnly(2027, 5, 2), (await handle.Db.Days.SingleAsync()).Date);
+        Assert.Equal("Arrival", (await handle.Db.Days.SingleAsync()).Title);
+    }
+
+    [Fact]
+    public async Task Setting_only_trip_dates_and_group_size_persists()
+    {
+        await using var handle = TestDb.Open();
+        var svc = new TripWriteService(handle.Db, new NoopTripChangeNotifier());
+        var human = TestActors.Human();
+        var created = await svc.CreateTripAsync(TestActors.Ctx(human, "create_trip", "partial-trip-02"), new CreateTripRequest { Title = "Group" }, CancellationToken.None);
+
+        var updated = await svc.UpdateTripAsync(TestActors.Ctx(human, "update_trip", "partial-trip-03"), created.EntityId, new UpdateTripRequest
+        {
+            StartDate = "2027-06-01",
+            EndDate = "2027-06-09",
+            GroupSizeAdults = 6
+        }, CancellationToken.None);
+
+        var trip = await handle.Db.Trips.SingleAsync();
+        Assert.Equal("applied", updated.Status);
+        Assert.Equal(new DateOnly(2027, 6, 1), trip.StartDate);
+        Assert.Equal(new DateOnly(2027, 6, 9), trip.EndDate);
+        Assert.Equal(6, trip.GroupSizeAdults);
+        Assert.Equal("Group", trip.Title);
+    }
+
+    [Fact]
+    public async Task Changing_an_existing_date_and_group_size_persists_the_new_values()
+    {
+        await using var handle = TestDb.Open();
+        var svc = new TripWriteService(handle.Db, new NoopTripChangeNotifier());
+        var agent = TestActors.Agent();
+        var created = await svc.CreateTripAsync(TestActors.Ctx(agent, "create_trip", "change-trip-01"), new CreateTripRequest
+        {
+            Title = "Himachal",
+            StartDate = "2027-04-20",
+            EndDate = "2027-04-28",
+            GroupSizeAdults = 7
+        }, CancellationToken.None);
+        await svc.AddDayAsync(TestActors.Ctx(agent, "add_day", "change-day-01"), created.EntityId, new AddDayRequest
+        {
+            DayNumber = 3,
+            Title = "Dainkund",
+            Date = "2027-04-22"
+        }, CancellationToken.None);
+
+        var day = await svc.AddDayAsync(TestActors.Ctx(agent, "add_day", "change-day-02"), created.EntityId, new AddDayRequest
+        {
+            DayNumber = 3,
+            Date = "2027-05-02T18:30:00Z"
+        }, CancellationToken.None);
+        var trip = await svc.UpdateTripAsync(TestActors.Ctx(agent, "update_trip", "change-trip-02"), created.EntityId, new UpdateTripRequest
+        {
+            StartDate = "2027-06-01",
+            EndDate = "2027-06-10",
+            GroupSizeAdults = 4
+        }, CancellationToken.None);
+
+        Assert.Equal("applied", day.Status);
+        Assert.Contains("date", day.AppliedFields);
+        Assert.Equal(new DateOnly(2027, 5, 2), (await handle.Db.Days.SingleAsync()).Date);
+        Assert.Equal("Dainkund", (await handle.Db.Days.SingleAsync()).Title);
+        Assert.Equal("applied", trip.Status);
+        var stored = await handle.Db.Trips.SingleAsync();
+        Assert.Equal(new DateOnly(2027, 6, 1), stored.StartDate);
+        Assert.Equal(new DateOnly(2027, 6, 10), stored.EndDate);
+        Assert.Equal(4, stored.GroupSizeAdults);
+    }
+}
+
 public sealed class IdempotencyTests
 {
     [Fact]

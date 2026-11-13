@@ -100,7 +100,7 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
 
             var draft = new Draft(day.FieldMetaJson, ctx.Actor.IsHuman, ctx.Actor.Name, now);
             draft.Set("title", created ? null : day.Title, Clean(request.Title), value => day.Title = value);
-            draft.Set("date", created ? null : Format(day.Date), Clean(request.Date), value => day.Date = ParseDate(value, "date"));
+            draft.Set("date", created ? null : Format(day.Date), NormalizeDate(request.Date), value => day.Date = ParseDate(value, "date"));
             draft.Set("fromPlace", created ? null : day.FromPlace, Clean(request.FromPlace), value => day.FromPlace = value);
             draft.Set("toPlace", created ? null : day.ToPlace, Clean(request.ToPlace), value => day.ToPlace = value);
             draft.SetDecimal("driveKmEst", created ? null : day.DriveKmEst, request.DriveKmEst, value => day.DriveKmEst = value);
@@ -833,8 +833,8 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
     private void ApplyTripFields(Draft draft, Trip trip, string? summary, string? startDate, string? endDate, int? nights, string? originCity, string? homeCity, int? adults, int? children, string? travelStyle, string? currency, string? status, List<string>? tags)
     {
         draft.Set("summary", trip.Summary, Clean(summary), value => trip.Summary = value);
-        draft.Set("startDate", Format(trip.StartDate), Clean(startDate), value => trip.StartDate = ParseDate(value, "start_date"));
-        draft.Set("endDate", Format(trip.EndDate), Clean(endDate), value => trip.EndDate = ParseDate(value, "end_date"));
+        draft.Set("startDate", Format(trip.StartDate), NormalizeDate(startDate), value => trip.StartDate = ParseDate(value, "start_date"));
+        draft.Set("endDate", Format(trip.EndDate), NormalizeDate(endDate), value => trip.EndDate = ParseDate(value, "end_date"));
         draft.SetInt("nights", trip.Nights, nights, value => trip.Nights = value);
         draft.Set("originCity", trip.OriginCity, Clean(originCity), value => trip.OriginCity = value);
         draft.Set("homeCity", trip.HomeCity, Clean(homeCity), value => trip.HomeCity = value);
@@ -1020,9 +1020,35 @@ public sealed class TripWriteService(AppDbContext db, ITripChangeNotifier notifi
 
     private static string? Format(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Accepts a calendar date or an ISO date-time and returns yyyy-MM-dd.
+    /// A time suffix is ignored so a single date field still persists.
+    /// </summary>
+    private static string? NormalizeDate(string? value)
+    {
+        var cleaned = Clean(value);
+        if (cleaned is null)
+        {
+            return null;
+        }
+
+        if (cleaned.Length >= 10 && DateOnly.TryParseExact(cleaned[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        {
+            return cleaned[..10];
+        }
+
+        if (DateTimeOffset.TryParse(cleaned, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp))
+        {
+            return timestamp.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        return cleaned;
+    }
+
     private static DateOnly ParseDate(string value, string name)
     {
-        if (!DateOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        var normalized = NormalizeDate(value) ?? value;
+        if (!DateOnly.TryParseExact(normalized, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {
             throw new TripException($"{name} must be a date (yyyy-MM-dd).");
         }
