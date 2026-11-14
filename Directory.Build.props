@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <Product>Mosaic</Product>
+    <Description>Mosaic keeps a local notes vault in the browser and trip plans on the server.</Description>
+  </PropertyGroup>
+</Project>

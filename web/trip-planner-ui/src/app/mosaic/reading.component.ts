@@ -1,0 +1,75 @@
+import { Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
+import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
+import { isImagePath } from './lib/paths';
+import { linkedPaths, renderMarkdown, slugify, toggleTask } from './lib/markdown';
+import { VaultService } from './vault.service';
+
+@Component({
+  selector: 'app-reading',
+  template: `
+    <article class="markdown-rendered reading" data-testid="note-view" [innerHTML]="html()" (click)="onClick($event)"></article>
+  `
+})
+export class ReadingComponent {
+  readonly path = input.required<string>();
+  readonly heading = input<string | undefined>(undefined);
+  readonly openLink = output<{ target: string; path?: string; heading?: string }>();
+
+  private readonly vault = inject(VaultService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  protected readonly html = signal<SafeHtml>('');
+  private generation = 0;
+
+  constructor() {
+    effect(() => {
+      const path = this.path();
+      const text = this.vault.text(path);
+      const files = this.vault.filePaths();
+      const focus = this.heading();
+      const generation = ++this.generation;
+      void this.paint(path, text, files, focus, generation);
+    });
+  }
+
+  protected onClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const box = target.closest('input.task-box');
+    if (box instanceof HTMLInputElement) {
+      event.preventDefault();
+      const index = Number(box.dataset['task'] ?? '-1');
+      if (index < 0) return;
+      const next = toggleTask(this.vault.text(this.path()), index);
+      void this.vault.writeText(this.path(), next, 'reading');
+      return;
+    }
+    const link = target.closest('a.internal-link');
+    if (link instanceof HTMLElement) {
+      event.preventDefault();
+      this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'] });
+      return;
+    }
+    const title = target.closest('.callout-title');
+    const callout = title?.closest('.callout');
+    if (callout) callout.classList.toggle('is-collapsed');
+  }
+
+  private async paint(path: string, text: string, files: string[], focus: string | undefined, generation: number): Promise<void> {
+    const images = linkedPaths(text, files).filter((item) => isImagePath(item));
+    await Promise.all(images.map((item) => this.vault.ensureUrl(item)));
+    if (generation !== this.generation) return;
+    const html = renderMarkdown(text, {
+      files,
+      lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
+    });
+    this.html.set(this.sanitizer.bypassSecurityTrustHtml(html));
+    if (!focus) return;
+    const id = slugify(focus);
+    queueMicrotask(() => {
+      const root = this.host.nativeElement as HTMLElement;
+      const node = root.querySelector(`#${CSS.escape(id)}`);
+      if (node instanceof HTMLElement) node.scrollIntoView({ block: 'start' });
+    });
+  }
+}

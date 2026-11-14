@@ -3,6 +3,8 @@ WORKDIR /src
 COPY web/trip-planner-ui/package.json web/trip-planner-ui/package-lock.json ./
 RUN npm ci
 COPY web/trip-planner-ui/ ./
+COPY samples/demo-vault /samples/demo-vault
+COPY samples/demo-vault-manifest.json /samples/demo-vault-manifest.json
 RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build

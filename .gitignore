@@ -10,6 +10,8 @@ TestResults/
 web/trip-planner-ui/node_modules/
 web/trip-planner-ui/dist/
 web/trip-planner-ui/.angular/
+web/trip-planner-ui/public/demo-vault/
+web/trip-planner-ui/public/demo-vault-manifest.json
 
 src/TripPlanner.Api/wwwroot/*
 !src/TripPlanner.Api/wwwroot/.gitkeep

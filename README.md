@@ -1,17 +1,23 @@
-# Trip Planner
+# Mosaic
 
-A personal trip workspace. You edit the plan in the browser. An assistant connected over MCP can read it and add to it, and a field you have edited is not overwritten: the assistant's change becomes a suggestion you accept or reject.
+A local notes workspace in the spirit of Obsidian, with trip planning kept as one module.
+
+Notes stay on your computer. The browser opens an Obsidian-format folder (Chrome or Edge), reads and writes the files directly, and never uploads the vault. Trip plans still live in Postgres. An assistant connected over MCP can read and update a trip, and a field you have edited is not overwritten: the assistant's change becomes a suggestion you accept or reject.
 
 One ASP.NET Core process serves the REST API, the MCP endpoint, the live-update hub, and the Angular app.
 
+The Render service is still named `trip-planner`. The public URL and the `/mcp` endpoint are unchanged.
+
 ## What you can do
 
-- Keep a trip with days and stops, places, route options, operator package quotes, links, and notes.
-- Open multi-stop Google Maps direction links. A link holds at most 10 stops; a longer route is split, and the next part starts where the previous part ended.
-- Sign in with the admin token, then mint a personal access token for each assistant.
-- Watch the open trip refresh when an assistant writes to it.
+- Open a vault folder, or try the Himachal demo vault. Reopen a recent folder with one permission click. A zip or a folder upload opens read-only in browsers that cannot write to a local folder.
+- Browse, create, rename, delete, and drag notes and folders.
+- Edit Markdown with live preview or reading mode: properties, `[[wikilinks]]`, embeds, callouts, tables, and task lists that save back to the file.
+- Open a JSON Canvas (`.canvas`) file, including the demo `Trip Board.canvas`, and edit it.
+- Search the vault, jump with the quick switcher, follow backlinks, and look at the graph.
+- Keep trips, days, stops, places, route options, and operator quotes. Sign in with the admin token, then mint a personal access token for each assistant.
 
-The seeded trip is the April 2027 Himachal plan (Chamba, Dalhousie, Khajjiar, Dharamshala), including routes A–H and the Spiti circuit. It is booked as operator tour packages. The app does not suggest trains or buses.
+Judgement calls and the gaps versus Obsidian are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
 
 ## Local run
 
@@ -21,7 +27,7 @@ Docker Compose starts Postgres 17 and the app.
 docker compose up --build
 ```
 
-Open http://localhost:8080 and sign in with `dev-admin-token`.
+Open http://localhost:8080. The notes workspace does not need a token. Trips sign in with `dev-admin-token`.
 
 The compose file sets:
 
@@ -50,21 +56,28 @@ Build the UI first if `wwwroot` only has the placeholder page:
 ```bash
 cd web/trip-planner-ui
 npm ci
-npx ng build --configuration=production
+npm run build -- --configuration=production
 ```
 
-Copy `web/trip-planner-ui/dist/trip-planner-ui/browser` onto `src/TripPlanner.Api/wwwroot`, or run the API with `ASPNETCORE_ENVIRONMENT=Development` after `ng build`. In Development the API serves that `dist` folder directly.
+`npm run build` copies `samples/demo-vault` into the Angular `public/` folder before `ng build`, so “Try the demo vault” can fetch it. Copy `web/trip-planner-ui/dist/trip-planner-ui/browser` onto `src/TripPlanner.Api/wwwroot`, or run the API with `ASPNETCORE_ENVIRONMENT=Development` after `npm run build`. In Development the API serves that `dist` folder directly.
 
 ```bash
 dotnet test
+cd web/trip-planner-ui && npm test
 ```
+
+## Demo vault
+
+`samples/demo-vault` is the Himachal 2027 Obsidian vault: day notes, place notes, `Trip Board.canvas`, and the photos (note images plus the canvas crops, downscaled to 900px). The enabled snippet `.obsidian/snippets/himachal-trip.css` is applied when that vault is open.
 
 ## Deploy on Render
 
-`render.yaml` defines both resources in Singapore on the free plan:
+`render.yaml` is unchanged. It defines both resources in Singapore on the free plan:
 
 - Web service `trip-planner`, Docker, plan `free` (512 MB RAM).
 - Postgres `trip-planner-db`, plan `free`.
+
+The Docker build now copies `samples/` so the demo vault is inside the image. The service name, the health check, the database, and the environment variables are the same. No migration was added for this change.
 
 Free-plan limits:
 
@@ -73,11 +86,11 @@ Free-plan limits:
 
 The process is tuned for 512 MB: workstation GC (`DOTNET_gcServer=0`), concurrent GC off (`DOTNET_gcConcurrent=0`), and a 256 MiB heap cap (`DOTNET_GCHeapHardLimit=10000000`, which is hexadecimal bytes). The same GC settings are baked into the published app.
 
-Apply the Blueprint from the Render dashboard. Render generates `ADMIN_TOKEN` and sets `DATABASE_URL` from the database. Copy `ADMIN_TOKEN` out of the service's environment to sign in. The service listens on `$PORT` and the health check is `/healthz`.
+Apply the Blueprint from the Render dashboard. Render generates `ADMIN_TOKEN` and sets `DATABASE_URL` from the database. Copy `ADMIN_TOKEN` out of the service's environment to sign in to Trips. The service listens on `$PORT` and the health check is `/healthz`.
 
 | Variable | Who sets it | Purpose |
 | --- | --- | --- |
-| `ADMIN_TOKEN` | Render `generateValue` | Bearer token for the UI and for minting personal access tokens |
+| `ADMIN_TOKEN` | Render `generateValue` | Bearer token for Trips and for minting personal access tokens |
 | `DATABASE_URL` | `fromDatabase` `connectionString` | Postgres URL; the app converts `postgres://` itself |
 | `PORT` | Render | HTTP port |
 | `ASPNETCORE_ENVIRONMENT` | Blueprint, `Production` | Static files come from `wwwroot` |
@@ -94,7 +107,7 @@ The MCP endpoint is Streamable HTTP:
 https://<your-host>/mcp
 ```
 
-Send `Authorization: Bearer <token>`. Use `ADMIN_TOKEN` while you are trying it, then mint a named token under **Access tokens** (for example "Grok Bot") and use that. The raw token is shown once.
+Send `Authorization: Bearer <token>`. Use `ADMIN_TOKEN` while you are trying it, then mint a named token under **Tokens** (for example "Grok Bot") and use that. The raw token is shown once.
 
 On the free web plan the service is asleep after 15 minutes of no requests. Wake it with a browser load or a `curl` to `/healthz`, then connect the assistant. If the first MCP call times out, send it again.
 
@@ -132,8 +145,9 @@ curl -sS https://<host>/mcp \
 src/TripPlanner.Api                 host, REST, MCP, SignalR, wwwroot
 src/TripPlanner.Domain              entities, field ownership, map-link builder
 src/TripPlanner.Infrastructure      EF Core, Postgres, seed, write service
-web/trip-planner-ui                 Angular 22
+web/trip-planner-ui                 Angular 22 — Mosaic vault UI and Trips
+samples/demo-vault                  Himachal Obsidian vault used by “Try the demo vault”
 tests/TripPlanner.Tests             edit protection, idempotency, map split, seed
 ```
 
-`dotnet build`, `dotnet test`, and `npx ng build --configuration=production` are the checks that matter before a deploy.
+`dotnet build`, `dotnet test`, `npm test`, and `npm run build -- --configuration=production` are the checks that matter before a deploy.

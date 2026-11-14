@@ -91,7 +91,7 @@ app.MapFallback(async context =>
     if (!File.Exists(index))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
-        await context.Response.WriteAsync("The trip planner UI has not been built.");
+        await context.Response.WriteAsync("The Mosaic UI has not been built.");
         return;
     }
 
