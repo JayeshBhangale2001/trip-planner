@@ -24,7 +24,7 @@ Decisions made while turning Trip Planner into Mosaic. The connected assistant a
 - Rendering uses `marked` (GFM tables, task lists, fenced code) plus a preprocessor for wikilinks, embeds, and callouts.
 - Raw HTML in a note is escaped.
 - Frontmatter is a small YAML subset: scalars, flow lists, and one-level block lists. Nested maps are not parsed. Saving properties rewrites the frontmatter from that subset.
-- Wikilink resolution is case-insensitive. A target with `/` must match that path (or that path plus `.md` / `.canvas` / `.txt`) and does not fall back to another file with the same name. A bare name matches the file stem anywhere; the shortest path wins. `[[Day 1]]` opens `Days/Day 1.md`. `Attachments/canvas/amritsar.jpg` stays missing even though `Attachments/amritsar.jpg` exists, so the six sample photos show in notes and the canvas slots that point at `Attachments/canvas/` show a placeholder.
+- Wikilink resolution is case-insensitive. A target with `/` is tried as that path first (or that path plus `.md` / `.canvas` / `.txt`). If that file is missing, the basename is resolved anywhere in the vault and the shortest path wins. An exact path still wins when both copies exist, so a canvas crop is preferred over the note photo of the same name. `[[Day 1]]` opens `Days/Day 1.md`.
 - A missing `[[Note]]` is created at that path when the vault is writable (`folder/Note` becomes `folder/Note.md`). Image targets are not created as notes. New-file location is the path written in the link, not “same folder as the current note”.
 - `[[Note#Heading|alias]]`, `[[Note|alias]]`, and `![[image.jpg|300]]` / `|300x200` are supported. Block ids (`#^id`) are parsed and ignored when embedding.
 - Note embeds render one level of the target section and stop if the note embeds itself.
@@ -36,9 +36,9 @@ Decisions made while turning Trip Planner into Mosaic. The connected assistant a
 ## Canvas
 
 - `.canvas` files are JSON Canvas 1.0. Unknown node types fail the parse. Extra fields are dropped on save. Missing `toEnd` is drawn as an arrow, which is the spec default, and is not written back until the edge is edited.
-- The board pans and zooms. Fit shows every node. Text, file, link, and group nodes can be added, moved, resized, recolored, and deleted. Edges are drawn from the ports on a selected node. Text is edited by double-click. Saves go back to the `.canvas` file.
-- File nodes that are images fill the card. Missing images are a labeled placeholder. File nodes that are markdown render as a preview. The Himachal board’s 52 photos live under `Attachments/canvas/` and are not in the sample, so those cards are placeholders. The six included photos resolve from notes.
-- Group labels sit on the top border. Edge labels stay about the same size on screen when you zoom out, so the flight and distance labels on the trip board stay readable. Card text scales with the canvas, so the fitted overview is a map of the board and a closer zoom is where you read a card.
+- The board opens at 100% zoom on the top-left, which is the size the Trip Board cards were drawn at (a day card is about 960×370 screen pixels). Fit still zooms out to the whole board. Text, file, link, and group nodes can be added, moved, resized, recolored, and deleted. Edges are drawn from the ports on a selected node. Text is edited by double-click. Saves go back to the `.canvas` file.
+- File nodes that are images fill the card with `object-fit: cover`. Missing images are a labeled placeholder. File nodes that are markdown render as a preview. The demo vault includes the note photos and the `Attachments/canvas/` crops, downscaled to 900px.
+- Below 50% zoom, text cards show only their first line. At 100% and closer, full markdown is rendered for cards in and near the viewport, so about 130 nodes stay cheap while you pan. Group labels are pills on the top border. Edge labels and strokes are sized in canvas pixels, so at 100% they read as coloured labelled connectors.
 - Not in this canvas: multi-select, alignment tools, presentation mode, or the Obsidian canvas’s edge-routing options beyond a cubic between the two sides.
 
 ## Search, graph, and chrome

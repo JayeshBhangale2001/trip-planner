@@ -31,7 +31,9 @@ describe('resolveLinkTarget', () => {
     expect(resolveLinkTarget('Trip Board.canvas', files)).toBe('Trip Board.canvas');
   });
 
-  it('does not fall back to a different folder when the path is missing', () => {
+  it('falls back to the shortest basename when a path is missing', () => {
+    expect(resolveLinkTarget('Attachments/canvas/amritsar.jpg', ['Attachments/amritsar.jpg'])).toBe('Attachments/amritsar.jpg');
+    expect(resolveLinkTarget('Days/notes/Day 1.md', ['Days/Day 1.md', 'Days/Day 2.md'])).toBe('Days/Day 1.md');
     expect(resolveLinkTarget('Attachments/canvas/missing.jpg', files)).toBeNull();
     expect(resolveLinkTarget('No such note', files)).toBeNull();
   });

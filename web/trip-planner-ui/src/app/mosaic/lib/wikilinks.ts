@@ -88,24 +88,26 @@ export function parseWikiInner(inner: string, embed: boolean): Omit<WikiLink, 'i
 
 /**
  * Resolve an Obsidian-style target against vault-relative paths.
- * A slash means "this path", matched as a full path or a suffix, and does not
- * fall back to an unrelated file of the same name. A bare name matches the
- * file stem anywhere; the shortest path wins, then the shorter string, then
- * alphabetical order. Matching is case-insensitive, with an exact-case
- * basename preferred when the lengths are equal.
+ * A path (anything with `/`) is tried first as that exact path or suffix.
+ * If nothing matches, the basename is resolved the same way as a bare name:
+ * the shortest path wins, then the shorter string, then alphabetical order.
+ * Matching is case-insensitive, with an exact-case basename preferred when
+ * the lengths are equal.
  */
 export function resolveLinkTarget(target: string, files: readonly string[]): string | null {
   const cleaned = target.trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (!cleaned) return null;
   const wanted = cleaned.toLowerCase();
   const hasExt = /\.[a-z0-9]+$/i.test(cleaned);
+  if (cleaned.includes('/')) {
+    const suffix = files.filter((file) => isPathSuffix(file.toLowerCase(), wanted, hasExt));
+    if (suffix.length) return pickShortest(suffix, cleaned);
+    const base = basename(cleaned);
+    if (!base || base === cleaned) return null;
+    return resolveLinkTarget(base, files);
+  }
   const candidates = files.filter((file) => pathMatches(file, wanted, hasExt));
   if (!candidates.length) return null;
-  if (cleaned.includes('/')) {
-    const suffix = candidates.filter((file) => isPathSuffix(file.toLowerCase(), wanted, hasExt));
-    if (!suffix.length) return null;
-    return pickShortest(suffix, cleaned);
-  }
   return pickShortest(candidates, cleaned);
 }
 

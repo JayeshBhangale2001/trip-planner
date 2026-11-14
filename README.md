@@ -68,7 +68,7 @@ cd web/trip-planner-ui && npm test
 
 ## Demo vault
 
-`samples/demo-vault` is the Himachal 2027 Obsidian vault: day notes, place notes, and `Trip Board.canvas`. Six of the photos are included. The rest, including every `Attachments/canvas/` image, render as a placeholder. The enabled snippet `.obsidian/snippets/himachal-trip.css` is applied when that vault is open.
+`samples/demo-vault` is the Himachal 2027 Obsidian vault: day notes, place notes, `Trip Board.canvas`, and the photos (note images plus the canvas crops, downscaled to 900px). The enabled snippet `.obsidian/snippets/himachal-trip.css` is applied when that vault is open.
 
 ## Deploy on Render
 

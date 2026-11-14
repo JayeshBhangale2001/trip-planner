@@ -266,8 +266,8 @@ export class VaultService {
       }
     });
     this.texts.set(texts);
-    const images = files.filter((file) => file.kind === 'file' && isImagePath(file.path)).slice(0, 80);
-    await pooled(images, 4, async (file) => {
+    const images = files.filter((file) => file.kind === 'file' && isImagePath(file.path));
+    await pooled(images, 6, async (file) => {
       await this.ensureUrl(file.path);
     });
     this.ready.set(true);

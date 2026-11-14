@@ -263,7 +263,7 @@ app-workspace { display: block; height: 100%; min-height: 0; }
 .canvas-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .canvas-display-path { fill: none; stroke-width: 5px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
 .canvas-display-path.is-selected { stroke-width: 7px; }
-.canvas-path-label text { fill: white; font-family: "Source Sans 3", sans-serif; font-weight: 700; font-size: calc(14px / var(--zoom, 1)); pointer-events: none; }
+.canvas-path-label text { fill: white; font-family: "Source Sans 3", sans-serif; font-weight: 700; font-size: 14px; pointer-events: none; }
 .canvas-node { position: absolute; top: 0; left: 0; }
 .canvas-node-container {
   height: 100%;
@@ -273,9 +273,11 @@ app-workspace { display: block; height: 100%; min-height: 0; }
   overflow: hidden;
   box-shadow: var(--shadow);
 }
-.canvas-node-content { height: 100%; overflow: auto; }
-.canvas-node-content.markdown-embed .markdown-preview-view { padding: 12px 16px; }
+.canvas-node-content { height: 100%; overflow: auto; font-size: 16px; line-height: 1.45; }
+.canvas-node-content.markdown-embed .markdown-preview-view { padding: 16px 20px; }
+.canvas-node-file .canvas-node-content { overflow: hidden; }
 .canvas-node-file .canvas-node-container img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.canvas-lod { padding: 18px 20px; font-family: Fraunces, Georgia, serif; font-size: 22px; line-height: 1.25; color: var(--ink); }
 .canvas-node-group { z-index: 0; }
 .canvas-node-text, .canvas-node-file, .canvas-node-link { z-index: 1; }
 .canvas-node.is-selected { z-index: 2; }

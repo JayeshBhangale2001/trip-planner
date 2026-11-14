@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
   canvasColorHex,
@@ -15,7 +15,7 @@ import {
 } from './lib/canvas';
 import { renderMarkdown, toggleTask } from './lib/markdown';
 import { basename, isImagePath, isMarkdownPath } from './lib/paths';
-import { resolveLinkTarget } from './lib/wikilinks';
+import { parseWikiLinks, resolveLinkTarget } from './lib/wikilinks';
 import { VaultService } from './vault.service';
 
 interface Point {
@@ -128,10 +128,12 @@ type Drag =
                     @case ('text') {
                       @if (editing() === node.id) {
                         <textarea class="canvas-editor" [value]="node.text" (blur)="commitText(node.id, $event)"></textarea>
-                      } @else {
+                      } @else if (showDetail(node)) {
                         <div class="canvas-node-content markdown-embed">
                           <div class="markdown-preview-view markdown-rendered" [innerHTML]="htmlFor(node)"></div>
                         </div>
+                      } @else {
+                        <div class="canvas-lod">{{ excerpt(node) }}</div>
                       }
                     }
                     @case ('file') {
@@ -166,7 +168,7 @@ type Drag =
     </div>
   `
 })
-export class CanvasViewComponent implements AfterViewInit {
+export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   readonly path = input.required<string>();
   readonly openLink = output<{ target: string; path?: string; heading?: string }>();
 
@@ -180,12 +182,14 @@ export class CanvasViewComponent implements AfterViewInit {
   protected readonly selectedEdge = signal<string | null>(null);
   protected readonly editing = signal<string | null>(null);
   protected readonly linkDraft = signal(false);
-  protected readonly panX = signal(40);
-  protected readonly panY = signal(40);
-  protected readonly zoom = signal(0.2);
+  protected readonly panX = signal(36);
+  protected readonly panY = signal(28);
+  protected readonly zoom = signal(1);
+  protected readonly viewSize = signal({ w: 1400, h: 900 });
   protected readonly sides: CanvasSide[] = ['top', 'right', 'bottom', 'left'];
   protected readonly swatches = ['#D99A1E', '#3E8E5E', '#3B6FA8', '#C0573E', '#7A5BA6', '#6E6A86'];
   private drag: Drag | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private loadedPath = '';
   private readonly htmlCache = new Map<string, SafeHtml>();
@@ -242,7 +246,7 @@ export class CanvasViewComponent implements AfterViewInit {
       try {
         this.doc.set(parseCanvas(text));
         this.problem.set('');
-        setTimeout(() => this.fit());
+        setTimeout(() => this.frameReadable());
       } catch (err) {
         this.problem.set(err instanceof Error ? err.message : 'Could not read this canvas.');
       }
@@ -254,7 +258,19 @@ export class CanvasViewComponent implements AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    setTimeout(() => this.fit());
+    const element = this.viewport()?.nativeElement;
+    if (!element) return;
+    this.resizeObserver = new ResizeObserver(() => {
+      this.viewSize.set({ w: element.clientWidth, h: element.clientHeight });
+    });
+    this.resizeObserver.observe(element);
+    this.viewSize.set({ w: element.clientWidth, h: element.clientHeight });
+    this.frameReadable();
+  }
+
+  ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
+    if (this.saveTimer) clearTimeout(this.saveTimer);
   }
 
   protected hex(color: string | undefined): string | null {
@@ -266,9 +282,28 @@ export class CanvasViewComponent implements AfterViewInit {
     return hex ? rgbChannels(hex) : '110 106 134';
   }
 
-  protected tint(color: string | undefined): string {
-    const hex = canvasColorHex(color);
-    return hex ? `${hex}14` : 'var(--card)';
+  protected tint(_color: string | undefined): string {
+    return 'var(--card)';
+  }
+
+  /** Full markdown near 100% zoom, and only for cards in view. Far zoom is a map. */
+  protected showDetail(node: CanvasNode): boolean {
+    const zoom = this.zoom();
+    if (zoom < 0.5) return false;
+    const { w, h } = this.viewSize();
+    const left = -this.panX() / zoom - 400;
+    const top = -this.panY() / zoom - 400;
+    const right = left + w / zoom + 800;
+    const bottom = top + h / zoom + 800;
+    return node.x < right && node.x + node.width > left && node.y < bottom && node.y + node.height > top;
+  }
+
+  protected excerpt(node: CanvasTextNode): string {
+    const line = node.text
+      .split('\n')
+      .map((row) => row.trim())
+      .find((row) => row && row !== '---' && !row.startsWith('|') && !row.startsWith('>'));
+    return (line ?? 'Note').replace(/^#{1,6}\s+/, '').replace(/[*_`[\]]/g, '').slice(0, 96);
   }
 
   protected fileName(path: string): string {
@@ -294,11 +329,22 @@ export class CanvasViewComponent implements AfterViewInit {
   }
 
   protected labelBand(): number {
-    return 28 / Math.max(this.zoom(), 0.05);
+    return 28;
   }
 
   protected labelWidth(label: string): number {
-    return Math.max(this.labelBand() * 2, (label.length * 7.4 + 28) / Math.max(this.zoom(), 0.05));
+    return Math.max(72, label.length * 8.1 + 32);
+  }
+
+  /** Open at 100% on the top-left of the board so card text is the size it was written at. */
+  private frameReadable(): void {
+    const nodes = this.doc().nodes;
+    if (!nodes.length) return;
+    const minX = Math.min(...nodes.map((node) => node.x));
+    const minY = Math.min(...nodes.map((node) => node.y));
+    this.zoom.set(1);
+    this.panX.set(36 - minX);
+    this.panY.set(28 - minY);
   }
 
   protected fit(): void {
@@ -533,10 +579,10 @@ export class CanvasViewComponent implements AfterViewInit {
         if (resolved && isImagePath(resolved)) refs.push(resolved);
       }
       if (node.type === 'text') {
-        const matches = node.text.match(/!\[[^\]\n]+\]\]/g) ?? [];
-        for (const raw of matches) {
-          const target = raw.slice(3, raw.indexOf(']') > 0 ? undefined : undefined);
-          void target;
+        for (const link of parseWikiLinks(node.text)) {
+          if (!link.embed || !link.target) continue;
+          const resolved = resolveLinkTarget(link.target, files);
+          if (resolved && isImagePath(resolved)) refs.push(resolved);
         }
       }
     }
