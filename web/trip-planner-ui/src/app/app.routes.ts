@@ -13,10 +13,10 @@ const guestGuard: CanActivateFn = () => {
 };
 
 export const routes: Routes = [
+  { path: '', pathMatch: 'full', loadComponent: () => import('./mosaic/workspace.component').then(m => m.WorkspaceComponent) },
   { path: 'login', canActivate: [guestGuard], loadComponent: () => import('./pages/login.component').then(m => m.LoginComponent) },
   { path: 'trips', canActivate: [authGuard], loadComponent: () => import('./pages/trip-list.component').then(m => m.TripListComponent) },
   { path: 'trips/:id', canActivate: [authGuard], loadComponent: () => import('./pages/trip-detail.component').then(m => m.TripDetailComponent) },
   { path: 'tokens', canActivate: [authGuard], loadComponent: () => import('./pages/tokens.component').then(m => m.TokensComponent) },
-  { path: '', pathMatch: 'full', redirectTo: 'trips' },
-  { path: '**', redirectTo: 'trips' }
+  { path: '**', redirectTo: '' }
 ];

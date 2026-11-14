@@ -9,9 +9,9 @@ import { AuthService } from '../core/auth.service';
   imports: [FormsModule],
   template: `
     <main class="page login card">
-      <p class="kicker">Personal workspace</p>
+      <p class="kicker">Mosaic</p>
       <h1>Sign in</h1>
-      <p class="lede">Paste the admin token. On Render it is the generated <code>ADMIN_TOKEN</code>. Locally, docker compose sets it to <code>dev-admin-token</code>.</p>
+      <p class="lede">The admin token unlocks Trips and access tokens. Notes do not need it. On Render the token is <code>ADMIN_TOKEN</code>. Locally, docker compose sets it to <code>dev-admin-token</code>.</p>
       <label for="token">Admin token</label>
       <input id="token" type="password" name="token" [(ngModel)]="token" autocomplete="current-password" />
       @if (error()) { <p class="pill warn">{{ error() }}</p> }

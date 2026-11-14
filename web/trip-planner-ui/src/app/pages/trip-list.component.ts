@@ -9,9 +9,9 @@ import { TripListItem, when } from '../core/models';
   imports: [RouterLink, FormsModule],
   template: `
     <main class="page">
-      <p class="kicker">Your trips</p>
-      <h1>Workspace</h1>
-      <p class="lede">Each trip is the shared record for you and whichever assistant is researching it. Edits you make here stay yours.</p>
+      <p class="kicker">Trips</p>
+      <h1>Trip plans</h1>
+      <p class="lede">Each trip is the shared record for you and whichever assistant is researching it. Edits you make here stay yours. Notes in a vault stay on this computer.</p>
       @if (error()) { <p class="toast">{{ error() }}</p> }
       <section class="section">
         <h2>New trip</h2>

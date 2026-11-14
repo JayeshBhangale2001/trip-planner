@@ -1,0 +1,30 @@
+/* Himachal 2027 · elegant canvas + notes. Enable in Settings → Appearance → CSS snippets. */
+body {
+  --himachal-serif: "Playfair Display", "DM Serif Display", Georgia, "Times New Roman", serif;
+  --himachal-sans: "Inter", "Source Sans Pro", -apple-system, "Segoe UI", sans-serif;
+}
+/* ---------- Canvas ---------- */
+.theme-light .canvas-wrapper { --canvas-background: #f5f1ea; --canvas-dot-pattern: #d8cfc0; }
+.theme-dark  .canvas-wrapper { --canvas-background: #16181d; --canvas-dot-pattern: #2a2e36; }
+.canvas-node-container { border-radius: 18px; box-shadow: 0 10px 28px rgba(40, 30, 10, .12); border-width: 1.5px; }
+.canvas-node-content.markdown-embed .markdown-preview-view { font-family: var(--himachal-sans); padding: 18px 26px; line-height: 1.5; }
+.canvas-node-content h1 { font-family: var(--himachal-serif); font-size: 4.2em; line-height: 1.05; margin: .1em 0 .15em; letter-spacing: -.01em; }
+.canvas-node-content h2 { font-family: var(--himachal-serif); font-size: 1.9em; margin: .2em 0 .35em; }
+.canvas-node-content h3 { font-family: var(--himachal-serif); font-size: 1.35em; margin: .15em 0 .25em; }
+.canvas-node-content blockquote { border-left: 4px solid var(--canvas-color, #b8860b); background: rgba(var(--canvas-color), .08); border-radius: 0 10px 10px 0; padding: .35em .9em; font-style: normal; }
+.canvas-node-content table { width: 100%; border-collapse: collapse; }
+.canvas-node-content td, .canvas-node-content th { padding: .3em .55em; border-color: rgba(120, 100, 70, .18); }
+.canvas-node-content a.internal-link, .canvas-node-content a.external-link { text-decoration: none; font-weight: 600; }
+.canvas-node-file .canvas-node-container img { border-radius: 16px; object-fit: cover; width: 100%; height: 100%; }
+.canvas-node-group .canvas-node-container { border-radius: 30px; border-width: 3px; box-shadow: none; }
+.canvas-group-label { font-family: var(--himachal-sans); font-weight: 800; letter-spacing: .12em; font-size: 1.25em;
+  background: rgb(var(--canvas-color)); color: #fff !important; padding: 4px 16px; border-radius: 999px; }
+.canvas-path-label { font-family: var(--himachal-sans); font-weight: 700; border-radius: 999px; padding: 4px 14px; }
+.canvas-display-path { stroke-width: 5px; }
+/* ---------- Notes ---------- */
+.markdown-rendered h1, .markdown-rendered h2, .markdown-rendered h3 { font-family: var(--himachal-serif); }
+.markdown-rendered h1 { font-size: 2.4em; letter-spacing: -.01em; }
+.markdown-rendered img { border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .15); }
+.markdown-rendered p:has(> span.image-embed) + p em,
+.markdown-rendered p > em:only-child { font-size: .82em; opacity: .75; }
+.markdown-rendered .callout { border-radius: 12px; }

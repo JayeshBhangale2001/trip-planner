@@ -1,14 +1,30 @@
-<div class="shell">
-  <header class="topbar">
-    <a class="brand" routerLink="/trips">Trip <span>Planner</span></a>
+<div class="app-shell">
+  <nav class="rail" aria-label="Mosaic">
+    <a class="rail-logo" routerLink="/" title="Mosaic">M</a>
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5.5h6.5v6H4zM13.5 4H20v7.5h-6.5zM4 13.5h7.5V20H4zM13.5 14H20v5.5h-6.5z"/></svg>
+      Notes
+    </a>
+    <a routerLink="/trips" routerLinkActive="active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5 12 4l8 3.5v9L12 20l-8-3.5z"/><path d="M12 10.5V20M4.5 8.2 12 11.5l7.5-3.3"/></svg>
+      Trips
+    </a>
+    <a routerLink="/tokens" routerLinkActive="active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="12" r="3.2"/><path d="M11 12h9l-2 2.2M17.2 12l2-2.2"/></svg>
+      Tokens
+    </a>
+    <span class="rail-spacer"></span>
+    <button type="button" (click)="toggleTheme()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3.5v2.2M12 18.3v2.2M4.8 12H2.6M21.4 12h-2.2M6.2 6.2 4.6 4.6M19.4 19.4l-1.6-1.6M17.8 6.2l1.6-1.6M4.6 19.4l1.6-1.6"/><circle cx="12" cy="12" r="3.2"/></svg>
+      Theme
+    </button>
     @if (auth.token()) {
-      <nav>
-        <a routerLink="/trips" routerLinkActive="active">Trips</a>
-        <a routerLink="/tokens" routerLinkActive="active">Access tokens</a>
-      </nav>
-      <span class="spacer"></span>
       <button type="button" (click)="signOut()">Sign out</button>
+    } @else {
+      <a routerLink="/login">Sign in</a>
     }
-  </header>
-  <router-outlet />
+  </nav>
+  <div class="app-stage">
+    <router-outlet />
+  </div>
 </div>
