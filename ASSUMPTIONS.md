@@ -32,7 +32,7 @@ Decisions for the Mindspace rename, folder upload, and multiple server vaults.
 ## Visual polish
 
 - The server-vault sentence is not pinned in the layout. The first time a server vault opens, it is a toast. Dismissing it stores `mindspace-hint-server=off`. The same sentence stays in Settings.
-- Other vault notices (read-only zip, folder upload, save errors, and a server conflict) are toasts. A conflict toast keeps Reload and Keep mine until it is resolved.
+- Other vault notices (read-only zip, folder upload, save errors, and a server conflict) are toasts. A conflict toast keeps Reload and Keep mine until it is resolved. The welcome vault, zip, and folder-upload sentences auto-hide and stay hidden after that (`mindspace-hint-welcome`, `mindspace-hint-zip`, `mindspace-hint-folder`). Nothing is pinned above the tabs.
 - Properties default to a one-line collapsible block at the top of the note. The open or closed state is `mindspace-properties-collapsed`. The block scrolls with the note. Settings → Properties is `inline`, `hidden`, or `sidebar` (`mindspace-properties-mode`). Sidebar puts the same editor in the right-hand Properties tab.
 - Explorer actions are icon buttons. New note, new folder, refresh, and collapse all stay in the header. Upload files, upload folder, and sort sit in the `…` menu. Rename, delete, duplicate, copy path, reveal, open in new tab, and open to the right are on the right-click menu.
 - Sidebars drag to resize (`mindspace-left-width`, `mindspace-right-width`). Focus mode hides the ribbon, sidebars, and status bar. The formatting toolbar is off until toggled (`mindspace-editor-toolbar`). Accent colour is `mindspace-accent`.
@@ -83,5 +83,5 @@ Canvas features:
 
 - Saves still send `If-Match`. A mismatch is 409, and the bar offers Reload or Keep mine.
 - Open folder (Chrome or Edge), Open zip, and Try the Welcome vault still open a vault in the tab. Copy to the server and zip import into a server vault are unchanged in purpose.
-- Daily notes, wikilinks, canvas, graph, and mind map behave as they did before this rename.
+- Daily notes, wikilinks, canvas, and mind map behave as they did before this rename. The graph is the force-directed view: global tab, local graph in the right sidebar, and per-vault display settings.
 - The old planner tables are still dropped on Postgres startup if they are present. Vault rows are not part of that cleanup. Those table names remain in the startup SQL so a database that still has them can be cleaned without touching notes.
