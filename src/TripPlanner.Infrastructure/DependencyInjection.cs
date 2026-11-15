@@ -3,14 +3,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TripPlanner.Infrastructure.Auth;
 using TripPlanner.Infrastructure.Data;
-using TripPlanner.Infrastructure.Seed;
-using TripPlanner.Infrastructure.Trips;
+using TripPlanner.Infrastructure.Vault;
 
 namespace TripPlanner.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddTripPlanner(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddMosaic(this IServiceCollection services, IConfiguration configuration)
     {
         var raw = configuration["DATABASE_URL"]
             ?? configuration.GetConnectionString("Database")
@@ -22,11 +21,9 @@ public static class DependencyInjection
 
         var connectionString = PostgresConnection.Normalize(raw);
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddScoped<TripWriteService>();
-        services.AddScoped<TripQueryService>();
         services.AddScoped<TokenService>();
-        services.AddScoped<HimachalSeeder>();
-        services.AddSingleton<ITripChangeNotifier, NoopTripChangeNotifier>();
+        services.AddScoped<VaultService>();
+        services.AddScoped<WelcomeSeeder>();
         return services;
     }
 }

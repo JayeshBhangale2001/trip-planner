@@ -7,7 +7,7 @@ export interface VaultFile {
 }
 
 export interface VaultDriver {
-  readonly kind: 'filesystem' | 'memory';
+  readonly kind: 'filesystem' | 'memory' | 'server';
   readonly name: string;
   readonly writable: boolean;
   list(): Promise<VaultFile[]>;

@@ -54,7 +54,8 @@
             ],
             "styles": [
               "src/styles.scss",
-              "src/mosaic.scss"
+              "src/mosaic.scss",
+              "node_modules/katex/dist/katex.min.css"
             ]
           },
           "configurations": {
@@ -62,8 +63,8 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "800kB",
-                  "maximumError": "1.6MB"
+                  "maximumWarning": "1.5MB",
+                  "maximumError": "3MB"
                 },
                 {
                   "type": "anyComponentStyle",

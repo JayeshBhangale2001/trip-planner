@@ -1,6 +1,9 @@
-import { Injectable, computed, signal } from '@angular/core';
-import { unzipSync } from 'fflate';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { unzipSync, zipSync } from 'fflate';
+import { AuthService } from './auth.service';
 import { FileSystemDriver, MemoryDriver, commonRoot, type VaultDriver, type VaultFile } from './drivers';
+import { ServerDriver } from './server-driver';
+import { VaultApi, VaultConflict } from './vault-api';
 import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
 import { basename, dirname, encodeVaultPath, extname, isImagePath, isTextPath, mimeType, normalizePath, stem } from './lib/paths';
 import { forgetVault, listRecentVaults, rememberVault, type RecentVault } from './vault-db';
@@ -22,7 +25,8 @@ export class VaultService {
   readonly urls = signal<Record<string, string>>({});
   readonly name = signal('');
   readonly writable = signal(false);
-  readonly kind = signal<'filesystem' | 'memory' | null>(null);
+  readonly kind = signal<'filesystem' | 'memory' | 'server' | null>(null);
+  readonly conflict = signal<{ path: string; serverText: string; serverRevision: number; localText: string } | null>(null);
   readonly ready = signal(false);
   readonly loading = signal(false);
   readonly error = signal('');
@@ -35,9 +39,18 @@ export class VaultService {
   readonly filePaths = computed(() => this.files().filter((file) => file.kind === 'file').map((file) => file.path));
 
   private driver: VaultDriver | null = null;
+  private readonly auth = inject(AuthService);
+  private readonly api = new VaultApi(this.auth);
+  private readonly dirtyGen = new Map<string, number>();
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private polling = false;
 
   constructor() {
     void this.refreshRecents();
+  }
+
+  touchDirty(path: string): void {
+    this.dirtyGen.set(path, (this.dirtyGen.get(path) ?? 0) + 1);
   }
 
   text(path: string): string {
@@ -89,23 +102,27 @@ export class VaultService {
     await this.refreshRecents();
   }
 
-  async openDemo(): Promise<void> {
+  async openDemo(which: 'welcome' | 'himachal' = 'welcome'): Promise<void> {
     this.loading.set(true);
     this.error.set('');
+    const root = which === 'himachal' ? '/demo-vault' : '/welcome-vault';
+    const manifestName = which === 'himachal' ? '/demo-vault-manifest.json' : '/welcome-vault-manifest.json';
     try {
-      const response = await fetch('/demo-vault-manifest.json');
+      const response = await fetch(manifestName);
       if (!response.ok) throw new Error('The demo vault was not included in this build.');
       const manifest = (await response.json()) as { name?: string; files?: string[] };
       const paths = manifest.files ?? [];
       const map = new Map<string, Uint8Array>();
       await pooled(paths, 8, async (path) => {
-        const file = await fetch(`/demo-vault/${encodeVaultPath(path)}`);
+        const file = await fetch(`${root}/${encodeVaultPath(path)}`);
         if (!file.ok) return;
         map.set(path, new Uint8Array(await file.arrayBuffer()));
       });
       if (!map.size) throw new Error('The demo vault did not contain any files.');
       await this.use(new MemoryDriver(manifest.name || 'Demo vault', map, true));
-      this.notice.set('Demo copy in this tab. Edits stay in the browser and are not uploaded.');
+      this.notice.set(which === 'himachal'
+        ? 'Himachal sample, kept in this tab. Edits stay in the browser.'
+        : 'Welcome vault, kept in this tab. Edits stay in the browser and are not uploaded.');
     } catch (err) {
       this.error.set(messageOf(err, 'Could not open the demo vault.'));
     } finally {
@@ -159,6 +176,9 @@ export class VaultService {
   }
 
   close(): void {
+    this.stopPoll();
+    this.conflict.set(null);
+    this.dirtyGen.clear();
     this.revokeUrls();
     this.clearSnippets();
     this.driver = null;
@@ -192,6 +212,7 @@ export class VaultService {
       this.saveState.set('readonly');
       return;
     }
+    const generation = this.dirtyGen.get(path) ?? 0;
     this.saveState.set('saving');
     try {
       await this.driver.write(path, new TextEncoder().encode(text));
@@ -200,12 +221,85 @@ export class VaultService {
       this.texts.set(next);
       this.lastWrite.set({ path, origin, text });
       this.touchFile(path, text.length);
+      if ((this.dirtyGen.get(path) ?? 0) === generation) this.dirtyGen.set(path, 0);
       this.saveState.set('saved');
       if (path.startsWith('.obsidian/')) this.applySnippets();
     } catch (err) {
+      if (err instanceof VaultConflict) {
+        this.conflict.set({ path, serverText: err.text, serverRevision: err.revision, localText: text });
+        this.saveState.set('error');
+        return;
+      }
       this.saveState.set('error');
       this.error.set(messageOf(err, 'Could not save.'));
     }
+  }
+
+  async openServer(name = 'Mosaic'): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      await this.api.session();
+      const snapshot = await this.api.snapshot(name);
+      this.stopPoll();
+      await this.use(new ServerDriver(this.api, name, snapshot));
+      this.notice.set('Server vault. Files are stored for this app, and an assistant on /mcp can edit them too.');
+      this.startPoll();
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not open the server vault.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  reloadConflict(): void {
+    const conflict = this.conflict();
+    if (!conflict) return;
+    const next = new Map(this.texts());
+    next.set(conflict.path, conflict.serverText);
+    this.texts.set(next);
+    this.lastWrite.set({ path: conflict.path, origin: 'server', text: conflict.serverText });
+    if (this.driver instanceof ServerDriver) this.driver.accept(conflict.path, conflict.serverRevision, conflict.serverText);
+    this.dirtyGen.set(conflict.path, 0);
+    this.conflict.set(null);
+    this.saveState.set('saved');
+  }
+
+  async overwriteConflict(): Promise<void> {
+    const conflict = this.conflict();
+    if (!conflict || !(this.driver instanceof ServerDriver)) return;
+    this.driver.force = true;
+    this.conflict.set(null);
+    await this.writeText(conflict.path, conflict.localText, 'overwrite');
+  }
+
+  async downloadZip(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver)) return;
+    const blob = await this.api.exportZip(this.driver.vaultName);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.driver.vaultName}.zip`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async importZip(bytes: Uint8Array, vaultName?: string): Promise<void> {
+    const name = vaultName ?? (this.driver instanceof ServerDriver ? this.driver.vaultName : 'Mosaic');
+    await this.api.importZip(name, bytes);
+    if (this.ready() && this.driver instanceof ServerDriver) await this.refreshServer();
+    else await this.openServer(name);
+  }
+
+  async publishToServer(vaultName = 'Mosaic'): Promise<void> {
+    if (!this.driver) return;
+    const entries: Record<string, Uint8Array> = {};
+    for (const file of this.files()) {
+      if (file.kind !== 'file') continue;
+      entries[file.path] = await this.driver.read(file.path);
+    }
+    await this.api.importZip(vaultName, zipSync(entries));
+    await this.openServer(vaultName);
   }
 
   async createFile(path: string, content: string): Promise<void> {
@@ -233,6 +327,12 @@ export class VaultService {
 
   async move(from: string, to: string): Promise<void> {
     if (!this.driver?.writable || from === to) return;
+    if (this.driver.kind === 'server') {
+      await this.driver.move(from, to);
+      await this.refreshServer();
+      this.saveState.set('saved');
+      return;
+    }
     const previous = [...this.texts().keys()];
     await this.driver.move(from, to);
     const next = new Map<string, string>();
@@ -278,6 +378,69 @@ export class VaultService {
   private async refreshList(): Promise<void> {
     if (!this.driver) return;
     this.files.set(await this.driver.list());
+  }
+
+  private async refreshServer(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver)) return;
+    const snapshot = await this.api.snapshot(this.driver.vaultName);
+    const driver = new ServerDriver(this.api, this.driver.vaultName, snapshot);
+    await this.use(driver);
+  }
+
+  private startPoll(): void {
+    this.stopPoll();
+    this.pollTimer = setInterval(() => void this.poll(), 2500);
+  }
+
+  private stopPoll(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+  }
+
+  private async poll(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver) || this.polling) return;
+    const driver = this.driver;
+    this.polling = true;
+    try {
+      const delta = await this.api.changes(driver.vaultRevision, driver.vaultName);
+      if (delta.reset) {
+        await this.refreshServer();
+        return;
+      }
+      if (!delta.files.length) {
+        driver.vaultRevision = delta.revision;
+        return;
+      }
+      const dirty = delta.files.find((file) => this.isDirty(file.path) && !file.deleted);
+      if (dirty) {
+        this.conflict.set({
+          path: dirty.path,
+          serverText: dirty.text ?? '',
+          serverRevision: dirty.revision,
+          localText: this.text(dirty.path)
+        });
+      }
+      const clean = delta.files.filter((file) => file.deleted || !this.isDirty(file.path));
+      driver.applyDelta(clean, delta.revision);
+      const next = new Map(this.texts());
+      for (const file of clean) {
+        if (file.deleted) next.delete(file.path);
+        else if (file.text != null) {
+          next.set(file.path, file.text);
+          this.lastWrite.set({ path: file.path, origin: 'server', text: file.text });
+        }
+      }
+      this.texts.set(next);
+      this.files.set(driver.listedFiles());
+    } catch {
+      /* a blip should not wipe the open note */
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private isDirty(path: string): boolean {
+    return (this.dirtyGen.get(path) ?? 0) > 0;
   }
 
   private touchFile(path: string, size: number): void {

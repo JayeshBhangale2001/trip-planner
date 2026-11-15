@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <Product>Mosaic</Product>
-    <Description>Mosaic keeps a local notes vault in the browser and trip plans on the server.</Description>
+    <Description>Mosaic is a vault of Markdown notes and canvases, edited in the browser and over MCP.</Description>
   </PropertyGroup>
 </Project>

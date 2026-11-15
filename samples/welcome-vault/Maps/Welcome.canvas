@@ -1,0 +1,83 @@
+{
+  "nodes": [
+    {
+      "id": "group",
+      "type": "group",
+      "x": -40,
+      "y": -50,
+      "width": 1040,
+      "height": 560,
+      "color": "6",
+      "label": "Welcome"
+    },
+    {
+      "id": "intro",
+      "type": "text",
+      "x": 24,
+      "y": 24,
+      "width": 380,
+      "height": 220,
+      "color": "6",
+      "text": "# Mosaic\n\nNotes and canvases in one vault.\n\n- [[Welcome]]\n- [[Markdown]]\n- [[Links]]"
+    },
+    {
+      "id": "note",
+      "type": "file",
+      "x": 460,
+      "y": 24,
+      "width": 480,
+      "height": 300,
+      "file": "Welcome.md"
+    },
+    {
+      "id": "mark",
+      "type": "file",
+      "x": 24,
+      "y": 280,
+      "width": 220,
+      "height": 180,
+      "file": "Attachments/mark.svg"
+    },
+    {
+      "id": "spec",
+      "type": "link",
+      "x": 280,
+      "y": 320,
+      "width": 280,
+      "height": 90,
+      "url": "https://jsoncanvas.org/",
+      "color": "5"
+    }
+  ],
+  "edges": [
+    {
+      "id": "to-note",
+      "fromNode": "intro",
+      "toNode": "note",
+      "fromSide": "right",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "color": "6",
+      "label": "open"
+    },
+    {
+      "id": "to-mark",
+      "fromNode": "intro",
+      "toNode": "mark",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "fromEnd": "none",
+      "toEnd": "arrow",
+      "label": "mark"
+    },
+    {
+      "id": "to-spec",
+      "fromNode": "mark",
+      "toNode": "spec",
+      "fromSide": "right",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "color": "5"
+    }
+  ]
+}

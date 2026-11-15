@@ -6,22 +6,20 @@ namespace TripPlanner.Tests;
 public sealed class SpaFallbackTests : IAsyncLifetime
 {
     private readonly string _root;
-    private readonly string? _previousDatabaseUrl;
-    private readonly string? _previousEnvironment;
     private readonly WebApplicationFactory<Program> _factory;
 
     public SpaFallbackTests()
     {
-        _previousDatabaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-        _previousEnvironment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
-        Environment.SetEnvironmentVariable("DATABASE_URL", "Host=127.0.0.1;Port=1;Database=unused;Username=trip;Password=trip;SSL Mode=Disable");
+        Environment.SetEnvironmentVariable("ADMIN_TOKEN", "test-admin-token");
+        Environment.SetEnvironmentVariable("DATABASE_URL", "Host=127.0.0.1;Port=1;Database=unused;Username=mosaic;Password=mosaic");
         Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Testing");
-        _root = Path.Combine(Path.GetTempPath(), "trip-planner-spa-" + Guid.NewGuid().ToString("N"));
+        _root = Path.Combine(Path.GetTempPath(), "mosaic-spa-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(_root, "wwwroot"));
-        File.WriteAllText(Path.Combine(_root, "wwwroot", "index.html"), "<!doctype html><title>Trip Planner</title><h1>Trip Planner</h1>");
+        File.WriteAllText(Path.Combine(_root, "wwwroot", "index.html"), "<!doctype html><title>Mosaic</title><h1>Mosaic</h1>");
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("ADMIN_TOKEN", "test-admin-token");
             builder.UseContentRoot(_root);
         });
     }
@@ -29,29 +27,24 @@ public sealed class SpaFallbackTests : IAsyncLifetime
     public Task InitializeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Trip_deep_link_serves_index_html_and_api_stays_an_api()
+    public async Task Deep_link_serves_index_html_and_the_api_stays_an_api()
     {
         var client = _factory.CreateClient();
-        var page = await client.GetAsync("/trips/00000000-0000-7000-8000-000000000099");
+        var page = await client.GetAsync("/notes/welcome");
         var html = await page.Content.ReadAsStringAsync();
         Assert.Equal(System.Net.HttpStatusCode.OK, page.StatusCode);
         Assert.Contains("text/html", page.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("Trip Planner", html);
+        Assert.Contains("Mosaic", html);
 
-        var api = await client.GetAsync("/api/v1/trips");
+        var api = await client.GetAsync("/api/vault/snapshot");
         var body = await api.Content.ReadAsStringAsync();
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, api.StatusCode);
-        Assert.DoesNotContain("<title>Trip Planner</title>", body);
+        Assert.DoesNotContain("<title>Mosaic</title>", body);
     }
 
     public async Task DisposeAsync()
     {
         await _factory.DisposeAsync();
-        Environment.SetEnvironmentVariable("DATABASE_URL", _previousDatabaseUrl);
-        Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", _previousEnvironment);
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 }
