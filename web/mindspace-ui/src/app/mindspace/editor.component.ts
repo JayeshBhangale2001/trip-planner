@@ -6,6 +6,7 @@ import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@cod
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, RangeSetBuilder, type Extension, type Transaction } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { MindMapBridge } from './mind-map.bridge';
 import { isImagePath } from './lib/paths';
 import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
 import { VaultService } from './vault.service';
@@ -103,12 +104,17 @@ export class EditorComponent implements OnDestroy {
 
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly vault = inject(VaultService);
+  private readonly bridge = inject(MindMapBridge);
   private readonly origin = crypto.randomUUID();
   private view: EditorView | null = null;
   private loadedPath = '';
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly preview = new Compartment();
   private readonly gutter = new Compartment();
+  private readonly focusMark = new Compartment();
+  private readonly cursorPath = { current: '' };
+  private quietCursor = false;
+  private revealedNonce = -1;
   private suppress = false;
 
   constructor() {
@@ -120,6 +126,14 @@ export class EditorComponent implements OnDestroy {
       this.vault.urls();
       this.vault.lastWrite();
       untracked(() => this.sync());
+    });
+    effect(() => {
+      const request = this.bridge.focusRequest();
+      this.path();
+      untracked(() => {
+        if (!request || request.path !== this.path()) return;
+        this.applyFocus(false);
+      });
     });
   }
 
@@ -152,6 +166,7 @@ export class EditorComponent implements OnDestroy {
 
   private mount(): void {
     const parent = this.host().nativeElement;
+    this.cursorPath.current = this.path();
     this.view = new EditorView({
       parent,
       state: this.createState(this.vault.text(this.path())),
@@ -164,16 +179,24 @@ export class EditorComponent implements OnDestroy {
       }
     });
     this.loadedPath = this.path();
+    this.applyFocus(false);
   }
 
   private sync(): void {
     const view = this.view;
     if (!view) return;
     const path = this.path();
+    this.cursorPath.current = path;
     const text = this.vault.text(path);
     const write = this.vault.lastWrite();
     const mode = this.mode();
+    const external = write?.path === path && write.origin !== this.origin;
+    if (external && this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
     this.suppress = true;
+    let replaced = false;
     try {
       view.dispatch({
         effects: [
@@ -184,11 +207,52 @@ export class EditorComponent implements OnDestroy {
       if (this.loadedPath === path && write?.origin === this.origin && write.path === path) return;
       this.loadedPath = path;
       if (view.state.doc.toString() !== text) {
-        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+        this.quietCursor = external;
+        replaced = true;
+        try {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+        } finally {
+          this.quietCursor = false;
+        }
       }
     } finally {
       this.suppress = false;
     }
+    if (replaced && external) this.applyFocus(true);
+  }
+
+  private applyFocus(force: boolean): void {
+    const request = this.bridge.focusRequest();
+    if (!request || request.path !== this.path() || !this.view) return;
+    if (!force && request.nonce === this.revealedNonce) return;
+    this.revealedNonce = request.nonce;
+    this.revealLine(request.line);
+  }
+
+  private revealLine(line: number): void {
+    const view = this.view;
+    if (!view || line <= 0) return;
+    const clamped = Math.min(Math.max(1, line), view.state.doc.lines);
+    const docLine = view.state.doc.line(clamped);
+    const mark = Decoration.line({
+      class: 'cm-mind-focus',
+      attributes: { style: 'background: rgba(124, 58, 237, 0.22); box-shadow: inset 4px 0 0 #7c3aed;' }
+    }).range(docLine.from);
+    this.suppress = true;
+    try {
+      view.dispatch({
+        selection: { anchor: docLine.from },
+        effects: [EditorView.scrollIntoView(docLine.from, { y: 'center' }), this.focusMark.reconfigure(EditorView.decorations.of(Decoration.set([mark])))]
+      });
+    } finally {
+      this.suppress = false;
+    }
+    requestAnimationFrame(() => {
+      const coords = view.coordsAtPos(docLine.from);
+      if (!coords) return;
+      const hit = document.elementFromPoint(Math.min(coords.right - 4, coords.left + 24), (coords.top + coords.bottom) / 2);
+      hit?.closest('.cm-line')?.classList.add('cm-mind-focus');
+    });
   }
 
   private queueSave(text: string): void {
@@ -222,6 +286,13 @@ export class EditorComponent implements OnDestroy {
         placeholder('Start writing…'),
         this.gutter.of(this.mode() === 'source' ? lineNumbers() : []),
         this.preview.of(this.mode() === 'live' ? this.liveExtension() : []),
+        this.focusMark.of(EditorView.decorations.of(Decoration.none)),
+        EditorView.updateListener.of((update) => {
+          if (this.quietCursor || (!update.selectionSet && !update.docChanged)) return;
+          const line = update.state.doc.lineAt(update.state.selection.main.head).number;
+          const current = this.cursorPath.current;
+          if (current) this.bridge.reportCursor(current, line);
+        }),
         EditorView.lineWrapping,
         EditorView.theme({
           '&': { height: '100%', background: 'transparent', fontSize: '17px' },

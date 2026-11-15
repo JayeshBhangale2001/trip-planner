@@ -3,10 +3,10 @@ import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
   AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   Bold, Bookmark, BookOpen, Calendar, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
-  Clipboard, Code, Columns2, Command, Copy, Diamond, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus,
+  Clipboard, Code, Columns2, Command, Copy, Diamond, Download, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus,
   Grid3x3, Hash, Heading, Image, Info, Italic, LayoutGrid, Library, Link2, List, ListChecks, ListTree, Lock, Unlock,
   Map, Maximize2, Minimize2, Moon, MoreHorizontal, Network, Pencil, Pill, Presentation, Quote, Redo2, RefreshCw, Scan, Search, Settings,
-  Square, SquareSplitHorizontal, Squircle, Sun, Trash2, Type, Undo2, Upload, Workflow, X, ZoomIn, ZoomOut,
+  Square, SquareSplitHorizontal, Squircle, Sun, Trash2, Type, Undo2, Upload, Waypoints, Workflow, X, ZoomIn, ZoomOut,
   type IconNode
 } from 'lucide';
 
@@ -76,7 +76,9 @@ const ICONS: Record<string, IconNode> = {
   'align-right': AlignEndVertical,
   'align-top': AlignStartHorizontal,
   'align-bottom': AlignEndHorizontal,
-  'file-text': FileText
+  'file-text': FileText,
+  waypoints: Waypoints,
+  download: Download
 };
 
 @Component({

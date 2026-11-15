@@ -6,8 +6,10 @@ import { EditorComponent } from './editor.component';
 import { ExplorerComponent } from './explorer.component';
 import { GraphViewComponent } from './graph-view.component';
 import { IconComponent } from './icon.component';
+import { MindMapBridge } from './mind-map.bridge';
 import { MindMapComponent } from './mind-map.component';
 import { canvasPlainText, parseCanvas } from './lib/canvas';
+import { lineOfHeading, type MindActivation } from './lib/mindmap';
 import { countNote, extractHeadings, extractTags, renderMarkdown } from './lib/markdown';
 import { basename, ensureNotePath, isCanvasPath, isImagePath, isMarkdownPath, stem } from './lib/paths';
 import { searchDocuments } from './lib/search';
@@ -28,6 +30,8 @@ interface FileTab {
   path: string;
   mode: EditorMode;
   heading?: string;
+  /** Editor and mind map side by side. */
+  mind?: boolean;
 }
 
 interface GraphTab {
@@ -111,6 +115,7 @@ interface ToastNote {
           <button type="button" title="Search (Ctrl+Shift+F)" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
           <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
           <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
+          <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
           <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
           <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
           <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
@@ -180,7 +185,7 @@ interface ToastNote {
                       <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
                     </div>
                   } @else {
-                    <div class="note-scroll">
+                    <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
                       <header class="note-head">
                         <nav class="crumbs" [attr.aria-label]="'Path ' + file.path">
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
@@ -193,7 +198,7 @@ interface ToastNote {
                             <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>
                             <button type="button" class="icon-btn" title="Reading view (Ctrl+E)" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')"><app-icon name="book" /></button>
                             <button type="button" class="icon-btn" title="Source" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')"><app-icon name="code" /></button>
-                            <button type="button" class="icon-btn" title="Mind map" (click)="openMind(file.path)"><app-icon name="workflow" /></button>
+                            <button type="button" class="icon-btn" data-testid="mind-map-toggle" title="Mind map beside the note" [class.active]="file.mind" (click)="toggleMind(pane.id, file.id)"><app-icon name="waypoints" /></button>
                             <button type="button" class="icon-btn" title="Formatting toolbar" [class.active]="editorToolbar()" (click)="toggleToolbar()"><app-icon name="type" /></button>
                           </div>
                         }
@@ -213,11 +218,16 @@ interface ToastNote {
                       @if (propertiesMode() === 'inline' && isMarkdownPath(file.path)) {
                         <app-properties [path]="file.path" />
                       }
-                      <div class="note-editor">
-                        @if (file.mode === 'read') {
-                          <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
-                        } @else {
-                          <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
+                      <div class="note-split">
+                        <div class="note-editor">
+                          @if (file.mode === 'read') {
+                            <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
+                          } @else {
+                            <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
+                          }
+                        </div>
+                        @if (file.mind && isMarkdownPath(file.path)) {
+                          <app-mind-map [path]="file.path" (activate)="onMindActivate($event)" />
                         }
                       </div>
                     </div>
@@ -228,7 +238,7 @@ interface ToastNote {
                   </div>
                 } @else if (mindTab(pane); as mind) {
                   <div class="pane-body">
-                    <app-mind-map [path]="mind.path" />
+                    <app-mind-map [path]="mind.path" (activate)="onMindActivate($event)" />
                   </div>
                 } @else {
                   <div class="pane-empty home-empty">
@@ -381,6 +391,7 @@ interface ToastNote {
 export class WorkspaceComponent {
   protected readonly vault = inject(VaultService);
   protected readonly auth = inject(AuthService);
+  private readonly mindBridge = inject(MindMapBridge);
   private readonly sanitizer = inject(DomSanitizer);
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly preview = signal<{ title: string; html: SafeHtml; x: number; y: number } | null>(null);
@@ -482,7 +493,8 @@ export class WorkspaceComponent {
     { id: 'search', title: 'Search: Search in all files', shortcut: 'Ctrl Shift F', run: () => this.ribbon('search') },
     { id: 'graph', title: 'Graph view: Open graph view', shortcut: 'Ctrl G', run: () => this.openGraph('vault') },
     { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openLocalGraph() },
-    { id: 'mind', title: 'Mind map: Open mind map', run: () => this.openMind(this.activePath()) },
+    { id: 'mind', title: 'Mind map: Open mind map of current note', run: () => this.openMind(this.activePath()) },
+    { id: 'mind-beside', title: 'Mind map: Show mind map beside the note', run: () => this.toggleActiveMind() },
     { id: 'split', title: 'Split right', shortcut: 'Ctrl \\', run: () => this.split() },
     { id: 'close-split', title: 'Close split', run: () => this.closeSplit() },
     { id: 'close-tab', title: 'Close current tab', shortcut: 'Ctrl W', run: () => this.closeActiveTab() },
@@ -587,14 +599,14 @@ export class WorkspaceComponent {
         return;
       }
       try {
-        const stored = JSON.parse(raw) as Array<{ tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local' }> }>;
+        const stored = JSON.parse(raw) as Array<{ tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local'; mind?: boolean }> }>;
         const files = new Set(this.vault.filePaths());
         const panes = stored.map((pane, index) => {
           const tabs: WorkspaceTab[] = [];
           for (const tab of pane.tabs) {
             if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault' });
             else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
-            else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live' });
+            else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live', mind: Boolean(tab.mind) });
           }
           return { id: index === 0 ? 'main' : uid(), tabs, activeId: tabs[0]?.id ?? '' };
         }).filter((pane) => pane.tabs.length);
@@ -844,6 +856,87 @@ export class WorkspaceComponent {
     this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.palette.set(null);
     this.remember();
+  }
+
+  protected toggleMind(paneId: string, tabId: string): void {
+    this.panes.update((panes) => panes.map((pane) => pane.id !== paneId ? pane : {
+      ...pane,
+      tabs: pane.tabs.map((tab) => tab.id === tabId && tab.kind === 'file' ? { ...tab, mind: !tab.mind } : tab)
+    }));
+    this.remember();
+  }
+
+  protected toggleActiveMind(): void {
+    const pane = this.panes().find((item) => item.id === this.activePaneId());
+    const tab = pane ? this.fileTab(pane) : null;
+    if (pane && tab && isMarkdownPath(tab.path)) this.toggleMind(pane.id, tab.id);
+    else this.openMind(this.activePath());
+    this.palette.set(null);
+  }
+
+  protected onMindActivate(event: MindActivation & { path: string }): void {
+    if (event.type === 'note') {
+      void this.openMindTarget(event);
+      return;
+    }
+    const line = event.line > 0 ? event.line : 1;
+    if (event.split) this.openInOtherPane(event.path, line);
+    else this.focusNote(event.path, line);
+  }
+
+  private focusNote(path: string, line: number): void {
+    this.openFile(path);
+    this.ensureLive(path);
+    this.mindBridge.focusLine(path, line);
+  }
+
+  private ensureLive(path: string): void {
+    this.panes.update((panes) => panes.map((pane) => ({
+      ...pane,
+      tabs: pane.tabs.map((tab) => tab.kind === 'file' && tab.path === path && tab.mode === 'read' ? { ...tab, mode: 'live' as const } : tab)
+    })));
+  }
+
+  private openInOtherPane(path: string, line: number): void {
+    if (this.panes().length < 2) this.split();
+    const currentId = this.activePaneId();
+    const other = this.panes().find((pane) => pane.id !== currentId) ?? this.panes()[1];
+    if (!other) return;
+    const existing = other.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
+    if (existing) {
+      this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? {
+        ...pane,
+        activeId: existing.id,
+        tabs: pane.tabs.map((tab) => tab.id === existing.id && tab.kind === 'file' ? { ...tab, mode: tab.mode === 'read' ? 'live' as const : tab.mode } : tab)
+      } : pane));
+    } else {
+      const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'live' };
+      this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
+    }
+    this.lastFile.set(path);
+    this.mindBridge.focusLine(path, line);
+    this.remember();
+  }
+
+  private async openMindTarget(event: MindActivation & { path: string }): Promise<void> {
+    if (!event.target) {
+      const line = event.heading ? lineOfHeading(this.vault.text(event.path), event.heading) : Math.max(1, event.line);
+      if (event.split) this.openInOtherPane(event.path, line);
+      else this.focusNote(event.path, line);
+      return;
+    }
+    let resolved = resolveLinkTarget(event.target, this.vault.filePaths());
+    if (!resolved) {
+      if (!this.vault.writable()) {
+        this.vault.error.set(`No note named “${event.target}”. This vault cannot create files.`);
+        return;
+      }
+      resolved = ensureNotePath(event.target);
+      if (!this.vault.filePaths().includes(resolved)) await this.vault.createFile(resolved, `# ${stem(resolved)}\n\n`);
+    }
+    const line = event.heading ? lineOfHeading(this.vault.text(resolved), event.heading) : 1;
+    if (event.split) this.openInOtherPane(resolved, line);
+    else this.focusNote(resolved, line);
   }
 
   protected openLocalGraph(): void {
@@ -1115,7 +1208,7 @@ export class WorkspaceComponent {
     const name = this.vault.name();
     if (!name) return;
     const payload = this.panes().map((pane) => ({
-      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope })
+      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode, mind: Boolean(tab.mind) } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope })
     }));
     sessionStorage.setItem(`mindspace-tabs:${name}`, JSON.stringify(payload));
   }
