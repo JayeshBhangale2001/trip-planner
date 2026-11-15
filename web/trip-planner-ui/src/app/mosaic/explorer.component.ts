@@ -86,7 +86,8 @@ export class ExplorerComponent {
       const name = this.vault.name();
       const files = this.vault.files();
       const expanded = this.expanded();
-      const tree = buildTree(files);
+      const visible = files.filter((file) => !file.path.split('/').some((part) => part.startsWith('.')));
+      const tree = buildTree(visible);
       untracked(() => {
         if (this.seededFor !== name) {
           const next = new Set<string>();

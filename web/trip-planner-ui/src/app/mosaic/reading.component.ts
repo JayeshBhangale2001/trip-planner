@@ -13,7 +13,7 @@ import { VaultService } from './vault.service';
 export class ReadingComponent {
   readonly path = input.required<string>();
   readonly heading = input<string | undefined>(undefined);
-  readonly openLink = output<{ target: string; path?: string; heading?: string }>();
+  readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
 
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -47,7 +47,7 @@ export class ReadingComponent {
     const link = target.closest('a.internal-link');
     if (link instanceof HTMLElement) {
       event.preventDefault();
-      this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'] });
+      this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'], newTab: event.metaKey || event.ctrlKey });
       return;
     }
     const title = target.closest('.callout-title');
@@ -64,6 +64,10 @@ export class ReadingComponent {
       lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
     });
     this.html.set(this.sanitizer.bypassSecurityTrustHtml(html));
+    setTimeout(() => {
+      if (generation !== this.generation) return;
+      void renderMermaid(this.host.nativeElement as HTMLElement);
+    }, 0);
     if (!focus) return;
     const id = slugify(focus);
     queueMicrotask(() => {
@@ -71,5 +75,24 @@ export class ReadingComponent {
       const node = root.querySelector(`#${CSS.escape(id)}`);
       if (node instanceof HTMLElement) node.scrollIntoView({ block: 'start' });
     });
+  }
+}
+
+async function renderMermaid(root: HTMLElement): Promise<void> {
+  const blocks = [...root.querySelectorAll('.mermaid-block')];
+  if (!blocks.length) return;
+  const { default: mermaid } = await import('mermaid');
+  const dark = document.documentElement.dataset['theme'] !== 'light';
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit' });
+  for (const block of blocks) {
+    const source = block.querySelector('.mermaid-src')?.textContent ?? '';
+    if (!source.trim()) continue;
+    try {
+      const id = `mmd-${crypto.randomUUID().replace(/-/g, '')}`;
+      const drawn = await mermaid.render(id, source);
+      block.innerHTML = drawn.svg;
+    } catch {
+      /* keep the source visible when the diagram does not parse */
+    }
   }
 }

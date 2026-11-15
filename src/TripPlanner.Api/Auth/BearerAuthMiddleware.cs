@@ -7,7 +7,7 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext context, TokenService tokens)
     {
         var path = context.Request.Path;
-        var requiresAuth = path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp") || path.StartsWithSegments("/hubs");
+        var requiresAuth = path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp");
         if (!requiresAuth)
         {
             await next(context);
@@ -31,6 +31,9 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
         context.Items["actor"] = actor;
         await next(context);
     }
+
+    public static Actor GetActor(HttpContext context) =>
+        context.Items["actor"] as Actor ?? throw new InvalidOperationException("Request is not authenticated.");
 
     private static string? ReadToken(HttpContext context)
     {

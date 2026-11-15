@@ -1,7 +1,9 @@
-# Trip Planner — one web service and one Postgres database, both in Singapore, both on the free plan.
+# Mosaic — one web service and one Postgres database, both in Singapore, both on the free plan.
+# The database stores the server vault (notes, canvases, attachments) and personal access tokens.
 # Free web services spin down after 15 minutes without traffic. The first request after that wakes the instance.
 # Free Postgres expires 30 days after creation, has no backups, and a workspace can have only one.
-# Move the database plan to 0.1c-256mb before then if the trip should be kept.
+# Move the database plan to 0.1c-256mb before then if the vault should be kept.
+# ADMIN_TOKEN is the bearer token for the web app and for /mcp. Existing tokens keep that name.
 services:
   - type: web
     name: trip-planner

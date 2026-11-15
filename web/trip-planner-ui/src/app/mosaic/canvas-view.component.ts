@@ -170,7 +170,7 @@ type Drag =
 })
 export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   readonly path = input.required<string>();
-  readonly openLink = output<{ target: string; path?: string; heading?: string }>();
+  readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
 
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -623,6 +623,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   private persist(): void {
+    this.vault.touchDirty(this.path());
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       void this.vault.writeText(this.path(), serializeCanvas(this.doc()), this.origin);

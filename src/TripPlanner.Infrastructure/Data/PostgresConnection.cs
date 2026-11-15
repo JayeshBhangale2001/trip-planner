@@ -39,7 +39,6 @@ public static class PostgresConnection
         }
 
         sslMode ??= uri.Host.Contains('.') ? "Require" : "Disable";
-
         var builder = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,

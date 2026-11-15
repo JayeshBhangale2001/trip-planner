@@ -1,3 +1,15 @@
+import hljs from 'highlight.js/lib/core';
+import bash from 'highlight.js/lib/languages/bash';
+import css from 'highlight.js/lib/languages/css';
+import javascript from 'highlight.js/lib/languages/javascript';
+import json from 'highlight.js/lib/languages/json';
+import markdownLang from 'highlight.js/lib/languages/markdown';
+import python from 'highlight.js/lib/languages/python';
+import sql from 'highlight.js/lib/languages/sql';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xml from 'highlight.js/lib/languages/xml';
+import yaml from 'highlight.js/lib/languages/yaml';
+import katex from 'katex';
 import { Marked, type Token, type Tokens } from 'marked';
 import { frontmatterTags, parseFrontmatter, splitFrontmatter, type FrontmatterValue } from './frontmatter';
 import { basename, isImagePath, stem } from './paths';
@@ -19,7 +31,20 @@ export interface RenderContext {
   files?: readonly string[];
   lookup?: (path: string) => RenderLookup | null;
   stack?: string[];
+  footnotes?: Array<{ id: string; body: string }>;
 }
+
+hljs.registerLanguage('javascript', javascript);
+hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('python', python);
+hljs.registerLanguage('css', css);
+hljs.registerLanguage('xml', xml);
+hljs.registerLanguage('json', json);
+hljs.registerLanguage('bash', bash);
+hljs.registerLanguage('yaml', yaml);
+hljs.registerLanguage('markdown', markdownLang);
+hljs.registerLanguage('sql', sql);
+const LANG_ALIAS: Record<string, string> = { js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', sh: 'bash', shell: 'bash', yml: 'yaml', md: 'markdown', html: 'xml', svg: 'xml' };
 
 interface RendererThis {
   parser: { parseInline: (tokens: Token[]) => string };
@@ -45,6 +70,13 @@ marked.use({
     },
     html(token: { text: string }) {
       return escapeHtml(token.text);
+    },
+    code(token: Tokens.Code) {
+      const lang = (token.lang || '').trim().toLowerCase();
+      if (lang === 'mermaid') return `<div class="mermaid-block"><pre class="mermaid-src">${escapeHtml(token.text)}</pre></div>\n`;
+      const highlighted = highlightSource(token.text, lang);
+      const cls = lang ? ` class="hljs language-${escapeHtml(lang)}"` : ' class="hljs"';
+      return `<pre class="code-block"><code${cls}>${highlighted}</code></pre>\n`;
     }
   }
 });
@@ -54,7 +86,19 @@ const CALLOUT_START = /^>\s*\[!([A-Za-z0-9-]+)\]([+-])?(?:[ \t]+(.*?))?[ \t]*$/;
 
 export function renderMarkdown(source: string, ctx: RenderContext = {}): string {
   const { body } = splitFrontmatter(source);
-  return renderBlocks(body, ctx, true);
+  const masked = maskCode(body);
+  const stripped = stripComments(masked.text);
+  const notes = extractFootnotes(stripped);
+  const restored = unmaskCode(notes.text, masked.blocks);
+  let html = renderBlocks(restored, { ...ctx, footnotes: notes.notes }, true);
+  if (notes.notes.length) html += footnoteSection(notes.notes);
+  return html;
+}
+
+export function countNote(markdown: string): { words: number; characters: number } {
+  const body = splitFrontmatter(markdown).body.replace(/%%[\s\S]*?%%/g, '');
+  const words = body.trim() ? body.trim().split(/\s+/).filter(Boolean).length : 0;
+  return { words, characters: body.length };
 }
 
 export function extractHeadings(markdown: string): Heading[] {
@@ -157,6 +201,10 @@ function renderBlocks(body: string, ctx: RenderContext, decorate: boolean): stri
     const titleHtml = inlineMarkdown(title);
     return stash(calloutHtml(type, fold, titleHtml, innerHtml));
   });
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_raw, tex: string) => stash(mathHtml(tex, true)));
+  text = text.replace(/(?<!\$)\$(?!\$)((?:\\.|[^\s$])(?:(?:\\.|[^$\n])*?(?:\\.|[^\s$]))?)\$/g, (_raw, tex: string) => stash(mathHtml(tex, false)));
+  text = text.replace(/==([^=\n]+?)==/g, (_raw, inner: string) => stash(`<mark>${escapeHtml(inner)}</mark>`));
+  text = replaceFootnotes(text, ctx, stash);
   text = text.replace(WIKI_PATTERN, (raw, bang: string, inner: string) => {
     const link = parseWikiInner(inner, Boolean(bang));
     if (!link) return raw;
@@ -292,7 +340,7 @@ function parseMd(source: string): string {
 function maskCode(markdown: string): { text: string; blocks: string[] } {
   const blocks: string[] = [];
   const text = markdown.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g, (raw) => {
-    const token = `%%CODE${blocks.length}%%`;
+    const token = `\u0000C${blocks.length}\u0000`;
     blocks.push(raw);
     return token;
   });
@@ -300,7 +348,60 @@ function maskCode(markdown: string): { text: string; blocks: string[] } {
 }
 
 function unmaskCode(text: string, blocks: string[]): string {
-  return text.replace(/%%CODE(\d+)%%/g, (_raw, id: string) => blocks[Number(id)] ?? '');
+  return text.replace(/\u0000C(\d+)\u0000/g, (_raw, id: string) => blocks[Number(id)] ?? '');
+}
+
+function stripComments(text: string): string {
+  return text.replace(/%%[\s\S]*?%%/g, '');
+}
+
+function extractFootnotes(source: string): { text: string; notes: Array<{ id: string; body: string }> } {
+  const notes: Array<{ id: string; body: string }> = [];
+  const lines = source.split('\n');
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^\[\^([^\]]+)\]:[ \t]*(.*)$/.exec(lines[i] ?? '');
+    if (!match) {
+      kept.push(lines[i] ?? '');
+      continue;
+    }
+    const body = [match[2] ?? ''];
+    while (i + 1 < lines.length && /^[ \t]+\S/.test(lines[i + 1] ?? '')) {
+      i += 1;
+      body.push((lines[i] ?? '').trim());
+    }
+    notes.push({ id: match[1] ?? '', body: body.join(' ') });
+  }
+  return { text: kept.join('\n'), notes };
+}
+
+function replaceFootnotes(text: string, ctx: RenderContext, stash: (html: string) => string): string {
+  const notes = ctx.footnotes ?? [];
+  if (!notes.length) return text;
+  return text.replace(/\[\^([^\]]+)\](?!:)/g, (raw, id: string) => {
+    const index = notes.findIndex((note) => note.id === id);
+    if (index < 0) return raw;
+    return stash(`<sup class="footnote-ref" id="fnref-${escapeHtml(id)}"><a href="#fn-${escapeHtml(id)}">${index + 1}</a></sup>`);
+  });
+}
+
+function footnoteSection(notes: Array<{ id: string; body: string }>): string {
+  const items = notes.map((note, index) => `<li id="fn-${escapeHtml(note.id)}" value="${index + 1}">${inlineMarkdown(note.body)} <a class="footnote-back" href="#fnref-${escapeHtml(note.id)}">↩</a></li>`).join('');
+  return `<section class="footnotes"><ol>${items}</ol></section>`;
+}
+
+function mathHtml(tex: string, display: boolean): string {
+  try {
+    return katex.renderToString(tex.trim(), { displayMode: display, throwOnError: false });
+  } catch {
+    return `<code>${escapeHtml(tex)}</code>`;
+  }
+}
+
+function highlightSource(code: string, lang: string): string {
+  const name = LANG_ALIAS[lang] ?? lang;
+  if (name && hljs.getLanguage(name)) return hljs.highlight(code, { language: name }).value;
+  return escapeHtml(code);
 }
 
 function fencedRanges(markdown: string): Array<[number, number]> {

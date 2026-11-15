@@ -1,4 +1,5 @@
 import { afterNextRender, Component, effect, ElementRef, inject, input, OnDestroy, output, untracked, viewChild } from '@angular/core';
+import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -98,7 +99,7 @@ class TaskWidget extends WidgetType {
 export class EditorComponent implements OnDestroy {
   readonly path = input.required<string>();
   readonly mode = input<'live' | 'source'>('live');
-  readonly openLink = output<{ target: string; path?: string; heading?: string }>();
+  readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
 
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly vault = inject(VaultService);
@@ -142,6 +143,7 @@ export class EditorComponent implements OnDestroy {
       dispatchTransactions: (transactions: readonly Transaction[], view: EditorView) => {
         view.update(transactions);
         if (!this.suppress && transactions.some((transaction) => transaction.docChanged)) {
+          this.vault.touchDirty(this.path());
           this.queueSave(view.state.doc.toString());
         }
       }
@@ -192,7 +194,16 @@ export class EditorComponent implements OnDestroy {
         highlightSelectionMatches(),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         markdown(),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        keymap.of([
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          indentWithTab,
+          { key: 'Mod-b', run: (target) => wrapSelection(target, '**') },
+          { key: 'Mod-i', run: (target) => wrapSelection(target, '*') },
+          { key: 'Mod-k', run: (target) => wrapSelection(target, '[[', ']]') }
+        ]),
+        autocompletion({ override: [slashCompletions] }),
         placeholder('Start writing…'),
         this.gutter.of(this.mode() === 'source' ? lineNumbers() : []),
         this.preview.of(this.mode() === 'live' ? this.liveExtension() : []),
@@ -210,7 +221,7 @@ export class EditorComponent implements OnDestroy {
 
   private liveExtension(): Extension {
     const vault = this.vault;
-    const open = (target: string, resolved: string | undefined, heading?: string) => this.openLink.emit({ target, path: resolved, heading });
+    const open = (target: string, resolved: string | undefined, heading: string | undefined, newTab: boolean) => this.openLink.emit({ target, path: resolved, heading, newTab });
     return ViewPlugin.fromClass(
       class {
         decorations: DecorationSet;
@@ -244,7 +255,7 @@ export class EditorComponent implements OnDestroy {
               event.preventDefault();
               const files = vault.filePaths();
               const href = link.dataset['href'] ?? '';
-              open(href, resolveLinkTarget(href, files) ?? undefined, link.dataset['heading']);
+              open(href, resolveLinkTarget(href, files) ?? undefined, link.dataset['heading'], event.metaKey || event.ctrlKey);
               return true;
             }
             return false;
@@ -338,6 +349,41 @@ function lineSpans(text: string, offset: number, files: readonly string[], urls:
   }
   spans.sort((a, b) => a.from - b.from || Number(b.point) - Number(a.point) || a.to - b.to);
   return spans;
+}
+
+function wrapSelection(view: EditorView, before: string, after = before): boolean {
+  const selection = view.state.selection.main;
+  const picked = view.state.sliceDoc(selection.from, selection.to) || 'text';
+  view.dispatch({
+    changes: { from: selection.from, to: selection.to, insert: before + picked + after },
+    selection: { anchor: selection.from + before.length, head: selection.from + before.length + picked.length }
+  });
+  return true;
+}
+
+function slashCompletions(context: CompletionContext) {
+  const match = context.matchBefore(/\/[\w-]*/);
+  if (!match) return null;
+  const line = context.state.doc.lineAt(match.from);
+  if (context.state.sliceDoc(line.from, match.from).trim() !== '') return null;
+  const items = [
+    ['heading', 'Heading', '# '],
+    ['h2', 'Heading 2', '## '],
+    ['h3', 'Heading 3', '### '],
+    ['bullet', 'Bullet list', '- '],
+    ['task', 'Task', '- [ ] '],
+    ['quote', 'Quote', '> '],
+    ['callout', 'Callout', '> [!note] Note\n> '],
+    ['code', 'Code block', '```\n\n```'],
+    ['math', 'Math block', '$$\n\n$$'],
+    ['mermaid', 'Diagram', '```mermaid\ngraph LR\n  A --> B\n```\n'],
+    ['table', 'Table', '| Column | Column |\n| --- | --- |\n|  |  |\n'],
+    ['divider', 'Divider', '---\n']
+  ];
+  return {
+    from: match.from,
+    options: items.map(([label, detail, insert]) => ({ label: `/${label}`, detail, apply: insert }))
+  };
 }
 
 function escapeText(value: string): string {

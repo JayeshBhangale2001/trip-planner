@@ -57,7 +57,8 @@ describe('renderMarkdown', () => {
   it('hides frontmatter and skips links inside code', () => {
     const html = renderMarkdown('---\ntags: [himachal]\n---\n\n# Day\n\n```\n[[Day 2]]\n```\n\n[[Day 2]]', { files });
     expect(html).not.toContain('himachal');
-    expect(html).toContain('<code>[[Day 2]]');
+    expect(html).toContain('[[Day 2]]');
+    expect(html).toContain('<code');
     expect(html.match(/data-path="Days\/Day 2.md"/g)?.length).toBe(1);
   });
 
@@ -79,6 +80,15 @@ describe('tasks, headings, and tags', () => {
     expect(toggled.startsWith('- [x] one')).toBe(true);
     expect(toggleTask(toggled, 1)).toContain('> - [ ] two');
     expect(toggleTask(source, 5)).toBe(source);
+  });
+
+  it('renders highlights, math, footnotes, and hides comments', () => {
+    const html = renderMarkdown('==marked== and $E = mc^2$.\n\n%% secret %%\n\nA note.[^1]\n\n[^1]: The source.\n');
+    expect(html).toContain('<mark>marked</mark>');
+    expect(html).toContain('katex');
+    expect(html).not.toContain('secret');
+    expect(html).toContain('The source.');
+    expect(html).toContain('class="footnotes"');
   });
 
   it('lists headings and both kinds of tags', () => {

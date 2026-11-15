@@ -1,16 +1,20 @@
 import { Component, HostListener, computed, effect, inject, signal, viewChildren } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
 import { ExplorerComponent } from './explorer.component';
 import { GraphViewComponent } from './graph-view.component';
-import { extractHeadings, extractTags } from './lib/markdown';
-import { basename, ensureNotePath, isCanvasPath, isImagePath, isMarkdownPath, stem } from './lib/paths';
+import { IconComponent } from './icon.component';
+import { MindMapComponent } from './mind-map.component';
 import { canvasPlainText, parseCanvas } from './lib/canvas';
+import { countNote, extractHeadings, extractTags, renderMarkdown } from './lib/markdown';
+import { basename, ensureNotePath, isCanvasPath, isImagePath, isMarkdownPath, stem } from './lib/paths';
+import { searchDocuments } from './lib/search';
 import { parseWikiLinks, resolveLinkTarget } from './lib/wikilinks';
 import { PaletteComponent, type PaletteCommand } from './palette.component';
 import { PropertiesComponent } from './properties.component';
 import { ReadingComponent } from './reading.component';
+import { AuthService } from './auth.service';
 import { VaultService } from './vault.service';
 
 type EditorMode = 'live' | 'read' | 'source';
@@ -29,7 +33,13 @@ interface GraphTab {
   scope: 'vault' | 'local';
 }
 
-type WorkspaceTab = FileTab | GraphTab;
+interface MindTab {
+  id: string;
+  kind: 'mind';
+  path: string;
+}
+
+type WorkspaceTab = FileTab | GraphTab | MindTab;
 
 interface Pane {
   id: string;
@@ -45,13 +55,17 @@ interface LinkHit {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, RouterLink],
+  imports: [ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
-        <p class="kicker">Local vault</p>
-        <h1>Your notes stay on this computer.</h1>
-        <p class="lede">Mosaic opens an Obsidian-format folder with the browser’s file access, then reads and writes the files directly. Nothing in the vault is uploaded.</p>
+        <p class="kicker">Mosaic</p>
+        <h1>Open the server vault.</h1>
+        <p class="lede">Notes and canvases live in the server vault, so you and an assistant on /mcp edit the same files. A folder on this computer is still available.</p>
+        <form class="token-form" (submit)="connectServer($event)">
+          <input name="token" type="password" autocomplete="current-password" placeholder="Server token" [value]="auth.token()" />
+          <button type="submit" class="btn primary" [disabled]="vault.loading()">Open server vault</button>
+        </form>
         @if (!vault.supportsDirectoryPicker) {
           <p class="banner">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the demo, open a zip, or upload a folder as a read-only viewer.</p>
         }
@@ -59,7 +73,8 @@ interface LinkHit {
           @if (vault.supportsDirectoryPicker) {
             <button type="button" class="btn primary" (click)="vault.openDirectory()">Open folder</button>
           }
-          <button type="button" class="btn" data-testid="open-demo" (click)="vault.openDemo()" [disabled]="vault.loading()">Try the demo vault</button>
+          <button type="button" class="btn" data-testid="open-demo" (click)="vault.openDemo('welcome')" [disabled]="vault.loading()">Try the Welcome vault</button>
+          <button type="button" class="btn" (click)="vault.openDemo('himachal')" [disabled]="vault.loading()">Himachal sample</button>
           <label class="btn">Open zip<input type="file" accept=".zip,application/zip" hidden (change)="onZip($event)" /></label>
           <label class="btn">Upload folder<input type="file" hidden webkitdirectory multiple (change)="onFolder($event)" /></label>
         </div>
@@ -75,35 +90,47 @@ interface LinkHit {
             }
           </section>
         }
-        <p class="quiet">Trips, the shared plan an assistant can update, live under <a routerLink="/trips">Trips</a>.</p>
+        <p class="quiet">The server token is saved in this browser. It is the same bearer token used at /mcp.</p>
       </section>
     } @else {
       <div class="workspace">
+        <nav class="ribbon" aria-label="Ribbon">
+          <button type="button" title="File explorer" [class.active]="leftOpen() && leftTab() === 'files'" (click)="ribbon('files')"><app-icon name="folder-open" /></button>
+          <button type="button" title="Search" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
+          <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
+          <button type="button" title="Graph view" (click)="openGraph('vault')"><app-icon name="network" /></button>
+          <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
+          <button type="button" title="Command palette" (click)="palette.set('commands')"><app-icon name="command" /></button>
+          <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
+          <span class="ribbon-spacer"></span>
+          <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
+        </nav>
         @if (leftOpen()) {
           <aside class="sidebar">
             <header class="side-head">
               <strong>{{ vault.name() }}</strong>
-              <span class="quiet">{{ vault.writable() ? (vault.kind() === 'memory' ? 'Browser copy' : 'On this computer') : 'Read-only' }}</span>
-              <div class="side-switch">
-                <button type="button" [class.active]="leftMode() === 'files'" (click)="leftMode.set('files')">Files</button>
-                <button type="button" [class.active]="leftMode() === 'tags'" (click)="leftMode.set('tags')">Tags</button>
+              <span class="quiet">{{ vault.kind() === 'server' ? 'Server vault' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
+              <div class="side-tabs">
+                <button type="button" title="File explorer" [class.active]="leftTab() === 'files'" (click)="leftTab.set('files')"><app-icon name="folder-open" /></button>
+                <button type="button" title="Search" [class.active]="leftTab() === 'search'" (click)="leftTab.set('search')"><app-icon name="search" /></button>
+                <button type="button" title="Bookmarks" [class.active]="leftTab() === 'bookmarks'" (click)="leftTab.set('bookmarks')"><app-icon name="bookmark" /></button>
               </div>
             </header>
-            @if (leftMode() === 'files') {
+            @if (leftTab() === 'files') {
               <app-explorer [active]="activePath() ?? ''" (opened)="openFile($event)" />
+            } @else if (leftTab() === 'search') {
+              <div class="search-pane">
+                <input data-testid="vault-search" placeholder="Search" [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" />
+                @for (hit of searchHits(); track hit.path + hit.line) {
+                  <button type="button" class="link-row" (click)="openFile(hit.path)"><span>{{ hit.path }}</span><small>{{ hit.snippet }}</small></button>
+                }
+              </div>
             } @else {
               <div class="tag-pane">
-                @for (tag of tags(); track tag.name) {
-                  <button type="button" class="tag-row" [class.active]="activeTag() === tag.name" (click)="activeTag.set(activeTag() === tag.name ? '' : tag.name)">
-                    <span>#{{ tag.name }}</span><small>{{ tag.paths.length }}</small>
-                  </button>
-                  @if (activeTag() === tag.name) {
-                    @for (path of tag.paths; track path) {
-                      <button type="button" class="tag-note" (click)="openFile(path)">{{ stem(path) }}</button>
-                    }
-                  }
+                @for (path of bookmarks(); track path) {
+                  <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span></button>
                 } @empty {
-                  <p class="quiet">No tags yet. Use #tag in a note, or a tags property.</p>
+                  <p class="quiet">No bookmarks yet. Use the command Bookmark.</p>
                 }
               </div>
             }
@@ -122,8 +149,7 @@ interface LinkHit {
                     </button>
                   }
                   <span class="tab-spacer"></span>
-                  <button type="button" class="quiet" (click)="openGraph('vault')">Graph</button>
-                  <button type="button" class="quiet" (click)="split()" [disabled]="panes().length > 1">Split</button>
+                  <button type="button" class="quiet" title="Split right" (click)="split()" [disabled]="panes().length > 1">Split right</button>
                 </div>
                 @if (fileTab(pane); as file) {
                   <div class="pane-tools">
@@ -131,6 +157,9 @@ interface LinkHit {
                       <button type="button" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')">Live</button>
                       <button type="button" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')">Reading</button>
                       <button type="button" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')">Source</button>
+                    }
+                    @if (isMarkdownPath(file.path)) {
+                      <button type="button" (click)="openMind(file.path)">Mind map</button>
                     }
                     <span class="quiet path-label">{{ file.path }}</span>
                   </div>
@@ -148,6 +177,10 @@ interface LinkHit {
                   <div class="pane-body">
                     <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event)" />
                   </div>
+                } @else if (mindTab(pane); as mind) {
+                  <div class="pane-body">
+                    <app-mind-map [path]="mind.path" />
+                  </div>
                 } @else {
                   <div class="pane-empty">
                     <p>Open a note from the sidebar, or press <kbd>Ctrl</kbd> <kbd>O</kbd>.</p>
@@ -156,16 +189,33 @@ interface LinkHit {
               </div>
             }
           </div>
+          @if (vault.conflict(); as conflict) {
+            <p class="banner slim">This file changed on the server.
+              <button type="button" (click)="vault.reloadConflict()">Reload</button>
+              <button type="button" (click)="vault.overwriteConflict()">Keep mine</button>
+            </p>
+          }
           <footer class="statusbar">
             <span data-testid="save-state">{{ saveLabel() }}</span>
             <span>{{ vault.filePaths().length }} files</span>
-            <button type="button" class="quiet" (click)="leftOpen.update(v => !v)">Files</button>
-            <button type="button" class="quiet" (click)="rightOpen.update(v => !v)">Backlinks</button>
-            <button type="button" class="quiet" (click)="vault.close()">Close vault</button>
+            <span class="status-spacer"></span>
+            @if (stats(); as note) {
+              <span>{{ note.words }} words</span>
+              <span>{{ note.characters }} characters</span>
+            }
+            <span>{{ backlinks().length }} backlinks</span>
+            <button type="button" class="quiet" (click)="toggleReading()">{{ modeLabel() }}</button>
           </footer>
         </section>
         @if (rightOpen()) {
           <aside class="meta">
+            <div class="side-tabs">
+              <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
+              <button type="button" title="Outgoing links" [class.active]="rightTab() === 'outgoing'" (click)="rightTab.set('outgoing')"><app-icon name="list" /></button>
+              <button type="button" title="Outline" [class.active]="rightTab() === 'outline'" (click)="rightTab.set('outline')"><app-icon name="list-tree" /></button>
+              <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
+            </div>
+            @if (rightTab() === 'outline') {
             <section>
               <h2>Outline</h2>
               @for (heading of outline(); track heading.id) {
@@ -174,24 +224,62 @@ interface LinkHit {
                 <p class="quiet">Open a note to see its headings.</p>
               }
             </section>
+            }
+            @if (rightTab() === 'outgoing') {
             <section>
-              <h2>Outgoing</h2>
+              <h2>Outgoing links</h2>
               @for (link of outgoing(); track link.path + link.line) {
                 <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
               } @empty { <p class="quiet">No outgoing links.</p> }
             </section>
+            }
+            @if (rightTab() === 'backlinks') {
             <section>
               <h2>Backlinks</h2>
               @for (link of backlinks(); track link.path + link.line) {
                 <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
               } @empty { <p class="quiet">No notes link here yet.</p> }
             </section>
+            }
+            @if (rightTab() === 'tags') {
+              <section>
+                <h2>Tags</h2>
+                @for (tag of tags(); track tag.name) {
+                  <button type="button" class="tag-row" (click)="openFile(tag.paths[0] ?? '')"><span>#{{ tag.name }}</span><small>{{ tag.paths.length }}</small></button>
+                } @empty { <p class="quiet">No tags yet.</p> }
+              </section>
+            }
           </aside>
         }
       </div>
     }
     @if (palette()) {
       <app-palette [mode]="palette()!" [commands]="commands()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
+    }
+    @if (settingsOpen()) {
+      <div class="palette-backdrop" (click)="settingsOpen.set(false)"></div>
+      <div class="palette settings-panel" role="dialog" aria-label="Settings">
+        <header class="side-head"><strong>Settings</strong></header>
+        <div class="settings-body">
+          <button type="button" class="btn" (click)="theme.set(theme() === 'dark' ? 'light' : 'dark')">{{ theme() === 'dark' ? 'Use light theme' : 'Use dark theme' }}</button>
+          <label>Server token<input type="password" [value]="auth.token()" (change)="auth.set($any($event.target).value)" /></label>
+          <label>Vault name<input [value]="serverVaultName()" (input)="serverVaultName.set($any($event.target).value)" /></label>
+          <button type="button" class="btn" (click)="connectNamed()">Open that server vault</button>
+          @if (vault.kind() === 'server') {
+            <button type="button" class="btn" (click)="vault.downloadZip()">Export zip</button>
+            <label class="btn">Import zip<input type="file" accept=".zip" hidden (change)="importZip($event)" /></label>
+          } @else if (vault.ready()) {
+            <button type="button" class="btn" (click)="vault.publishToServer(serverVaultName())">Copy this vault to the server</button>
+          }
+          <button type="button" class="btn" (click)="vault.close(); settingsOpen.set(false)">Close vault</button>
+        </div>
+      </div>
+    }
+    @if (preview(); as tip) {
+      <div class="hover-preview" [style.left.px]="tip.x" [style.top.px]="tip.y">
+        <strong>{{ tip.title }}</strong>
+        <div class="markdown-rendered" [innerHTML]="tip.html"></div>
+      </div>
     }
     @if (vault.error()) {
       <button type="button" class="toast" (click)="vault.error.set('')">{{ vault.error() }}</button>
@@ -200,13 +288,22 @@ interface LinkHit {
 })
 export class WorkspaceComponent {
   protected readonly vault = inject(VaultService);
+  protected readonly auth = inject(AuthService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly preview = signal<{ title: string; html: SafeHtml; x: number; y: number } | null>(null);
   private readonly editors = viewChildren(EditorComponent);
   protected readonly panes = signal<Pane[]>([{ id: 'main', tabs: [], activeId: '' }]);
   protected readonly activePaneId = signal('main');
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(true);
-  protected readonly leftMode = signal<'files' | 'tags'>('files');
-  protected readonly activeTag = signal('');
+  protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
+  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags'>('backlinks');
+  protected readonly searchQuery = signal('');
+  protected readonly settingsOpen = signal(false);
+  protected readonly serverVaultName = signal('Mosaic');
+  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mosaic-theme') === 'light' ? 'light' : 'dark');
+  protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isCanvasPath = isCanvasPath;
@@ -214,6 +311,19 @@ export class WorkspaceComponent {
 
   private readonly lastFile = signal<string | null>(null);
   protected readonly activePath = computed(() => this.currentFileTab()?.path ?? this.lastFile());
+
+  protected readonly stats = computed(() => {
+    const path = this.activePath();
+    if (!path || !isMarkdownPath(path)) return null;
+    return countNote(this.vault.text(path));
+  });
+
+  protected readonly searchHits = computed(() => {
+    const docs = [...this.vault.texts().entries()]
+      .filter(([path]) => path.endsWith('.md') || path.endsWith('.canvas'))
+      .map(([path, text]) => ({ path, text: path.endsWith('.canvas') ? plainCanvas(text) : text }));
+    return searchDocuments(docs, this.searchQuery());
+  });
 
   protected readonly outline = computed(() => {
     const path = this.activePath();
@@ -258,28 +368,59 @@ export class WorkspaceComponent {
   });
 
   protected readonly commands = computed<PaletteCommand[]>(() => [
-    { id: 'switcher', title: 'Quick switcher', shortcut: 'Ctrl O', run: () => this.palette.set('switcher') },
-    { id: 'search', title: 'Search vault', shortcut: 'Ctrl Shift F', run: () => this.palette.set('search') },
-    { id: 'graph', title: 'Open graph', run: () => this.openGraph('vault') },
-    { id: 'local-graph', title: 'Open local graph', run: () => this.openGraph('local') },
-    { id: 'split', title: 'Split pane', shortcut: 'Ctrl \\', run: () => this.split() },
+    { id: 'switcher', title: 'Quick switcher: Open quick switcher', shortcut: 'Ctrl O', run: () => this.palette.set('switcher') },
+    { id: 'palette', title: 'Command palette: Open command palette', shortcut: 'Ctrl P', run: () => this.palette.set('commands') },
+    { id: 'search', title: 'Search: Search in all files', shortcut: 'Ctrl Shift F', run: () => this.ribbon('search') },
+    { id: 'graph', title: 'Graph view: Open graph view', shortcut: 'Ctrl G', run: () => this.openGraph('vault') },
+    { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openGraph('local') },
+    { id: 'mind', title: 'Mind map: Open mind map', run: () => this.openMind(this.activePath()) },
+    { id: 'split', title: 'Split right', shortcut: 'Ctrl \\', run: () => this.split() },
     { id: 'close-split', title: 'Close split', run: () => this.closeSplit() },
-    { id: 'close-tab', title: 'Close tab', shortcut: 'Ctrl W', run: () => this.closeActiveTab() },
-    { id: 'reading', title: 'Reading mode', run: () => this.setActiveMode('read') },
-    { id: 'live', title: 'Live preview', run: () => this.setActiveMode('live') },
-    { id: 'source', title: 'Source mode', run: () => this.setActiveMode('source') },
-    { id: 'files', title: 'Toggle file explorer', run: () => this.leftOpen.update((open) => !open) },
-    { id: 'backlinks', title: 'Toggle backlinks', run: () => this.rightOpen.update((open) => !open) },
-    { id: 'save', title: 'Save', shortcut: 'Ctrl S', run: () => this.saveAll() },
-    { id: 'note', title: 'New note', run: () => void this.newNote() }
+    { id: 'close-tab', title: 'Close current tab', shortcut: 'Ctrl W', run: () => this.closeActiveTab() },
+    { id: 'reading', title: 'Toggle reading view', shortcut: 'Ctrl E', run: () => this.toggleReading() },
+    { id: 'live', title: 'Toggle live preview', run: () => this.setActiveMode('live') },
+    { id: 'source', title: 'Toggle source mode', run: () => this.setActiveMode('source') },
+    { id: 'files', title: 'File explorer: Show file explorer', run: () => this.ribbon('files') },
+    { id: 'backlinks', title: 'Backlinks: Show backlinks', run: () => { this.rightOpen.set(true); this.rightTab.set('backlinks'); } },
+    { id: 'outline', title: 'Outline: Show outline', run: () => { this.rightOpen.set(true); this.rightTab.set('outline'); } },
+    { id: 'tags', title: 'Tags: Show tags', run: () => { this.rightOpen.set(true); this.rightTab.set('tags'); } },
+    { id: 'bookmarks', title: 'Bookmarks: Show bookmarks', run: () => this.ribbon('bookmarks') },
+    { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
+    { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
+    { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
+    { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
+    { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
+    { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
+    { id: 'settings', title: 'Settings: Open settings', run: () => this.settingsOpen.set(true) }
   ]);
 
   constructor() {
     effect(() => {
+      const theme = this.theme();
+      document.documentElement.dataset['theme'] = theme;
+      document.documentElement.style.colorScheme = theme;
+      localStorage.setItem('mosaic-theme', theme);
+    });
+    effect(() => {
+      const name = this.vault.name();
+      if (!name) return;
+      try {
+        this.bookmarks.set(JSON.parse(localStorage.getItem(`mosaic-bookmarks:${name}`) ?? '[]') as string[]);
+      } catch {
+        this.bookmarks.set([]);
+      }
+    });
+    effect(() => {
       if (!this.vault.ready()) return;
       const name = this.vault.name();
+      if (this.panes().some((pane) => pane.tabs.length)) return;
       const raw = sessionStorage.getItem(`mosaic-tabs:${name}`);
-      if (!raw || this.panes().some((pane) => pane.tabs.length)) return;
+      if (!raw) {
+        const files = this.vault.filePaths();
+        const start = files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md'));
+        if (start) this.openFile(start);
+        return;
+      }
       try {
         const stored = JSON.parse(raw) as Array<{ tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local' }> }>;
         const files = new Set(this.vault.filePaths());
@@ -287,6 +428,7 @@ export class WorkspaceComponent {
           const tabs: WorkspaceTab[] = [];
           for (const tab of pane.tabs) {
             if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault' });
+            else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
             else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live' });
           }
           return { id: index === 0 ? 'main' : uid(), tabs, activeId: tabs[0]?.id ?? '' };
@@ -295,7 +437,42 @@ export class WorkspaceComponent {
       } catch {
         sessionStorage.removeItem(`mosaic-tabs:${name}`);
       }
+      if (!this.panes().some((pane) => pane.tabs.length)) {
+        const files = this.vault.filePaths();
+        const start = files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md'));
+        if (start) this.openFile(start);
+      }
     });
+  }
+
+  @HostListener('mouseover', ['$event'])
+  protected onHover(event: MouseEvent): void {
+    const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
+    if (!(link instanceof HTMLElement)) return;
+    const path = link.dataset['path'];
+    if (!path) return;
+    if (this.hoverTimer) clearTimeout(this.hoverTimer);
+    const rect = link.getBoundingClientRect();
+    this.hoverTimer = setTimeout(() => {
+      const html = renderMarkdown(this.vault.text(path), {
+        files: this.vault.filePaths(),
+        lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
+      });
+      this.preview.set({
+        title: stem(path),
+        html: this.sanitizer.bypassSecurityTrustHtml(html),
+        x: Math.max(8, Math.min(rect.left, window.innerWidth - 400)),
+        y: Math.min(rect.bottom + 6, window.innerHeight - 240)
+      });
+    }, 280);
+  }
+
+  @HostListener('mouseout', ['$event'])
+  protected onHoverOut(event: MouseEvent): void {
+    const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
+    if (!link) return;
+    if (this.hoverTimer) clearTimeout(this.hoverTimer);
+    this.preview.set(null);
   }
 
   @HostListener('window:keydown', ['$event'])
@@ -311,7 +488,16 @@ export class WorkspaceComponent {
       this.palette.set('commands');
     } else if (key === 'f' && event.shiftKey) {
       event.preventDefault();
-      this.palette.set('search');
+      this.ribbon('search');
+    } else if (key === 'e' && !event.shiftKey) {
+      event.preventDefault();
+      this.toggleReading();
+    } else if (key === 'n' && !event.shiftKey) {
+      event.preventDefault();
+      void this.newNote();
+    } else if (key === 'g' && !event.shiftKey) {
+      event.preventDefault();
+      this.openGraph('vault');
     } else if (key === 's') {
       event.preventDefault();
       this.saveAll();
@@ -334,8 +520,62 @@ export class WorkspaceComponent {
     return tab?.kind === 'graph' ? tab : null;
   }
 
+  protected mindTab(pane: Pane): MindTab | null {
+    const tab = pane.tabs.find((item) => item.id === pane.activeId);
+    return tab?.kind === 'mind' ? tab : null;
+  }
+
   protected tabTitle(tab: WorkspaceTab): string {
-    return tab.kind === 'graph' ? (tab.scope === 'local' ? 'Local graph' : 'Graph') : basename(tab.path);
+    if (tab.kind === 'graph') return tab.scope === 'local' ? 'Local graph' : 'Graph';
+    if (tab.kind === 'mind') return `Mind · ${basename(tab.path)}`;
+    return basename(tab.path);
+  }
+
+  protected modeLabel(): string {
+    const pane = this.panes().find((item) => item.id === this.activePaneId());
+    const tab = pane ? this.fileTab(pane) : null;
+    if (!tab || !isMarkdownPath(tab.path)) return 'Reading';
+    if (tab.mode === 'read') return 'Reading';
+    if (tab.mode === 'source') return 'Source';
+    return 'Editing';
+  }
+
+  protected ribbon(tab: 'files' | 'search' | 'bookmarks'): void {
+    if (this.leftOpen() && this.leftTab() === tab) this.leftOpen.set(false);
+    else {
+      this.leftOpen.set(true);
+      this.leftTab.set(tab);
+    }
+    this.palette.set(null);
+  }
+
+  protected connectServer(event: Event): void {
+    event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const token = String(new FormData(form).get('token') ?? '');
+    if (token.trim()) this.auth.set(token);
+    void this.vault.openServer(this.serverVaultName());
+  }
+
+  protected connectNamed(): void {
+    void this.vault.openServer(this.serverVaultName() || 'Mosaic');
+    this.settingsOpen.set(false);
+  }
+
+  protected async importZip(event: Event): Promise<void> {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || !input.files?.[0]) return;
+    await this.vault.importZip(new Uint8Array(await input.files[0].arrayBuffer()), this.serverVaultName());
+    input.value = '';
+  }
+
+  protected toggleReading(): void {
+    const pane = this.panes().find((item) => item.id === this.activePaneId());
+    const tab = pane ? this.fileTab(pane) : null;
+    if (!pane || !tab || !isMarkdownPath(tab.path)) return;
+    this.setMode(pane.id, tab.id, tab.mode === 'read' ? 'live' : 'read');
+    this.palette.set(null);
   }
 
   protected saveLabel(): string {
@@ -361,10 +601,10 @@ export class WorkspaceComponent {
     input.value = '';
   }
 
-  protected openFile(path: string, heading?: string): void {
+  protected openFile(path: string, heading?: string, newTab = false): void {
     if (!path) return;
     const panes = this.panes();
-    const existing = panes.find((pane) => pane.tabs.some((tab) => tab.kind === 'file' && tab.path === path));
+    const existing = newTab ? undefined : panes.find((pane) => pane.tabs.some((tab) => tab.kind === 'file' && tab.path === path));
     if (existing) {
       const tab = existing.tabs.find((item) => item.kind === 'file' && item.path === path);
       this.lastFile.set(path);
@@ -380,9 +620,9 @@ export class WorkspaceComponent {
     this.remember();
   }
 
-  protected async openTarget(link: { target: string; path?: string; heading?: string }): Promise<void> {
+  protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {
     if (link.path) {
-      this.openFile(link.path, link.heading);
+      this.openFile(link.path, link.heading, Boolean(link.newTab));
       return;
     }
     if (!link.target || isImagePath(link.target)) return;
@@ -392,7 +632,16 @@ export class WorkspaceComponent {
     }
     const path = ensureNotePath(link.target);
     await this.vault.createFile(path, `# ${stem(path)}\n\n`);
-    this.openFile(path, link.heading);
+    this.openFile(path, link.heading, Boolean(link.newTab));
+  }
+
+  protected openMind(path: string | null): void {
+    if (!path || !isMarkdownPath(path)) return;
+    const tab: MindTab = { id: uid(), kind: 'mind', path };
+    const paneId = this.activePaneId();
+    this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
+    this.palette.set(null);
+    this.remember();
   }
 
   protected openGraph(scope: 'vault' | 'local'): void {
@@ -466,6 +715,52 @@ export class WorkspaceComponent {
     for (const editor of this.editors()) editor.flush();
   }
 
+  private async dailyNote(): Promise<void> {
+    const day = new Date().toISOString().slice(0, 10);
+    const path = `Daily Notes/${day}.md`;
+    if (!this.vault.filePaths().includes(path)) {
+      const template = this.vault.text('Templates/Daily.md') || `# ${day}\n\n`;
+      const time = new Date().toTimeString().slice(0, 5);
+      const filled = template.replaceAll('{{date}}', day).replaceAll('{{time}}', time).replaceAll('{{title}}', day);
+      await this.vault.createFile(path, filled);
+    }
+    this.openFile(path);
+    this.palette.set(null);
+  }
+
+  private async newCanvas(): Promise<void> {
+    const count = this.vault.filePaths().filter((file) => file.endsWith('.canvas') && file.startsWith('Untitled')).length + 1;
+    const path = `Untitled ${count}.canvas`;
+    await this.vault.createFile(path, '{ "nodes": [], "edges": [] }\n');
+    this.openFile(path);
+    this.palette.set(null);
+  }
+
+  private toggleBookmark(): void {
+    const path = this.activePath();
+    const name = this.vault.name();
+    if (!path || !name) return;
+    const next = this.bookmarks().includes(path) ? this.bookmarks().filter((item) => item !== path) : [...this.bookmarks(), path];
+    this.bookmarks.set(next);
+    localStorage.setItem(`mosaic-bookmarks:${name}`, JSON.stringify(next));
+    this.palette.set(null);
+  }
+
+  private async insertTemplate(): Promise<void> {
+    const template = this.vault.filePaths().find((path) => path.startsWith('Templates/') && path.endsWith('.md'));
+    const active = this.activePath();
+    if (!template || !active || !isMarkdownPath(active)) {
+      if (template) this.openFile(template);
+      this.palette.set(null);
+      return;
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const body = this.vault.text(template).replace(/^---[\s\S]*?\n---\n?/, '');
+    const filled = body.replaceAll('{{date}}', day).replaceAll('{{time}}', new Date().toTimeString().slice(0, 5)).replaceAll('{{title}}', stem(active));
+    await this.vault.writeText(active, `${this.vault.text(active).replace(/\s*$/, '')}\n\n${filled}`, 'template');
+    this.palette.set(null);
+  }
+
   private async newNote(): Promise<void> {
     const path = ensureNotePath(`Untitled ${this.vault.filePaths().filter((file) => file.startsWith('Untitled')).length + 1}`);
     await this.vault.createFile(path, `# ${stem(path)}\n\n`);
@@ -498,7 +793,7 @@ export class WorkspaceComponent {
     const name = this.vault.name();
     if (!name) return;
     const payload = this.panes().map((pane) => ({
-      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode } : { kind: 'graph', scope: tab.scope })
+      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope })
     }));
     sessionStorage.setItem(`mosaic-tabs:${name}`, JSON.stringify(payload));
   }

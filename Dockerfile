@@ -3,8 +3,8 @@ WORKDIR /src
 COPY web/trip-planner-ui/package.json web/trip-planner-ui/package-lock.json ./
 RUN npm ci
 COPY web/trip-planner-ui/ ./
+COPY samples/welcome-vault /samples/welcome-vault
 COPY samples/demo-vault /samples/demo-vault
-COPY samples/demo-vault-manifest.json /samples/demo-vault-manifest.json
 RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -17,6 +17,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 COPY --from=ui /src/dist/trip-planner-ui/browser ./wwwroot
+COPY samples/welcome-vault ./seed/welcome-vault
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 ENV ASPNETCORE_ENVIRONMENT=Production \
