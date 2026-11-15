@@ -1,0 +1,624 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { unzipSync, zipSync } from 'fflate';
+import { AuthService } from './auth.service';
+import { FileSystemDriver, MemoryDriver, commonRoot, type VaultDriver, type VaultFile } from './drivers';
+import { ServerDriver } from './server-driver';
+import { VaultApi, VaultConflict } from './vault-api';
+import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
+import { basename, dirname, encodeVaultPath, extname, isImagePath, isTextPath, mimeType, normalizePath, stem } from './lib/paths';
+import { forgetVault, listRecentVaults, migrateVaultDb, rememberVault, type RecentVault } from './vault-db';
+import { storageKeys } from './lib/storage';
+import { batchesOf, filePayload, type ConflictMode, type LocalFile } from './lib/upload';
+import { DEFAULT_VAULT, type VaultSummary } from './vault-api';
+
+interface DirectoryPickerWindow {
+  showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite'; id?: string }) => Promise<FileSystemDirectoryHandle>;
+}
+
+export interface VaultWrite {
+  path: string;
+  origin: string;
+  text: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class VaultService {
+  readonly files = signal<VaultFile[]>([]);
+  readonly texts = signal<Map<string, string>>(new Map());
+  readonly urls = signal<Record<string, string>>({});
+  readonly name = signal('');
+  readonly writable = signal(false);
+  readonly kind = signal<'filesystem' | 'memory' | 'server' | null>(null);
+  readonly conflict = signal<{ path: string; serverText: string; serverRevision: number; localText: string } | null>(null);
+  readonly ready = signal(false);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly notice = signal('');
+  readonly saveState = signal<'idle' | 'saving' | 'saved' | 'error' | 'readonly'>('idle');
+  readonly lastWrite = signal<VaultWrite | null>(null);
+  readonly recents = signal<RecentVault[]>([]);
+  readonly vaults = signal<VaultSummary[]>([]);
+  readonly uploadProgress = signal<{ done: number; total: number; label: string } | null>(null);
+  readonly supportsDirectoryPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+
+  readonly filePaths = computed(() => this.files().filter((file) => file.kind === 'file').map((file) => file.path));
+
+  private driver: VaultDriver | null = null;
+  private readonly auth = inject(AuthService);
+  private readonly api = new VaultApi(this.auth);
+  private readonly dirtyGen = new Map<string, number>();
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private polling = false;
+
+  constructor() {
+    void this.prepareBrowser();
+  }
+
+  private async prepareBrowser(): Promise<void> {
+    await migrateVaultDb();
+    await this.refreshRecents();
+  }
+
+  touchDirty(path: string): void {
+    this.dirtyGen.set(path, (this.dirtyGen.get(path) ?? 0) + 1);
+  }
+
+  text(path: string): string {
+    return this.texts().get(path) ?? '';
+  }
+
+  async openDirectory(): Promise<void> {
+    const picker = (window as unknown as DirectoryPickerWindow).showDirectoryPicker;
+    if (!picker) {
+      this.error.set('This browser cannot open a local folder. Chrome or Edge can. A zip or folder upload still opens read-only.');
+      return;
+    }
+    try {
+      const handle = await picker({ mode: 'readwrite', id: 'mindspace-vault' });
+      await this.openHandle(handle);
+    } catch (err) {
+      if (isAbort(err)) return;
+      this.error.set(messageOf(err, 'Could not open that folder.'));
+    }
+  }
+
+  async openHandle(handle: FileSystemDirectoryHandle): Promise<void> {
+    const permission = await requestWrite(handle);
+    if (permission !== 'granted') {
+      this.error.set(`Mindspace needs permission to read “${handle.name}”.`);
+      return;
+    }
+    await this.use(new FileSystemDriver(handle));
+    try {
+      await rememberVault(handle);
+      await this.refreshRecents();
+    } catch {
+      this.notice.set('Opened the folder, but this browser did not keep it in the recent list.');
+    }
+  }
+
+  async reopen(recent: RecentVault): Promise<void> {
+    try {
+      await this.openHandle(recent.handle);
+    } catch (err) {
+      this.error.set(messageOf(err, 'That folder is no longer available. Open it again.'));
+      await forgetVault(recent.id);
+      await this.refreshRecents();
+    }
+  }
+
+  async forget(recent: RecentVault): Promise<void> {
+    await forgetVault(recent.id);
+    await this.refreshRecents();
+  }
+
+  async openDemo(): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const response = await fetch('/welcome-vault-manifest.json');
+      if (!response.ok) throw new Error('The welcome vault was not included in this build.');
+      const manifest = (await response.json()) as { name?: string; files?: string[] };
+      const paths = manifest.files ?? [];
+      const map = new Map<string, Uint8Array>();
+      await pooled(paths, 8, async (path) => {
+        const file = await fetch(`/welcome-vault/${encodeVaultPath(path)}`);
+        if (!file.ok) return;
+        map.set(path, new Uint8Array(await file.arrayBuffer()));
+      });
+      if (!map.size) throw new Error('The welcome vault did not contain any files.');
+      await this.use(new MemoryDriver(manifest.name || 'Welcome', map, true));
+      this.notice.set('Welcome vault, kept in this tab. Edits stay in the browser until you copy them to a server vault.');
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not open the welcome vault.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  async openZip(file: File): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const unzipped = unzipSync(new Uint8Array(await file.arrayBuffer()));
+      const entries = Object.entries(unzipped).filter(([name]) => name && !name.endsWith('/') && !name.startsWith('__MACOSX/') && !name.split('/').includes('.DS_Store'));
+      const prefix = commonRoot(entries.map(([name]) => name));
+      const map = new Map<string, Uint8Array>();
+      for (const [name, data] of entries) {
+        const path = normalizePath(prefix ? name.slice(prefix.length) : name);
+        if (path) map.set(path, data);
+      }
+      await this.use(new MemoryDriver(file.name.replace(/\.zip$/i, ''), map, false));
+      this.notice.set('Zip opened read-only. Nothing is written back to the archive.');
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not read that zip.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  async openUploadedFolder(fileList: FileList): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const files = [...fileList];
+      const relative = files.map((file) => (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name);
+      const prefix = commonRoot(relative);
+      const map = new Map<string, Uint8Array>();
+      await pooled(files, 6, async (file) => {
+        const raw = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const path = normalizePath(prefix ? raw.slice(prefix.length) : raw);
+        if (!path) return;
+        map.set(path, new Uint8Array(await file.arrayBuffer()));
+      });
+      const folderName = prefix.replace(/\/$/, '') || 'Uploaded folder';
+      await this.use(new MemoryDriver(folderName, map, false));
+      this.notice.set('Folder upload is read-only. Chrome or Edge can open the same folder with write access.');
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not read that folder.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  close(): void {
+    this.stopPoll();
+    this.conflict.set(null);
+    this.dirtyGen.clear();
+    this.revokeUrls();
+    this.clearSnippets();
+    this.driver = null;
+    this.files.set([]);
+    this.texts.set(new Map());
+    this.ready.set(false);
+    this.name.set('');
+    this.kind.set(null);
+    this.writable.set(false);
+    this.saveState.set('idle');
+    this.notice.set('');
+  }
+
+  async ensureUrl(path: string): Promise<string | null> {
+    const existing = this.urls()[path];
+    if (existing || !this.driver) return existing ?? null;
+    if (!this.filePaths().includes(path)) return null;
+    try {
+      const bytes = await this.driver.read(path);
+      const url = URL.createObjectURL(new Blob([bytes.slice()], { type: mimeType(path) }));
+      this.urls.update((current) => ({ ...current, [path]: url }));
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
+  async writeText(path: string, text: string, origin: string): Promise<void> {
+    if (!this.driver) return;
+    if (!this.driver.writable) {
+      this.saveState.set('readonly');
+      return;
+    }
+    const generation = this.dirtyGen.get(path) ?? 0;
+    this.saveState.set('saving');
+    try {
+      await this.driver.write(path, new TextEncoder().encode(text));
+      const next = new Map(this.texts());
+      next.set(path, text);
+      this.texts.set(next);
+      this.lastWrite.set({ path, origin, text });
+      this.touchFile(path, text.length);
+      if ((this.dirtyGen.get(path) ?? 0) === generation) this.dirtyGen.set(path, 0);
+      this.saveState.set('saved');
+      if (path.startsWith('.obsidian/')) this.applySnippets();
+    } catch (err) {
+      if (err instanceof VaultConflict) {
+        this.conflict.set({ path, serverText: err.text, serverRevision: err.revision, localText: text });
+        this.saveState.set('error');
+        return;
+      }
+      this.saveState.set('error');
+      this.error.set(messageOf(err, 'Could not save.'));
+    }
+  }
+
+  async openServer(name = DEFAULT_VAULT): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      await this.api.session();
+      const snapshot = await this.api.snapshot(name);
+      this.stopPoll();
+      await this.use(new ServerDriver(this.api, name, snapshot));
+      localStorage.setItem(storageKeys.LAST_VAULT, snapshot.name);
+      this.notice.set('Server vault. Files are stored for this app, and an assistant on /mcp can edit the same vault.');
+      this.startPoll();
+      await this.refreshVaults();
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not open the server vault.'));
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  async refreshVaults(): Promise<void> {
+    this.vaults.set(await this.api.listVaults());
+  }
+
+  async createVault(name: string, template: 'empty' | 'welcome'): Promise<void> {
+    await this.api.createVault(name, template);
+    await this.refreshVaults();
+  }
+
+  async renameVault(from: string, to: string): Promise<void> {
+    await this.api.renameVault(from, to);
+    if (this.driver instanceof ServerDriver && this.driver.vaultName === from) {
+      this.driver.vaultName = to;
+      this.name.set(to);
+      localStorage.setItem(storageKeys.LAST_VAULT, to);
+    }
+    await this.refreshVaults();
+  }
+
+  async deleteVault(name: string): Promise<void> {
+    await this.api.deleteVault(name);
+    await this.refreshVaults();
+    if (this.name() === name) this.close();
+  }
+
+  async uploadLocalFiles(files: LocalFile[], options: { folder: string; includeHidden: boolean; conflict: ConflictMode }): Promise<void> {
+    const target = this.driver instanceof ServerDriver ? this.driver.vaultName : DEFAULT_VAULT;
+    const groups = batchesOf(files, 20, 6_000_000);
+    let done = 0;
+    this.uploadProgress.set({ done: 0, total: files.length, label: 'Starting upload' });
+    try {
+      for (const group of groups) {
+        this.uploadProgress.set({ done, total: files.length, label: group[0]?.path ?? '' });
+        await this.api.importFiles(target, {
+          folder: options.folder,
+          conflict: options.conflict,
+          includeHidden: options.includeHidden,
+          files: group.map((file) => filePayload(file))
+        });
+        done += group.length;
+        this.uploadProgress.set({ done, total: files.length, label: group.at(-1)?.path ?? '' });
+      }
+      if (this.driver instanceof ServerDriver && this.driver.vaultName === target) await this.refreshServer();
+      else if (!this.ready()) await this.openServer(target);
+    } catch (err) {
+      this.error.set(messageOf(err, 'Could not upload those files.'));
+      throw err;
+    } finally {
+      this.uploadProgress.set(null);
+    }
+  }
+
+  reloadConflict(): void {
+    const conflict = this.conflict();
+    if (!conflict) return;
+    const next = new Map(this.texts());
+    next.set(conflict.path, conflict.serverText);
+    this.texts.set(next);
+    this.lastWrite.set({ path: conflict.path, origin: 'server', text: conflict.serverText });
+    if (this.driver instanceof ServerDriver) this.driver.accept(conflict.path, conflict.serverRevision, conflict.serverText);
+    this.dirtyGen.set(conflict.path, 0);
+    this.conflict.set(null);
+    this.saveState.set('saved');
+  }
+
+  async overwriteConflict(): Promise<void> {
+    const conflict = this.conflict();
+    if (!conflict || !(this.driver instanceof ServerDriver)) return;
+    this.driver.force = true;
+    this.conflict.set(null);
+    await this.writeText(conflict.path, conflict.localText, 'overwrite');
+  }
+
+  async exportZip(name?: string): Promise<Blob> {
+    const vaultName = name ?? (this.driver instanceof ServerDriver ? this.driver.vaultName : DEFAULT_VAULT);
+    return this.api.exportZip(vaultName);
+  }
+
+  async downloadZip(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver)) return;
+    const blob = await this.exportZip(this.driver.vaultName);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.driver.vaultName}.zip`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async importZip(bytes: Uint8Array, vaultName?: string): Promise<void> {
+    const name = vaultName ?? (this.driver instanceof ServerDriver ? this.driver.vaultName : 'Mindspace');
+    await this.api.importZip(name, bytes);
+    if (this.ready() && this.driver instanceof ServerDriver) await this.refreshServer();
+    else await this.openServer(name);
+  }
+
+  async publishToServer(vaultName = 'Mindspace'): Promise<void> {
+    if (!this.driver) return;
+    const entries: Record<string, Uint8Array> = {};
+    for (const file of this.files()) {
+      if (file.kind !== 'file') continue;
+      entries[file.path] = await this.driver.read(file.path);
+    }
+    await this.api.importZip(vaultName, zipSync(entries));
+    await this.openServer(vaultName);
+  }
+
+  async createFile(path: string, content: string): Promise<void> {
+    await this.writeText(path, content, 'create');
+    await this.refreshList();
+  }
+
+  async mkdir(path: string): Promise<void> {
+    if (!this.driver?.writable) return;
+    await this.driver.mkdir(path);
+    await this.refreshList();
+  }
+
+  async remove(path: string): Promise<void> {
+    if (!this.driver?.writable) return;
+    await this.driver.remove(path);
+    const next = new Map(this.texts());
+    for (const key of [...next.keys()]) {
+      if (key === path || key.startsWith(`${path}/`)) next.delete(key);
+    }
+    this.texts.set(next);
+    await this.refreshList();
+    this.saveState.set('saved');
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    if (!this.driver?.writable || from === to) return;
+    if (this.driver.kind === 'server') {
+      await this.driver.move(from, to);
+      await this.refreshServer();
+      this.saveState.set('saved');
+      return;
+    }
+    const previous = [...this.texts().keys()];
+    await this.driver.move(from, to);
+    const next = new Map<string, string>();
+    for (const [path, text] of this.texts()) {
+      if (path === from) next.set(to, text);
+      else if (path.startsWith(`${from}/`)) next.set(to + path.slice(from.length), text);
+      else next.set(path, text);
+    }
+    this.texts.set(next);
+    await this.refreshList();
+    await this.retargetLinks(from, to, previous);
+    this.saveState.set('saved');
+  }
+
+  private async use(driver: VaultDriver): Promise<void> {
+    this.revokeUrls();
+    this.clearSnippets();
+    this.driver = driver;
+    this.name.set(driver.name);
+    this.writable.set(driver.writable);
+    this.kind.set(driver.kind);
+    const files = await driver.list();
+    this.files.set(files);
+    const texts = new Map<string, string>();
+    const readable = files.filter((file) => file.kind === 'file' && isTextPath(file.path));
+    await pooled(readable, 8, async (file) => {
+      try {
+        texts.set(file.path, new TextDecoder().decode(await driver.read(file.path)));
+      } catch {
+        /* skip unreadable files */
+      }
+    });
+    this.texts.set(texts);
+    const images = files.filter((file) => file.kind === 'file' && isImagePath(file.path));
+    await pooled(images, 6, async (file) => {
+      await this.ensureUrl(file.path);
+    });
+    this.ready.set(true);
+    this.saveState.set(driver.writable ? 'saved' : 'readonly');
+    this.applySnippets();
+  }
+
+  private async refreshList(): Promise<void> {
+    if (!this.driver) return;
+    this.files.set(await this.driver.list());
+  }
+
+  private async refreshServer(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver)) return;
+    const snapshot = await this.api.snapshot(this.driver.vaultName);
+    const driver = new ServerDriver(this.api, this.driver.vaultName, snapshot);
+    await this.use(driver);
+  }
+
+  private startPoll(): void {
+    this.stopPoll();
+    this.pollTimer = setInterval(() => void this.poll(), 2500);
+  }
+
+  private stopPoll(): void {
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+  }
+
+  private async poll(): Promise<void> {
+    if (!(this.driver instanceof ServerDriver) || this.polling) return;
+    const driver = this.driver;
+    this.polling = true;
+    try {
+      const delta = await this.api.changes(driver.vaultRevision, driver.vaultName);
+      if (delta.reset) {
+        await this.refreshServer();
+        return;
+      }
+      if (!delta.files.length) {
+        driver.vaultRevision = delta.revision;
+        return;
+      }
+      const dirty = delta.files.find((file) => this.isDirty(file.path) && !file.deleted);
+      if (dirty) {
+        this.conflict.set({
+          path: dirty.path,
+          serverText: dirty.text ?? '',
+          serverRevision: dirty.revision,
+          localText: this.text(dirty.path)
+        });
+      }
+      const clean = delta.files.filter((file) => file.deleted || !this.isDirty(file.path));
+      driver.applyDelta(clean, delta.revision);
+      const next = new Map(this.texts());
+      for (const file of clean) {
+        if (file.deleted) next.delete(file.path);
+        else if (file.text != null) {
+          next.set(file.path, file.text);
+          this.lastWrite.set({ path: file.path, origin: 'server', text: file.text });
+        }
+      }
+      this.texts.set(next);
+      this.files.set(driver.listedFiles());
+    } catch {
+      /* a blip should not wipe the open note */
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private isDirty(path: string): boolean {
+    return (this.dirtyGen.get(path) ?? 0) > 0;
+  }
+
+  private touchFile(path: string, size: number): void {
+    const files = this.files();
+    if (files.some((file) => file.path === path)) {
+      this.files.set(files.map((file) => (file.path === path ? { ...file, size } : file)));
+      return;
+    }
+    const extras: VaultFile[] = [];
+    let folder = dirname(path);
+    while (folder && !files.some((file) => file.path === folder)) {
+      extras.push({ path: folder, kind: 'folder', size: 0 });
+      folder = dirname(folder);
+    }
+    this.files.set([...files, ...extras, { path, kind: 'file', size }]);
+  }
+
+  private async retargetLinks(from: string, to: string, previousFiles: string[]): Promise<void> {
+    const universe = [...new Set([...previousFiles, from])];
+    const nextTexts = new Map(this.texts());
+    for (const [path, text] of nextTexts) {
+      if (!path.endsWith('.md') && !path.endsWith('.canvas')) continue;
+      let changed = false;
+      const updated = text.replace(/(!?)\[\[([^\[\]\n]+?)\]\]/g, (raw, bang: string, inner: string) => {
+        const link = parseWikiInner(inner, Boolean(bang));
+        if (!link?.target || resolveLinkTarget(link.target, universe) !== from) return raw;
+        changed = true;
+        const target = replacementTarget(link.target, to);
+        const heading = link.heading ? `#${link.heading}` : link.block ? `#^${link.block}` : '';
+        const extra = link.heading && link.block ? `#^${link.block}` : '';
+        const alias = link.display ? `|${link.display}` : link.width ? `|${link.width}${link.height ? `x${link.height}` : ''}` : '';
+        return `${bang}[[${target}${heading}${extra}${alias}]]`;
+      });
+      if (!changed || !this.driver) continue;
+      await this.driver.write(path, new TextEncoder().encode(updated));
+      nextTexts.set(path, updated);
+    }
+    this.texts.set(nextTexts);
+  }
+
+  private applySnippets(): void {
+    this.clearSnippets();
+    const raw = this.texts().get('.obsidian/appearance.json');
+    if (!raw) return;
+    let names: string[] = [];
+    try {
+      const parsed = JSON.parse(raw) as { enabledCssSnippets?: unknown };
+      if (Array.isArray(parsed.enabledCssSnippets)) {
+        names = parsed.enabledCssSnippets.filter((name): name is string => typeof name === 'string');
+      }
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const css = this.texts().get(`.obsidian/snippets/${name}.css`);
+      if (!css) continue;
+      const style = document.createElement('style');
+      style.dataset['mindspaceSnippet'] = name;
+      style.textContent = css;
+      document.head.appendChild(style);
+    }
+  }
+
+  private clearSnippets(): void {
+    document.querySelectorAll('style[data-mindspace-snippet]').forEach((node) => node.remove());
+  }
+
+  private revokeUrls(): void {
+    for (const url of Object.values(this.urls())) URL.revokeObjectURL(url);
+    this.urls.set({});
+  }
+
+  private async refreshRecents(): Promise<void> {
+    this.recents.set(await listRecentVaults());
+  }
+}
+
+function replacementTarget(original: string, to: string): string {
+  if (original.includes('/')) return extname(original) ? to : to.replace(/\.[^.]+$/, '');
+  return extname(original) ? basename(to) : stem(to);
+}
+
+async function requestWrite(handle: FileSystemDirectoryHandle): Promise<PermissionState> {
+  const withPermission = handle as FileSystemDirectoryHandle & {
+    queryPermission?: (descriptor: { mode: 'readwrite' }) => Promise<PermissionState>;
+    requestPermission?: (descriptor: { mode: 'readwrite' }) => Promise<PermissionState>;
+  };
+  const descriptor = { mode: 'readwrite' as const };
+  if (withPermission.queryPermission) {
+    const current = await withPermission.queryPermission(descriptor);
+    if (current === 'granted') return current;
+  }
+  if (withPermission.requestPermission) return withPermission.requestPermission(descriptor);
+  return 'granted';
+}
+
+async function pooled<T>(items: readonly T[], size: number, worker: (item: T) => Promise<void>): Promise<void> {
+  if (!items.length) return;
+  let index = 0;
+  const run = async () => {
+    while (index < items.length) {
+      const current = items[index];
+      index += 1;
+      if (current !== undefined) await worker(current);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, () => run()));
+}
+
+function isAbort(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError';
+}
+
+function messageOf(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}

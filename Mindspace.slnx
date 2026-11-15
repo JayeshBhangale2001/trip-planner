@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Mindspace.Api/Mindspace.Api.csproj" />
+    <Project Path="src/Mindspace.Infrastructure/Mindspace.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mindspace.Tests/Mindspace.Tests.csproj" />
+  </Folder>
+</Solution>

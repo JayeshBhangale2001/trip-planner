@@ -2,15 +2,15 @@ services:
   db:
     image: postgres:17
     environment:
-      POSTGRES_USER: trip
-      POSTGRES_PASSWORD: trip
-      POSTGRES_DB: trip_planner
+      POSTGRES_USER: mindspace
+      POSTGRES_PASSWORD: mindspace
+      POSTGRES_DB: mindspace
     ports:
       - "5432:5432"
     volumes:
-      - trip-planner-pg:/var/lib/postgresql/data
+      - mindspace-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U trip -d trip_planner"]
+      test: ["CMD-SHELL", "pg_isready -U mindspace -d mindspace"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -22,11 +22,11 @@ services:
     environment:
       PORT: "8080"
       ADMIN_TOKEN: dev-admin-token
-      DATABASE_URL: postgres://trip:trip@db:5432/trip_planner
+      DATABASE_URL: postgres://mindspace:mindspace@db:5432/mindspace
       ASPNETCORE_ENVIRONMENT: Production
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
-  trip-planner-pg:
+  mindspace-pg:

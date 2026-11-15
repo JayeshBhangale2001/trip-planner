@@ -5,7 +5,7 @@ aliases: [Formatting]
 
 # Markdown
 
-A short tour of the formatting Mosaic renders. It follows Obsidian's Markdown: CommonMark, GitHub tables and tasks, plus wikilinks, callouts, and a few extras.
+A short tour of the formatting Mindspace renders. It follows Obsidian's Markdown: CommonMark, GitHub tables and tasks, plus wikilinks, callouts, and a few extras.
 
 ## Callouts
 

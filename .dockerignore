@@ -3,8 +3,7 @@
 **/bin
 **/obj
 **/node_modules
-web/trip-planner-ui/dist
+web/mindspace-ui/dist
 **/*.db
 tests
 docs
-seed/himachal-trip-planner.html

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5224",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ADMIN_TOKEN": "dev-admin-token",
+        "DATABASE_URL": "Host=localhost;Port=5432;Database=mindspace;Username=mindspace;Password=mindspace;Ssl Mode=Disable"
+      }
+    },
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://localhost:7182;http://localhost:5224",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ADMIN_TOKEN": "dev-admin-token",
+        "DATABASE_URL": "Host=localhost;Port=5432;Database=mindspace;Username=mindspace;Password=mindspace;Ssl Mode=Disable"
+      }
+    }
+  }
+}
