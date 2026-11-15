@@ -33,5 +33,5 @@ Decisions for the Mindspace rename, folder upload, and multiple server vaults.
 
 - Saves still send `If-Match`. A mismatch is 409, and the bar offers Reload or Keep mine.
 - Open folder (Chrome or Edge), Open zip, and Try the Welcome vault still open a vault in the tab. Copy to the server and zip import into a server vault are unchanged in purpose.
-- Daily notes, wikilinks, canvas, graph, and mind map behave as they did before this rename.
+- Daily notes, wikilinks, canvas, and mind map behave as they did before this rename. The graph is the force-directed view: global tab, local graph in the right sidebar, and per-vault display settings.
 - The old planner tables are still dropped on Postgres startup if they are present. Vault rows are not part of that cleanup. Those table names remain in the startup SQL so a database that still has them can be cleaned without touching notes.

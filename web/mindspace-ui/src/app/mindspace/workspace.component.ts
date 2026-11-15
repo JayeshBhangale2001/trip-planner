@@ -179,7 +179,7 @@ interface LinkHit {
                   </div>
                 } @else if (graphTab(pane); as graph) {
                   <div class="pane-body">
-                    <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event)" />
+                    <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
                   </div>
                 } @else if (mindTab(pane); as mind) {
                   <div class="pane-body">
@@ -212,12 +212,13 @@ interface LinkHit {
           </footer>
         </section>
         @if (rightOpen()) {
-          <aside class="meta">
+          <aside class="meta" [class.meta-graph]="rightTab() === 'graph'">
             <div class="side-tabs">
               <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
               <button type="button" title="Outgoing links" [class.active]="rightTab() === 'outgoing'" (click)="rightTab.set('outgoing')"><app-icon name="list" /></button>
               <button type="button" title="Outline" [class.active]="rightTab() === 'outline'" (click)="rightTab.set('outline')"><app-icon name="list-tree" /></button>
               <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
+              <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
             </div>
             @if (rightTab() === 'outline') {
             <section>
@@ -252,6 +253,11 @@ interface LinkHit {
                   <button type="button" class="tag-row" (click)="openFile(tag.paths[0] ?? '')"><span>#{{ tag.name }}</span><small>{{ tag.paths.length }}</small></button>
                 } @empty { <p class="quiet">No tags yet.</p> }
               </section>
+            }
+            @if (rightTab() === 'graph') {
+              <div class="local-graph">
+                <app-graph-view scope="local" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
+              </div>
             }
           </aside>
         }
@@ -302,7 +308,7 @@ export class WorkspaceComponent {
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(true);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
-  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags'>('backlinks');
+  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph'>('backlinks');
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
@@ -380,7 +386,7 @@ export class WorkspaceComponent {
     { id: 'palette', title: 'Command palette: Open command palette', shortcut: 'Ctrl P', run: () => this.palette.set('commands') },
     { id: 'search', title: 'Search: Search in all files', shortcut: 'Ctrl Shift F', run: () => this.ribbon('search') },
     { id: 'graph', title: 'Graph view: Open graph view', shortcut: 'Ctrl G', run: () => this.openGraph('vault') },
-    { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openGraph('local') },
+    { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openLocalGraph() },
     { id: 'mind', title: 'Mind map: Open mind map', run: () => this.openMind(this.activePath()) },
     { id: 'split', title: 'Split right', shortcut: 'Ctrl \\', run: () => this.split() },
     { id: 'close-split', title: 'Close split', run: () => this.closeSplit() },
@@ -690,6 +696,12 @@ export class WorkspaceComponent {
     this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.palette.set(null);
     this.remember();
+  }
+
+  protected openLocalGraph(): void {
+    this.rightOpen.set(true);
+    this.rightTab.set('graph');
+    this.palette.set(null);
   }
 
   protected openGraph(scope: 'vault' | 'local'): void {
