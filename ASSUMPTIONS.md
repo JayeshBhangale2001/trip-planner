@@ -29,6 +29,56 @@ Decisions for the Mindspace rename, folder upload, and multiple server vaults.
 - One bulk request allows 80 files and 8 MB of file bytes. The browser sends a larger folder as several requests and shows how many files are done. A single note is still limited to 1.5 MB and a single attachment to 4 MB. A zip import is limited to 32 MB.
 - `import_files` takes `files_json`: an array of `{path, content}` or `{path, base64}`.
 
+## Visual polish
+
+- The server-vault sentence is not pinned in the layout. The first time a server vault opens, it is a toast. Dismissing it stores `mindspace-hint-server=off`. The same sentence stays in Settings.
+- Other vault notices (read-only zip, folder upload, save errors, and a server conflict) are toasts. A conflict toast keeps Reload and Keep mine until it is resolved.
+- Properties default to a one-line collapsible block at the top of the note. The open or closed state is `mindspace-properties-collapsed`. The block scrolls with the note. Settings → Properties is `inline`, `hidden`, or `sidebar` (`mindspace-properties-mode`). Sidebar puts the same editor in the right-hand Properties tab.
+- Explorer actions are icon buttons. New note, new folder, refresh, and collapse all stay in the header. Upload files, upload folder, and sort sit in the `…` menu. Rename, delete, duplicate, copy path, reveal, open in new tab, and open to the right are on the right-click menu.
+- Sidebars drag to resize (`mindspace-left-width`, `mindspace-right-width`). Focus mode hides the ribbon, sidebars, and status bar. The formatting toolbar is off until toggled (`mindspace-editor-toolbar`). Accent colour is `mindspace-accent`.
+- Graph view and mind map were left to the other changes in flight. This pass does not edit those components.
+
+## Canvas
+
+JSON Canvas 1.0 is still the file format. `shape` on a node and `style` on an edge (`curve`, `straight`, `step`) are extra keys. Unknown keys are kept on `extra` and written back, so a file from Obsidian or Advanced Canvas round-trips. Arrow ends stay `none` or `arrow`.
+
+A click that only selects a card, pans, or draws a selection box does not save. A save records the revision returned by PUT. The next poll treats that revision, or the same text while the save is in flight, as our own write and does not replace the open canvas. An edit from someone else still loads, and the pan, zoom, and selection stay where they were. The first open of a canvas still frames the cards.
+
+Canvas features:
+
+| Feature | Status |
+| --- | --- |
+| Text card, note from the vault, media, web link (iframe), group from the bottom-right dock | done |
+| Drag a file from the explorer, or drop a file, onto the canvas | done |
+| Double-click empty space to add a card | done |
+| Drag a side handle to connect, or drop it on empty space to add a connected card | done |
+| Edge labels, colours, and arrow ends (none, end, both) | done |
+| Side-aware routing, plus straight and step paths as extra `style` | done |
+| Preset colours and a custom colour | done |
+| Eight resize handles | done |
+| Multi-select with a marquee and shift-click | done |
+| Moving a group moves the cards whose centres sit inside it | done |
+| Group labels and image backgrounds (`cover`, `ratio`, `repeat`) | done |
+| Align, distribute, arrange, and group the selection | done |
+| Snap to a 20px grid (hold Alt to skip) | done |
+| Zoom to fit, zoom to selection, reset zoom | done |
+| Optional minimap | done |
+| Pan with space-drag, middle mouse, trackpad, and wheel | done |
+| Pinch and ctrl-wheel or cmd-wheel zoom | done |
+| Copy, paste, and duplicate (Ctrl/Cmd+C, V, D) | done |
+| Delete and Backspace | done |
+| Undo and redo (Ctrl/Cmd+Z, Shift+Z, Y) | done |
+| In-place Markdown editing on text cards | done |
+| Embedded notes render from the live vault text and open here or in a new tab | done |
+| Node menu: edit, convert a card to a note, open, zoom, duplicate, remove, background, ungroup | done |
+| Find on the canvas (Ctrl/Cmd+F) highlights matching cards | done |
+| Arrow keys move between cards | done |
+| Locked canvas, and a read-only vault, block edits | done |
+| Shapes (rectangle, rounded, pill, diamond) stored as `shape` | done |
+| Presentation mode | done. Present walks groups, then the cards inside them, then loose cards, in reading order. The canvas goes full screen. Arrow keys, space, and the bar step through. Escape leaves. |
+| Editing an embedded note inside the card | done. Edit, or double-click a note card, opens live preview in the card and saves to that note. |
+| Routing that walks around other cards | done. An edge can use Around, which is an orthogonal A* path on a grid, next to curve, line, and step. |
+
 ## What stayed the same
 
 - Saves still send `If-Match`. A mismatch is 409, and the bar offers Reload or Keep mine.

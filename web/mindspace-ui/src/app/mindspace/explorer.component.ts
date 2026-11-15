@@ -1,4 +1,5 @@
-import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, effect, ElementRef, HostListener, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { IconComponent } from './icon.component';
 import { buildTree, type TreeNode } from './lib/tree';
 import { basename, dirname, ensureNotePath, joinPath, stem } from './lib/paths';
 import { collisionCount, destinationPath, prepareUpload, type ConflictMode, type LocalFile } from './lib/upload';
@@ -11,13 +12,26 @@ interface Row {
 
 @Component({
   selector: 'app-explorer',
+  imports: [IconComponent],
   template: `
     <div class="explorer-actions">
-      <button type="button" (click)="startCreate('', 'file')" [disabled]="!vault.writable()">New note</button>
-      <button type="button" (click)="startCreate('', 'folder')" [disabled]="!vault.writable()">New folder</button>
+      <button type="button" class="icon-btn" title="New note" [disabled]="!vault.writable()" (click)="startCreate('', 'file')"><app-icon name="plus" /></button>
+      <button type="button" class="icon-btn" title="New folder" [disabled]="!vault.writable()" (click)="startCreate('', 'folder')"><app-icon name="folder-plus" /></button>
+      <button type="button" class="icon-btn" title="Refresh" (click)="refresh()"><app-icon name="refresh" /></button>
+      <button type="button" class="icon-btn" title="Collapse all" (click)="collapseAll()"><app-icon name="collapse" /></button>
+      <button type="button" class="icon-btn" title="More actions" [class.active]="overflow()" (click)="overflow.update((open) => !open); $event.stopPropagation()"><app-icon name="more" /></button>
+      @if (overflow()) {
+        <div class="menu explorer-menu" (click)="$event.stopPropagation()">
+          @if (vault.kind() === 'server') {
+            <button type="button" data-testid="upload-files" (click)="pick('file')">Upload files</button>
+            <button type="button" data-testid="upload-folder" (click)="pick('folder')">Upload folder</button>
+          }
+          <button type="button" (click)="setSort('name')">Sort by name</button>
+          <button type="button" (click)="setSort('name-desc')">Sort by name, descending</button>
+          <button type="button" (click)="setSort('type')">Sort by type</button>
+        </div>
+      }
       @if (vault.kind() === 'server') {
-        <button type="button" data-testid="upload-files" (click)="filePicker.click()">Upload files</button>
-        <button type="button" data-testid="upload-folder" (click)="folderPicker.click()">Upload folder</button>
         <input #filePicker type="file" multiple hidden (change)="onPicked($event)" />
         <input #folderPicker type="file" multiple hidden webkitdirectory (change)="onPicked($event)" />
       }
@@ -38,33 +52,22 @@ interface Row {
           [class.active]="row.node.path === active()"
           [class.drop]="dropTarget() === row.node.path"
           [style.padding-left.px]="row.depth * 14 + 8"
+          [attr.data-path]="row.node.path"
           draggable="true"
           (dragstart)="dragStart(row.node, $event)"
           (dragover)="dragOver(row.node, $event)"
           (dragleave)="dropTarget.set('')"
           (drop)="drop(row.node, $event)"
           (click)="activate(row.node)"
+          (contextmenu)="openMenu(row.node, $event)"
         >
           <button type="button" class="twist" (click)="toggle(row.node, $event)" [attr.aria-label]="row.node.kind === 'folder' ? 'Toggle folder' : 'Note'">
-            {{ row.node.kind === 'folder' ? (expanded().has(row.node.path) ? '▾' : '▸') : '·' }}
+            <app-icon [name]="row.node.kind === 'folder' ? (expanded().has(row.node.path) ? 'chevron-down' : 'chevron-right') : (row.node.name.endsWith('.canvas') ? 'workflow' : 'file')" />
           </button>
           @if (renaming() === row.node.path) {
             <input class="rename" [value]="row.node.name" (click)="$event.stopPropagation()" (blur)="commitRename(row.node, $event)" (keydown.enter)="$any($event.target).blur()" (keydown.escape)="renaming.set('')" />
           } @else {
             <span class="tree-name">{{ row.node.name }}</span>
-          }
-          @if (vault.writable()) {
-            <span class="tree-ops">
-              @if (row.node.kind === 'folder') {
-                <button type="button" (click)="startCreate(row.node.path, 'file', $event)" aria-label="New note">+</button>
-              }
-              <button type="button" (click)="renaming.set(row.node.path); $event.stopPropagation()" aria-label="Rename">Rename</button>
-              @if (confirming() === row.node.path) {
-                <button type="button" (click)="remove(row.node, $event)">Confirm</button>
-              } @else {
-                <button type="button" (click)="confirming.set(row.node.path); $event.stopPropagation()" aria-label="Delete">Delete</button>
-              }
-            </span>
           }
         </div>
       } @empty {
@@ -76,6 +79,28 @@ interface Row {
         </form>
       }
     </div>
+    @if (menu(); as item) {
+      <div class="menu tree-menu" [style.left.px]="item.x" [style.top.px]="item.y" (click)="$event.stopPropagation()">
+        @if (item.node.kind === 'file') {
+          <button type="button" (click)="opened.emit(item.node.path); menu.set(null)">Open</button>
+          <button type="button" (click)="openWhere.emit({ path: item.node.path, where: 'tab' }); menu.set(null)">Open in new tab</button>
+          <button type="button" (click)="openWhere.emit({ path: item.node.path, where: 'right' }); menu.set(null)">Open to the right</button>
+        }
+        <button type="button" (click)="reveal(item.node)">Reveal</button>
+        @if (vault.writable()) {
+          @if (item.node.kind === 'folder') {
+            <button type="button" (click)="startCreate(item.node.path, 'file'); menu.set(null)">New note</button>
+            <button type="button" (click)="startCreate(item.node.path, 'folder'); menu.set(null)">New folder</button>
+          }
+          <button type="button" (click)="renaming.set(item.node.path); menu.set(null)">Rename</button>
+          <button type="button" (click)="duplicate(item.node)">Duplicate</button>
+        }
+        <button type="button" (click)="copyPath(item.node)">Copy path</button>
+        @if (vault.writable()) {
+          <button type="button" class="danger" (click)="remove(item.node, $event)">Delete</button>
+        }
+      </div>
+    }
     @if (pending(); as draft) {
       <div class="palette-backdrop" (click)="pending.set(null)"></div>
       <div class="palette upload-dialog" role="dialog" aria-label="Upload into this vault" data-testid="upload-dialog">
@@ -103,17 +128,25 @@ interface Row {
 })
 export class ExplorerComponent {
   readonly active = input('');
+  readonly revealPath = input('');
   readonly opened = output<string>();
+  readonly openWhere = output<{ path: string; where: 'tab' | 'right' }>();
   protected readonly vault = inject(VaultService);
   protected readonly expanded = signal<Set<string>>(new Set());
   protected readonly renaming = signal('');
   protected readonly confirming = signal('');
+  protected readonly overflow = signal(false);
+  protected readonly menu = signal<{ x: number; y: number; node: TreeNode } | null>(null);
+  protected readonly sortMode = signal<'name' | 'name-desc' | 'type'>((localStorage.getItem('mindspace-explorer-sort') as 'name' | 'name-desc' | 'type') || 'name');
   protected readonly dropTarget = signal('');
   protected readonly creating = signal<{ parent: string; kind: 'file' | 'folder' } | null>(null);
   protected readonly pending = signal<{ files: LocalFile[]; folder: string; includeHidden: boolean; conflict: ConflictMode } | null>(null);
   protected readonly ignoredCount = signal(0);
+  private readonly filePicker = viewChild<ElementRef<HTMLInputElement>>('filePicker');
+  private readonly folderPicker = viewChild<ElementRef<HTMLInputElement>>('folderPicker');
   private rawUpload: LocalFile[] = [];
   private seededFor = '';
+  private revealed = '';
 
   protected readonly rows = signal<Row[]>([]);
 
@@ -123,7 +156,8 @@ export class ExplorerComponent {
       const files = this.vault.files();
       const expanded = this.expanded();
       const visible = files.filter((file) => !file.path.split('/').some((part) => part.startsWith('.')));
-      const tree = buildTree(visible);
+      const tree = sortTree(buildTree(visible), this.sortMode());
+      const focus = this.revealPath();
       untracked(() => {
         if (this.seededFor !== name) {
           const next = new Set<string>();
@@ -135,8 +169,24 @@ export class ExplorerComponent {
           return;
         }
         this.rows.set(flatten(tree, expanded));
+        if (focus && focus !== this.revealed) {
+          this.revealed = focus;
+          this.revealPathInternal(focus);
+        }
       });
     });
+  }
+
+  @HostListener('document:click')
+  protected closeMenus(): void {
+    this.overflow.set(false);
+    this.menu.set(null);
+  }
+
+  @HostListener('document:keydown.escape')
+  protected closeOnEscape(): void {
+    this.overflow.set(false);
+    this.menu.set(null);
   }
 
   protected toggle(node: TreeNode, event: Event): void {
@@ -204,6 +254,67 @@ export class ExplorerComponent {
     event.stopPropagation();
     await this.vault.remove(node.path);
     this.confirming.set('');
+    this.menu.set(null);
+  }
+
+  protected collapseAll(): void {
+    this.expanded.set(new Set());
+  }
+
+  protected async refresh(): Promise<void> {
+    await this.vault.reload();
+  }
+
+  protected pick(which: 'file' | 'folder'): void {
+    (which === 'file' ? this.filePicker() : this.folderPicker())?.nativeElement.click();
+    this.overflow.set(false);
+  }
+
+  protected setSort(mode: 'name' | 'name-desc' | 'type'): void {
+    this.sortMode.set(mode);
+    localStorage.setItem('mindspace-explorer-sort', mode);
+    this.overflow.set(false);
+  }
+
+  protected openMenu(node: TreeNode, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.overflow.set(false);
+    this.menu.set({ x: event.clientX, y: event.clientY, node });
+  }
+
+  protected reveal(node: TreeNode): void {
+    this.revealPathInternal(node.path);
+    this.menu.set(null);
+  }
+
+  protected async duplicate(node: TreeNode): Promise<void> {
+    const created = await this.vault.duplicatePath(node.path);
+    this.menu.set(null);
+    if (created && node.kind === 'file') this.opened.emit(created);
+  }
+
+  protected async copyPath(node: TreeNode): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(node.path);
+    } catch {
+      this.vault.error.set('Could not copy that path.');
+    }
+    this.menu.set(null);
+  }
+
+  private revealPathInternal(path: string): void {
+    const next = new Set(this.expanded());
+    let parent = dirname(path);
+    while (parent) {
+      next.add(parent);
+      parent = dirname(parent);
+    }
+    this.expanded.set(next);
+    queueMicrotask(() => {
+      const row = document.querySelector(`[data-path="${CSS.escape(path)}"]`);
+      if (row instanceof HTMLElement) row.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   protected dragStart(node: TreeNode, event: DragEvent): void {
@@ -352,6 +463,21 @@ function readEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry
     }, () => reject(new Error('Could not read a dropped folder.')));
     read();
   });
+}
+
+function sortTree(nodes: TreeNode[], mode: 'name' | 'name-desc' | 'type'): TreeNode[] {
+  const next = nodes.map((node) => ({ ...node, children: sortTree(node.children, mode) }));
+  next.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+    if (mode === 'type' && a.kind === 'file') {
+      const ext = (name: string) => (name.includes('.') ? name.slice(name.lastIndexOf('.')) : '');
+      const byType = ext(a.name).localeCompare(ext(b.name));
+      if (byType) return byType;
+    }
+    const cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    return mode === 'name-desc' ? -cmp : cmp;
+  });
+  return next;
 }
 
 function flatten(nodes: TreeNode[], expanded: Set<string>, depth = 0, into: Row[] = []): Row[] {

@@ -17,6 +17,8 @@
           localStorage.removeItem(from);
         }
         document.documentElement.dataset.theme = localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark';
+        var accent = localStorage.getItem('mindspace-accent');
+        if (accent) document.documentElement.style.setProperty('--accent', accent);
       })();
     </script>
   </head>

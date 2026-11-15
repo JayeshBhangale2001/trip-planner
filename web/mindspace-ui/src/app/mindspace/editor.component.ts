@@ -135,6 +135,21 @@ export class EditorComponent implements OnDestroy {
     void this.vault.writeText(this.path(), text, this.origin);
   }
 
+  format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
+    const view = this.view;
+    if (!view) return;
+    if (kind === 'bold') wrapSelection(view, '**');
+    else if (kind === 'italic') wrapSelection(view, '*');
+    else if (kind === 'link') wrapSelection(view, '[[', ']]');
+    else if (kind === 'code') wrapSelection(view, '`');
+    else {
+      const line = view.state.doc.lineAt(view.state.selection.main.from);
+      const prefix = kind === 'h2' ? '## ' : kind === 'list' ? '- ' : kind === 'task' ? '- [ ] ' : '> ';
+      view.dispatch({ changes: { from: line.from, insert: prefix } });
+    }
+    view.focus();
+  }
+
   private mount(): void {
     const parent = this.host().nativeElement;
     this.view = new EditorView({

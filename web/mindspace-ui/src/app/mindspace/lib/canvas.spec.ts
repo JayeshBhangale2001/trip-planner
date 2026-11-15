@@ -35,6 +35,16 @@ describe('parseCanvas', () => {
     expect(canvasColorHex('#abc')).toBe('#aabbcc');
   });
 
+  it('keeps shapes, edge styles, and unknown keys', () => {
+    const canvas: CanvasFile = {
+      nodes: [
+        { id: 't', type: 'text', x: 0, y: 0, width: 80, height: 40, text: 'Hi', shape: 'pill', extra: { plugin: true } }
+      ],
+      edges: [{ id: 'e', fromNode: 't', toNode: 't', style: 'step', extra: { route: 'custom' } }]
+    };
+    expect(parseCanvas(serializeCanvas(canvas))).toEqual(canvas);
+  });
+
   it('rejects malformed canvas files', () => {
     expect(() => parseCanvas('{')).toThrow(CanvasParseError);
     expect(() => parseCanvas('[]')).toThrow(/JSON object/);
