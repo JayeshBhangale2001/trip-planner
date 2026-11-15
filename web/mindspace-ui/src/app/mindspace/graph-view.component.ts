@@ -45,9 +45,9 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
                 <button type="button" class="graph-section" (click)="toggleSection('local')" [attr.aria-expanded]="settings.state().sections.local">{{ settings.state().sections.local ? '▾' : '▸' }} Depth</button>
                 @if (settings.state().sections.local) {
                   <label class="graph-slider"><span>Depth <small>{{ settings.state().depth }}</small></span><input type="range" min="1" max="5" step="1" [value]="settings.state().depth" (input)="onRange('depth', $event)" /></label>
-                  <label class="graph-check"><input type="checkbox" [checked]="settings.state().incoming" (change)="onCheck('incoming', $event)" /> Incoming links</label>
-                  <label class="graph-check"><input type="checkbox" [checked]="settings.state().outgoing" (change)="onCheck('outgoing', $event)" /> Outgoing links</label>
-                  <label class="graph-check"><input type="checkbox" [checked]="settings.state().neighborLinks" (change)="onCheck('neighborLinks', $event)" /> Neighbor links</label>
+                  <label class="graph-check"><span>Incoming links</span><input type="checkbox" role="switch" [checked]="settings.state().incoming" (change)="onCheck('incoming', $event)" /></label>
+                  <label class="graph-check"><span>Outgoing links</span><input type="checkbox" role="switch" [checked]="settings.state().outgoing" (change)="onCheck('outgoing', $event)" /></label>
+                  <label class="graph-check"><span>Neighbor links</span><input type="checkbox" role="switch" [checked]="settings.state().neighborLinks" (change)="onCheck('neighborLinks', $event)" /></label>
                 }
               </section>
             }
@@ -55,10 +55,10 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
               <button type="button" class="graph-section" (click)="toggleSection('filters')" [attr.aria-expanded]="settings.state().sections.filters">{{ settings.state().sections.filters ? '▾' : '▸' }} Filters</button>
               @if (settings.state().sections.filters) {
                 <label class="graph-search"><input data-testid="graph-search" type="search" placeholder="path: tag: file:" [value]="settings.state().query" (input)="onQuery($event)" /></label>
-                <label class="graph-check"><input type="checkbox" [checked]="settings.state().showTags" (change)="onCheck('showTags', $event)" /> Tags</label>
-                <label class="graph-check"><input type="checkbox" [checked]="settings.state().showAttachments" (change)="onCheck('showAttachments', $event)" /> Attachments</label>
-                <label class="graph-check"><input type="checkbox" [checked]="settings.state().existingFilesOnly" (change)="onCheck('existingFilesOnly', $event)" /> Existing files only</label>
-                <label class="graph-check"><input type="checkbox" [checked]="settings.state().showOrphans" (change)="onCheck('showOrphans', $event)" /> Orphans</label>
+                <label class="graph-check"><span>Tags</span><input type="checkbox" role="switch" [checked]="settings.state().showTags" (change)="onCheck('showTags', $event)" /></label>
+                <label class="graph-check"><span>Attachments</span><input type="checkbox" role="switch" [checked]="settings.state().showAttachments" (change)="onCheck('showAttachments', $event)" /></label>
+                <label class="graph-check"><span>Existing files only</span><input type="checkbox" role="switch" [checked]="settings.state().existingFilesOnly" (change)="onCheck('existingFilesOnly', $event)" /></label>
+                <label class="graph-check"><span>Orphans</span><input type="checkbox" role="switch" [checked]="settings.state().showOrphans" (change)="onCheck('showOrphans', $event)" /></label>
               }
             </section>
             <section>
@@ -77,7 +77,7 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
             <section>
               <button type="button" class="graph-section" (click)="toggleSection('display')" [attr.aria-expanded]="settings.state().sections.display">{{ settings.state().sections.display ? '▾' : '▸' }} Display</button>
               @if (settings.state().sections.display) {
-                <label class="graph-check"><input type="checkbox" [checked]="settings.state().arrows" (change)="onCheck('arrows', $event)" /> Arrows</label>
+                <label class="graph-check"><span>Arrows</span><input type="checkbox" role="switch" [checked]="settings.state().arrows" (change)="onCheck('arrows', $event)" /></label>
                 <label class="graph-slider"><span>Text fade threshold <small>{{ fixed(settings.state().textFade) }}</small></span><input type="range" min="0" max="1" step="0.01" [value]="settings.state().textFade" (input)="onRange('textFade', $event)" /></label>
                 <label class="graph-slider"><span>Node size <small>{{ fixed(settings.state().nodeSize) }}</small></span><input type="range" min="0.4" max="2.8" step="0.05" [value]="settings.state().nodeSize" (input)="onRange('nodeSize', $event)" /></label>
                 <label class="graph-slider"><span>Link thickness <small>{{ fixed(settings.state().linkThickness) }}</small></span><input type="range" min="0.2" max="5" step="0.05" [value]="settings.state().linkThickness" (input)="onRange('linkThickness', $event)" /></label>
@@ -546,6 +546,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    ctx.globalAlpha = 1;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, width, height);
@@ -569,7 +570,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     if (highlight) this.strokeLinks(ctx, theme, highlight, visible, left, top, right, bottom, true);
     if (settings.arrows) this.drawArrows(ctx, theme, highlight, visible, left, top, right, bottom);
     this.drawNodes(ctx, theme, settings, highlight, focus, false, left, top, right, bottom);
-    if (highlight) this.drawNodes(ctx, theme, settings, highlight, focus, true, left, top, right, bottom);
+    this.drawNodes(ctx, theme, settings, highlight, focus, true, left, top, right, bottom);
     const fade = labelAlpha(this.scale, settings.textFade);
     if (fade > 0.04 || highlight) this.drawLabels(ctx, theme, highlight, fade, left, top, right, bottom);
     ctx.globalAlpha = 1;

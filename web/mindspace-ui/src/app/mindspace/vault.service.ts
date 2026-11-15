@@ -8,6 +8,7 @@ import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
 import { basename, dirname, encodeVaultPath, extname, isImagePath, isTextPath, mimeType, normalizePath, stem } from './lib/paths';
 import { forgetVault, listRecentVaults, migrateVaultDb, rememberVault, type RecentVault } from './vault-db';
 import { storageKeys } from './lib/storage';
+import { classifyRemoteChange } from './lib/remote-sync';
 import { batchesOf, filePayload, type ConflictMode, type LocalFile } from './lib/upload';
 import { DEFAULT_VAULT, type VaultSummary } from './vault-api';
 
@@ -46,7 +47,9 @@ export class VaultService {
   private driver: VaultDriver | null = null;
   private readonly auth = inject(AuthService);
   private readonly api = new VaultApi(this.auth);
+  readonly dirtyTick = signal(0);
   private readonly dirtyGen = new Map<string, number>();
+  private readonly pendingText = new Map<string, string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
 
@@ -61,6 +64,12 @@ export class VaultService {
 
   touchDirty(path: string): void {
     this.dirtyGen.set(path, (this.dirtyGen.get(path) ?? 0) + 1);
+    this.dirtyTick.update((tick) => tick + 1);
+  }
+
+  dirty(path: string): boolean {
+    this.dirtyTick();
+    return this.isDirty(path);
   }
 
   text(path: string): string {
@@ -219,6 +228,7 @@ export class VaultService {
       return;
     }
     const generation = this.dirtyGen.get(path) ?? 0;
+    this.pendingText.set(path, text);
     this.saveState.set('saving');
     try {
       await this.driver.write(path, new TextEncoder().encode(text));
@@ -228,6 +238,7 @@ export class VaultService {
       this.lastWrite.set({ path, origin, text });
       this.touchFile(path, text.length);
       if ((this.dirtyGen.get(path) ?? 0) === generation) this.dirtyGen.set(path, 0);
+      this.dirtyTick.update((tick) => tick + 1);
       this.saveState.set('saved');
       if (path.startsWith('.obsidian/')) this.applySnippets();
     } catch (err) {
@@ -238,7 +249,52 @@ export class VaultService {
       }
       this.saveState.set('error');
       this.error.set(messageOf(err, 'Could not save.'));
+    } finally {
+      if (this.pendingText.get(path) === text) this.pendingText.delete(path);
     }
+  }
+
+  async writeBytes(path: string, data: Uint8Array): Promise<void> {
+    if (!this.driver?.writable) {
+      this.error.set('This vault is read-only.');
+      return;
+    }
+    if (isTextPath(path)) {
+      await this.writeText(path, new TextDecoder().decode(data), 'upload');
+      await this.refreshList();
+      return;
+    }
+    await this.driver.write(path, data);
+    const existing = this.urls()[path];
+    if (existing) URL.revokeObjectURL(existing);
+    if (isImagePath(path)) {
+      const url = URL.createObjectURL(new Blob([data.slice()], { type: mimeType(path) }));
+      this.urls.update((current) => ({ ...current, [path]: url }));
+    }
+    await this.refreshList();
+  }
+
+  async reload(): Promise<void> {
+    if (this.driver instanceof ServerDriver) await this.refreshServer();
+    else if (this.driver) this.files.set(await this.driver.list());
+  }
+
+  async duplicatePath(path: string): Promise<string | null> {
+    if (!this.driver?.writable) return null;
+    const taken = new Set(this.files().map((file) => file.path));
+    const dest = copyName(path, taken);
+    const folder = this.files().find((file) => file.path === path && file.kind === 'folder');
+    if (folder) {
+      await this.mkdir(dest);
+      for (const file of this.files()) {
+        if (file.kind !== 'file' || !file.path.startsWith(`${path}/`)) continue;
+        const bytes = await this.driver.read(file.path);
+        await this.writeBytes(dest + file.path.slice(path.length), bytes);
+      }
+      return dest;
+    }
+    await this.writeBytes(dest, await this.driver.read(path));
+    return dest;
   }
 
   async openServer(name = DEFAULT_VAULT): Promise<void> {
@@ -250,7 +306,6 @@ export class VaultService {
       this.stopPoll();
       await this.use(new ServerDriver(this.api, name, snapshot));
       localStorage.setItem(storageKeys.LAST_VAULT, snapshot.name);
-      this.notice.set('Server vault. Files are stored for this app, and an assistant on /mcp can edit the same vault.');
       this.startPoll();
       await this.refreshVaults();
     } catch (err) {
@@ -476,27 +531,45 @@ export class VaultService {
         driver.vaultRevision = delta.revision;
         return;
       }
-      const dirty = delta.files.find((file) => this.isDirty(file.path) && !file.deleted);
-      if (dirty) {
-        this.conflict.set({
-          path: dirty.path,
-          serverText: dirty.text ?? '',
-          serverRevision: dirty.revision,
-          localText: this.text(dirty.path)
+      const apply: typeof delta.files = [];
+      for (const file of delta.files) {
+        const action = classifyRemoteChange({
+          deleted: file.deleted,
+          revision: file.revision,
+          text: file.text ?? undefined,
+          ackedRevision: driver.revision(file.path),
+          pendingText: this.pendingText.get(file.path),
+          dirty: this.isDirty(file.path),
+          localText: this.pendingText.get(file.path) ?? this.text(file.path)
         });
-      }
-      const clean = delta.files.filter((file) => file.deleted || !this.isDirty(file.path));
-      driver.applyDelta(clean, delta.revision);
-      const next = new Map(this.texts());
-      for (const file of clean) {
-        if (file.deleted) next.delete(file.path);
-        else if (file.text != null) {
-          next.set(file.path, file.text);
-          this.lastWrite.set({ path: file.path, origin: 'server', text: file.text });
+        if (action === 'ignore') {
+          if (!file.deleted) driver.accept(file.path, file.revision, file.text ?? this.text(file.path));
+          continue;
         }
+        if (action === 'conflict') {
+          this.conflict.set({
+            path: file.path,
+            serverText: file.text ?? '',
+            serverRevision: file.revision,
+            localText: this.pendingText.get(file.path) ?? this.text(file.path)
+          });
+          continue;
+        }
+        apply.push(file);
       }
-      this.texts.set(next);
-      this.files.set(driver.listedFiles());
+      driver.applyDelta(apply, delta.revision);
+      if (apply.length) {
+        const next = new Map(this.texts());
+        for (const file of apply) {
+          if (file.deleted) next.delete(file.path);
+          else if (file.text != null) {
+            next.set(file.path, file.text);
+            this.lastWrite.set({ path: file.path, origin: 'server', text: file.text });
+          }
+        }
+        this.texts.set(next);
+        this.files.set(driver.listedFiles());
+      }
     } catch {
       /* a blip should not wipe the open note */
     } finally {
@@ -621,4 +694,16 @@ function isAbort(err: unknown): boolean {
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
+}
+
+function copyName(path: string, taken: Set<string>): string {
+  const ext = extname(path);
+  const stemPart = ext ? path.slice(0, -ext.length) : path;
+  let candidate = `${stemPart} copy${ext}`;
+  let n = 2;
+  while (taken.has(candidate)) {
+    candidate = `${stemPart} copy ${n}${ext}`;
+    n += 1;
+  }
+  return candidate;
 }

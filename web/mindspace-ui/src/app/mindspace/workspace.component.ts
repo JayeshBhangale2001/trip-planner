@@ -1,4 +1,4 @@
-import { Component, HostListener, computed, effect, inject, signal, viewChildren } from '@angular/core';
+import { Component, HostListener, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { CanvasViewComponent } from './canvas-view.component';
@@ -56,6 +56,13 @@ interface LinkHit {
   snippet: string;
 }
 
+interface ToastNote {
+  id: number;
+  text: string;
+  hint: boolean;
+  key?: string;
+}
+
 @Component({
   selector: 'app-workspace',
   imports: [ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
@@ -70,7 +77,7 @@ interface LinkHit {
           <button type="submit" class="btn primary" [disabled]="vault.loading()">Open server vault</button>
         </form>
         @if (!vault.supportsDirectoryPicker) {
-          <p class="banner">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the welcome notes or open a zip.</p>
+          <p class="quiet">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the welcome notes or open a zip.</p>
         }
         <div class="welcome-actions">
           @if (vault.supportsDirectoryPicker) {
@@ -79,7 +86,10 @@ interface LinkHit {
           <button type="button" class="btn" data-testid="open-demo" (click)="vault.openDemo()" [disabled]="vault.loading()">Try the Welcome vault</button>
           <label class="btn">Open zip<input type="file" accept=".zip,application/zip" hidden (change)="onZip($event)" /></label>
         </div>
-        @if (vault.loading()) { <p class="quiet">Opening vault…</p> }
+        @if (vault.loading()) {
+          <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p class="quiet">Opening vault…</p>
+        }
         @if (vault.recents().length) {
           <section class="recent">
             <h2>Recent folders</h2>
@@ -94,20 +104,23 @@ interface LinkHit {
         <p class="quiet">The server token is saved in this browser. It is the same bearer token used at /mcp.</p>
       </section>
     } @else {
-      <div class="workspace">
+      <div class="workspace" [class.is-zen]="zen()">
+        @if (!zen()) {
         <nav class="ribbon" aria-label="Ribbon">
           <button type="button" title="File explorer" [class.active]="leftOpen() && leftTab() === 'files'" (click)="ribbon('files')"><app-icon name="folder-open" /></button>
-          <button type="button" title="Search" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
+          <button type="button" title="Search (Ctrl+Shift+F)" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
           <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
-          <button type="button" title="Graph view" (click)="openGraph('vault')"><app-icon name="network" /></button>
+          <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
           <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
-          <button type="button" title="Command palette" (click)="palette.set('commands')"><app-icon name="command" /></button>
+          <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
           <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
           <span class="ribbon-spacer"></span>
+          <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
           <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
         </nav>
-        @if (leftOpen()) {
-          <aside class="sidebar">
+        }
+        @if (leftOpen() && !zen()) {
+          <aside class="sidebar" [style.width.px]="leftWidth()">
             <header class="side-head">
               <strong>{{ vault.name() }}</strong>
               <span class="quiet">{{ vault.kind() === 'server' ? 'Server vault' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
@@ -118,7 +131,7 @@ interface LinkHit {
               </div>
             </header>
             @if (leftTab() === 'files') {
-              <app-explorer [active]="activePath() ?? ''" (opened)="openFile($event)" />
+              <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" (opened)="openFile($event)" (openWhere)="openWhere($event)" />
             } @else if (leftTab() === 'search') {
               <div class="search-pane">
                 <input data-testid="vault-search" placeholder="Search" [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" />
@@ -139,44 +152,76 @@ interface LinkHit {
               <app-vault-switcher />
             }
           </aside>
+          <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('left', $event)"></div>
         }
         <section class="stage">
-          @if (vault.notice()) { <p class="banner slim">{{ vault.notice() }}</p> }
           <div class="panes">
             @for (pane of panes(); track pane.id) {
               <div class="pane" [class.active]="pane.id === activePaneId()" (pointerdown)="activePaneId.set(pane.id)">
                 <div class="tabbar" role="tablist">
                   @for (tab of pane.tabs; track tab.id) {
-                    <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" (click)="activateTab(pane.id, tab.id)">
+                    <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
                       <span>{{ tabTitle(tab) }}</span>
-                      <span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span>
+                      <span class="tab-close">
+                        <span class="dirty-dot"></span>
+                        <span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span>
+                      </span>
                     </button>
                   }
                   <span class="tab-spacer"></span>
-                  <button type="button" class="quiet" title="Split right" (click)="split()" [disabled]="panes().length > 1">Split right</button>
+                  @if (zen()) {
+                    <button type="button" class="icon-btn" title="Leave focus mode" (click)="zen.set(false)"><app-icon name="minimize" /></button>
+                  }
+                  <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                 </div>
                 @if (fileTab(pane); as file) {
-                  <div class="pane-tools">
-                    @if (isMarkdownPath(file.path)) {
-                      <button type="button" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')">Live</button>
-                      <button type="button" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')">Reading</button>
-                      <button type="button" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')">Source</button>
-                    }
-                    @if (isMarkdownPath(file.path)) {
-                      <button type="button" (click)="openMind(file.path)">Mind map</button>
-                    }
-                    <span class="quiet path-label">{{ file.path }}</span>
-                  </div>
-                  @if (isMarkdownPath(file.path)) { <app-properties [path]="file.path" /> }
-                  <div class="pane-body">
-                    @if (isCanvasPath(file.path)) {
+                  @if (isCanvasPath(file.path)) {
+                    <div class="pane-body">
                       <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
-                    } @else if (file.mode === 'read') {
-                      <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
-                    } @else {
-                      <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
-                    }
-                  </div>
+                    </div>
+                  } @else {
+                    <div class="note-scroll">
+                      <header class="note-head">
+                        <nav class="crumbs" [attr.aria-label]="'Path ' + file.path">
+                          @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
+                            @if (!last) { <button type="button" (click)="reveal(crumb.path)">{{ crumb.name }}</button><span>/</span> }
+                            @else { <strong>{{ crumb.name }}</strong> }
+                          }
+                        </nav>
+                        @if (isMarkdownPath(file.path)) {
+                          <div class="note-actions">
+                            <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>
+                            <button type="button" class="icon-btn" title="Reading view (Ctrl+E)" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')"><app-icon name="book" /></button>
+                            <button type="button" class="icon-btn" title="Source" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')"><app-icon name="code" /></button>
+                            <button type="button" class="icon-btn" title="Mind map" (click)="openMind(file.path)"><app-icon name="workflow" /></button>
+                            <button type="button" class="icon-btn" title="Formatting toolbar" [class.active]="editorToolbar()" (click)="toggleToolbar()"><app-icon name="type" /></button>
+                          </div>
+                        }
+                      </header>
+                      @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
+                        <div class="editor-toolbar">
+                          <button type="button" class="icon-btn" title="Bold (Ctrl+B)" (click)="format('bold')"><app-icon name="bold" /></button>
+                          <button type="button" class="icon-btn" title="Italic (Ctrl+I)" (click)="format('italic')"><app-icon name="italic" /></button>
+                          <button type="button" class="icon-btn" title="Wikilink (Ctrl+K)" (click)="format('link')"><app-icon name="link" /></button>
+                          <button type="button" class="icon-btn" title="Heading" (click)="format('h2')"><app-icon name="heading" /></button>
+                          <button type="button" class="icon-btn" title="Bullet list" (click)="format('list')"><app-icon name="list" /></button>
+                          <button type="button" class="icon-btn" title="Task" (click)="format('task')"><app-icon name="task" /></button>
+                          <button type="button" class="icon-btn" title="Quote" (click)="format('quote')"><app-icon name="quote" /></button>
+                          <button type="button" class="icon-btn" title="Code" (click)="format('code')"><app-icon name="code" /></button>
+                        </div>
+                      }
+                      @if (propertiesMode() === 'inline' && isMarkdownPath(file.path)) {
+                        <app-properties [path]="file.path" />
+                      }
+                      <div class="note-editor">
+                        @if (file.mode === 'read') {
+                          <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
+                        } @else {
+                          <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
+                        }
+                      </div>
+                    </div>
+                  }
                 } @else if (graphTab(pane); as graph) {
                   <div class="pane-body">
                     <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
@@ -186,40 +231,52 @@ interface LinkHit {
                     <app-mind-map [path]="mind.path" />
                   </div>
                 } @else {
-                  <div class="pane-empty">
-                    <p>Open a note from the sidebar, or press <kbd>Ctrl</kbd> <kbd>O</kbd>.</p>
+                  <div class="pane-empty home-empty">
+                    <p class="kicker">Mindspace</p>
+                    <h2>No note open</h2>
+                    <p>Open a file from the explorer, or press <kbd>Ctrl</kbd> <kbd>O</kbd>.</p>
+                    @if (recentFiles().length) {
+                      <h3>Recent</h3>
+                      @for (path of recentFiles(); track path) {
+                        <button type="button" class="link-row" (click)="openFile(path)"><span>{{ path }}</span></button>
+                      }
+                    }
                   </div>
                 }
               </div>
             }
           </div>
-          @if (vault.conflict(); as conflict) {
-            <p class="banner slim">This file changed on the server.
-              <button type="button" (click)="vault.reloadConflict()">Reload</button>
-              <button type="button" (click)="vault.overwriteConflict()">Keep mine</button>
-            </p>
-          }
           <footer class="statusbar">
             <span data-testid="save-state">{{ saveLabel() }}</span>
             <span>{{ vault.filePaths().length }} files</span>
             <span class="status-spacer"></span>
             @if (stats(); as note) {
               <span>{{ note.words }} words</span>
-              <span>{{ note.characters }} characters</span>
             }
-            <span>{{ backlinks().length }} backlinks</span>
+            <button type="button" class="quiet" (click)="showBacklinks()">{{ backlinks().length }} backlinks</button>
             <button type="button" class="quiet" (click)="toggleReading()">{{ modeLabel() }}</button>
           </footer>
         </section>
-        @if (rightOpen()) {
-          <aside class="meta" [class.meta-graph]="rightTab() === 'graph'">
+        @if (rightOpen() && !zen()) {
+          <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('right', $event)"></div>
+          <aside class="meta" [class.meta-graph]="rightTab() === 'graph'" [style.width.px]="rightWidth()">
             <div class="side-tabs">
               <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
               <button type="button" title="Outgoing links" [class.active]="rightTab() === 'outgoing'" (click)="rightTab.set('outgoing')"><app-icon name="list" /></button>
               <button type="button" title="Outline" [class.active]="rightTab() === 'outline'" (click)="rightTab.set('outline')"><app-icon name="list-tree" /></button>
               <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
               <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
+              <button type="button" title="Properties" [class.active]="propertiesMode() === 'sidebar' && rightTab() === 'properties'" (click)="setProperties('sidebar')"><app-icon name="info" /></button>
             </div>
+            @if (propertiesMode() === 'sidebar' && rightTab() === 'properties') {
+              <section class="side-properties">
+                @if (activePath() && isMarkdownPath(activePath()!)) {
+                  <app-properties [path]="activePath()!" />
+                } @else {
+                  <p class="quiet">Open a note to edit its properties.</p>
+                }
+              </section>
+            }
             @if (rightTab() === 'outline') {
             <section>
               <h2>Outline</h2>
@@ -271,7 +328,22 @@ interface LinkHit {
       <div class="palette settings-panel" role="dialog" aria-label="Settings">
         <header class="side-head"><strong>Settings</strong></header>
         <div class="settings-body">
+          <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
           <button type="button" class="btn" (click)="theme.set(theme() === 'dark' ? 'light' : 'dark')">{{ theme() === 'dark' ? 'Use light theme' : 'Use dark theme' }}</button>
+          <div class="accent-row">
+            @for (color of accents; track color) {
+              <button type="button" class="swatch" [style.background]="color" [class.active]="accent() === color" (click)="setAccent(color)" [attr.aria-label]="color"></button>
+            }
+            <input type="color" aria-label="Custom accent" [value]="accent()" (input)="setAccent($any($event.target).value)" />
+          </div>
+          <label>Properties
+            <select [value]="propertiesMode()" (change)="setProperties($any($event.target).value)">
+              <option value="inline">Show inline</option>
+              <option value="hidden">Hidden</option>
+              <option value="sidebar">In sidebar</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" [checked]="editorToolbar()" (change)="toggleToolbar()" /> Show editor toolbar</label>
           <label>Server token<input type="password" [value]="auth.token()" (change)="auth.set($any($event.target).value)" /></label>
           <label>Vault name<input [value]="serverVaultName()" (input)="serverVaultName.set($any($event.target).value)" /></label>
           <button type="button" class="btn" (click)="connectNamed()">Open that server vault</button>
@@ -279,6 +351,7 @@ interface LinkHit {
             <button type="button" class="btn" (click)="vault.downloadZip()">Export zip</button>
             <label class="btn">Import zip<input type="file" accept=".zip" hidden (change)="importZip($event)" /></label>
           } @else if (vault.ready()) {
+            <p class="quiet">This vault stays in the browser until you copy it to a server vault.</p>
             <button type="button" class="btn" (click)="vault.publishToServer(serverVaultName())">Copy this vault to the server</button>
           }
           <button type="button" class="btn" (click)="closeVault()">Close vault</button>
@@ -291,9 +364,18 @@ interface LinkHit {
         <div class="markdown-rendered" [innerHTML]="tip.html"></div>
       </div>
     }
-    @if (vault.error()) {
-      <button type="button" class="toast" (click)="vault.error.set('')">{{ vault.error() }}</button>
-    }
+    <div class="toast-stack">
+      @if (vault.conflict(); as conflict) {
+        <div class="toast toast-card">
+          <span>This file changed on the server.</span>
+          <button type="button" (click)="vault.reloadConflict()">Reload</button>
+          <button type="button" (click)="vault.overwriteConflict()">Keep mine</button>
+        </div>
+      }
+      @for (toast of toasts(); track toast.id) {
+        <button type="button" class="toast" (click)="dismissToast(toast)">{{ toast.text }}</button>
+      }
+    </div>
   `
 })
 export class WorkspaceComponent {
@@ -303,12 +385,25 @@ export class WorkspaceComponent {
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
   protected readonly preview = signal<{ title: string; html: SafeHtml; x: number; y: number } | null>(null);
   private readonly editors = viewChildren(EditorComponent);
+  private readonly canvases = viewChildren(CanvasViewComponent);
   protected readonly panes = signal<Pane[]>([{ id: 'main', tabs: [], activeId: '' }]);
   protected readonly activePaneId = signal('main');
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(true);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
-  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph'>('backlinks');
+  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
+  protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
+  protected readonly editorToolbar = signal(localStorage.getItem('mindspace-editor-toolbar') === '1');
+  protected readonly zen = signal(false);
+  protected readonly leftWidth = signal(readWidth('mindspace-left-width', 248));
+  protected readonly rightWidth = signal(readWidth('mindspace-right-width', 280));
+  protected readonly accent = signal(localStorage.getItem('mindspace-accent') || '#7c6aef');
+  protected readonly accents = ['#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
+  protected readonly revealPath = signal('');
+  protected readonly recentFiles = signal<string[]>([]);
+  protected readonly toasts = signal<ToastNote[]>([]);
+  private toastSeq = 0;
+  private hinted = false;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
@@ -405,7 +500,11 @@ export class WorkspaceComponent {
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
     { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
     { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
-    { id: 'settings', title: 'Settings: Open settings', run: () => this.settingsOpen.set(true) }
+    { id: 'settings', title: 'Settings: Open settings', run: () => this.settingsOpen.set(true) },
+    { id: 'focus', title: 'Focus mode: Toggle focus mode', run: () => this.zen.update((on) => !on) },
+    { id: 'toolbar', title: 'Editor: Toggle formatting toolbar', run: () => this.toggleToolbar() },
+    { id: 'properties', title: 'Properties: Show properties in the sidebar', run: () => this.setProperties('sidebar') },
+    { id: 'reveal', title: 'File explorer: Reveal current file', run: () => this.reveal(this.activePath() ?? '') }
   ]);
 
   constructor() {
@@ -420,12 +519,53 @@ export class WorkspaceComponent {
       localStorage.setItem('mindspace-theme', theme);
     });
     effect(() => {
+      const accent = this.accent();
+      document.documentElement.style.setProperty('--accent', accent);
+      localStorage.setItem('mindspace-accent', accent);
+    });
+    effect(() => {
+      const message = this.vault.notice();
+      if (!message) return;
+      untracked(() => {
+        this.vault.notice.set('');
+        const key = rememberedNotice(message);
+        if (key && localStorage.getItem(key) === 'off') return;
+        this.pushToast(message, Boolean(key), key ?? undefined);
+      });
+    });
+    effect(() => {
+      const message = this.vault.error();
+      if (!message) return;
+      untracked(() => {
+        this.vault.error.set('');
+        this.pushToast(message, false);
+      });
+    });
+    effect(() => {
+      const server = this.vault.ready() && this.vault.kind() === 'server';
+      if (!server) {
+        this.hinted = false;
+        return;
+      }
+      if (this.hinted || localStorage.getItem('mindspace-hint-server') === 'off') {
+        this.hinted = true;
+        return;
+      }
+      this.hinted = true;
+      untracked(() => this.pushToast('Server vault. Files are stored for this app, and an assistant on /mcp can edit the same vault.', true));
+    });
+    effect(() => {
       const name = this.vault.name();
       if (!name) return;
       try {
         this.bookmarks.set(JSON.parse(localStorage.getItem(`mindspace-bookmarks:${name}`) ?? '[]') as string[]);
       } catch {
         this.bookmarks.set([]);
+      }
+      try {
+        this.recentFiles.set(JSON.parse(localStorage.getItem(`mindspace-recent:${name}`) ?? '[]') as string[]);
+      } catch {
+        this.recentFiles.set([]);
       }
     });
     effect(() => {
@@ -458,7 +598,12 @@ export class WorkspaceComponent {
           }
           return { id: index === 0 ? 'main' : uid(), tabs, activeId: tabs[0]?.id ?? '' };
         }).filter((pane) => pane.tabs.length);
-        if (panes.length) this.panes.set(panes);
+        if (panes.length) {
+          this.panes.set(panes);
+          const active = panes[0]?.tabs.find((tab) => tab.id === panes[0]?.activeId);
+          const file = active?.kind === 'file' ? active : panes.flatMap((pane) => pane.tabs).find((tab) => tab.kind === 'file');
+          if (file?.kind === 'file') this.lastFile.set(file.path);
+        }
       } catch {
         sessionStorage.removeItem(`mindspace-tabs:${name}`);
       }
@@ -559,7 +704,9 @@ export class WorkspaceComponent {
   protected modeLabel(): string {
     const pane = this.panes().find((item) => item.id === this.activePaneId());
     const tab = pane ? this.fileTab(pane) : null;
-    if (!tab || !isMarkdownPath(tab.path)) return 'Reading';
+    if (!tab) return 'Reading';
+    if (isCanvasPath(tab.path)) return 'Canvas';
+    if (!isMarkdownPath(tab.path)) return 'Reading';
     if (tab.mode === 'read') return 'Reading';
     if (tab.mode === 'source') return 'Source';
     return 'Editing';
@@ -644,6 +791,7 @@ export class WorkspaceComponent {
 
   protected openFile(path: string, heading?: string, newTab = false): void {
     if (!path) return;
+    this.rememberRecent(path);
     const panes = this.panes();
     const existing = newTab ? undefined : panes.find((pane) => pane.tabs.some((tab) => tab.kind === 'file' && tab.path === path));
     if (existing) {
@@ -714,7 +862,10 @@ export class WorkspaceComponent {
 
   protected activateTab(paneId: string, tabId: string): void {
     this.activePaneId.set(paneId);
-    this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, activeId: tabId } : pane));
+    const pane = this.panes().find((item) => item.id === paneId);
+    const tab = pane?.tabs.find((item) => item.id === tabId);
+    if (tab?.kind === 'file') this.lastFile.set(tab.path);
+    this.panes.update((panes) => panes.map((item) => item.id === paneId ? { ...item, activeId: tabId } : item));
     this.remember();
   }
 
@@ -773,6 +924,117 @@ export class WorkspaceComponent {
 
   protected saveAll(): void {
     for (const editor of this.editors()) editor.flush();
+    for (const canvas of this.canvases()) canvas.flush();
+  }
+
+  protected crumbs(path: string): Array<{ name: string; path: string }> {
+    const parts = path.split('/');
+    const crumbs: Array<{ name: string; path: string }> = [];
+    let acc = '';
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
+      crumbs.push({ name: part, path: acc });
+    }
+    return crumbs;
+  }
+
+  protected reveal(path: string): void {
+    if (!path) return;
+    this.leftOpen.set(true);
+    this.leftTab.set('files');
+    this.revealPath.set(path);
+  }
+
+  protected openWhere(event: { path: string; where: 'tab' | 'right' }): void {
+    if (event.where === 'right') this.openToTheRight(event.path);
+    else this.openFile(event.path, undefined, true);
+  }
+
+  protected format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
+    const path = this.activePath();
+    this.editors().find((editor) => editor.path() === path)?.format(kind);
+  }
+
+  protected toggleToolbar(): void {
+    this.editorToolbar.update((on) => !on);
+    localStorage.setItem('mindspace-editor-toolbar', this.editorToolbar() ? '1' : '0');
+  }
+
+  protected setAccent(color: string): void {
+    this.accent.set(color);
+  }
+
+  protected setProperties(mode: string): void {
+    const next = mode === 'hidden' || mode === 'sidebar' ? mode : 'inline';
+    this.propertiesMode.set(next);
+    localStorage.setItem('mindspace-properties-mode', next);
+    if (next === 'sidebar') {
+      this.rightOpen.set(true);
+      this.rightTab.set('properties');
+    }
+  }
+
+  protected showBacklinks(): void {
+    this.rightOpen.set(true);
+    this.rightTab.set('backlinks');
+  }
+
+  protected dismissToast(toast: ToastNote): void {
+    if (toast.hint) localStorage.setItem(toast.key ?? 'mindspace-hint-server', 'off');
+    this.toasts.update((items) => items.filter((item) => item.id !== toast.id));
+  }
+
+  protected startResize(side: 'left' | 'right', event: PointerEvent): void {
+    event.preventDefault();
+    const startX = event.clientX;
+    const start = side === 'left' ? this.leftWidth() : this.rightWidth();
+    const move = (next: PointerEvent) => {
+      const dx = next.clientX - startX;
+      const width = Math.min(560, Math.max(180, side === 'left' ? start + dx : start - dx));
+      if (side === 'left') this.leftWidth.set(width);
+      else this.rightWidth.set(width);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      localStorage.setItem('mindspace-left-width', String(this.leftWidth()));
+      localStorage.setItem('mindspace-right-width', String(this.rightWidth()));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  private pushToast(text: string, hint: boolean, key?: string): void {
+    const id = ++this.toastSeq;
+    const toast: ToastNote = { id, text, hint, key };
+    this.toasts.update((items) => [...items, toast].slice(-4));
+    setTimeout(() => this.dismissToast(toast), hint ? 6000 : 4200);
+  }
+
+  private rememberRecent(path: string): void {
+    const name = this.vault.name();
+    if (!name) return;
+    const next = [path, ...this.recentFiles().filter((item) => item !== path)].slice(0, 8);
+    this.recentFiles.set(next);
+    localStorage.setItem(`mindspace-recent:${name}`, JSON.stringify(next));
+  }
+
+  private openToTheRight(path: string): void {
+    if (this.panes().length < 2) this.split();
+    const right = this.panes()[1];
+    if (!right) return;
+    const existing = right.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
+    if (existing) {
+      this.panes.update((panes) => panes.map((pane) => pane.id === right.id ? { ...pane, activeId: existing.id } : pane));
+      this.activePaneId.set(right.id);
+      this.remember();
+      return;
+    }
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live' };
+    this.panes.update((panes) => panes.map((pane) => pane.id === right.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
+    this.activePaneId.set(right.id);
+    this.rememberRecent(path);
+    this.remember();
   }
 
   private async dailyNote(): Promise<void> {
@@ -869,4 +1131,16 @@ function plainCanvas(raw: string): string {
 
 function uid(): string {
   return crypto.randomUUID();
+}
+
+function rememberedNotice(message: string): string | null {
+  if (message.startsWith('Welcome vault,')) return 'mindspace-hint-welcome';
+  if (message.startsWith('Zip opened read-only')) return 'mindspace-hint-zip';
+  if (message.startsWith('Folder upload is read-only')) return 'mindspace-hint-folder';
+  return null;
+}
+
+function readWidth(key: string, fallback: number): number {
+  const value = Number(localStorage.getItem(key));
+  return Number.isFinite(value) && value >= 180 ? value : fallback;
 }
