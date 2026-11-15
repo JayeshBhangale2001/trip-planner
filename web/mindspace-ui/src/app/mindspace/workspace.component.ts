@@ -60,6 +60,13 @@ interface LinkHit {
   snippet: string;
 }
 
+interface ToastNote {
+  id: number;
+  text: string;
+  hint: boolean;
+  key?: string;
+}
+
 @Component({
   selector: 'app-workspace',
   imports: [ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
@@ -74,7 +81,7 @@ interface LinkHit {
           <button type="submit" class="btn primary" [disabled]="vault.loading()">Open server vault</button>
         </form>
         @if (!vault.supportsDirectoryPicker) {
-          <p class="banner">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the welcome notes or open a zip.</p>
+          <p class="quiet">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the welcome notes or open a zip.</p>
         }
         <div class="welcome-actions">
           @if (vault.supportsDirectoryPicker) {
@@ -227,7 +234,7 @@ interface LinkHit {
                   }
                 } @else if (graphTab(pane); as graph) {
                   <div class="pane-body">
-                    <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event)" />
+                    <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
                   </div>
                 } @else if (mindTab(pane); as mind) {
                   <div class="pane-body">
@@ -262,12 +269,13 @@ interface LinkHit {
         </section>
         @if (rightOpen() && !zen()) {
           <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('right', $event)"></div>
-          <aside class="meta" [style.width.px]="rightWidth()">
+          <aside class="meta" [class.meta-graph]="rightTab() === 'graph'" [style.width.px]="rightWidth()">
             <div class="side-tabs">
               <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
               <button type="button" title="Outgoing links" [class.active]="rightTab() === 'outgoing'" (click)="rightTab.set('outgoing')"><app-icon name="list" /></button>
               <button type="button" title="Outline" [class.active]="rightTab() === 'outline'" (click)="rightTab.set('outline')"><app-icon name="list-tree" /></button>
               <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
+              <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
               <button type="button" title="Properties" [class.active]="propertiesMode() === 'sidebar' && rightTab() === 'properties'" (click)="setProperties('sidebar')"><app-icon name="info" /></button>
             </div>
             @if (propertiesMode() === 'sidebar' && rightTab() === 'properties') {
@@ -313,6 +321,11 @@ interface LinkHit {
                 } @empty { <p class="quiet">No tags yet.</p> }
               </section>
             }
+            @if (rightTab() === 'graph') {
+              <div class="local-graph">
+                <app-graph-view scope="local" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
+              </div>
+            }
           </aside>
         }
       </div>
@@ -348,6 +361,7 @@ interface LinkHit {
             <button type="button" class="btn" (click)="vault.downloadZip()">Export zip</button>
             <label class="btn">Import zip<input type="file" accept=".zip" hidden (change)="importZip($event)" /></label>
           } @else if (vault.ready()) {
+            <p class="quiet">This vault stays in the browser until you copy it to a server vault.</p>
             <button type="button" class="btn" (click)="vault.publishToServer(serverVaultName())">Copy this vault to the server</button>
           }
           <button type="button" class="btn" (click)="closeVault()">Close vault</button>
@@ -388,7 +402,7 @@ export class WorkspaceComponent {
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(true);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
-  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'properties'>('backlinks');
+  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
   protected readonly editorToolbar = signal(localStorage.getItem('mindspace-editor-toolbar') === '1');
   protected readonly zen = signal(false);
@@ -398,7 +412,7 @@ export class WorkspaceComponent {
   protected readonly accents = ['#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
   protected readonly revealPath = signal('');
   protected readonly recentFiles = signal<string[]>([]);
-  protected readonly toasts = signal<Array<{ id: number; text: string; hint: boolean }>>([]);
+  protected readonly toasts = signal<ToastNote[]>([]);
   private toastSeq = 0;
   private hinted = false;
   protected readonly searchQuery = signal('');
@@ -478,7 +492,7 @@ export class WorkspaceComponent {
     { id: 'palette', title: 'Command palette: Open command palette', shortcut: 'Ctrl P', run: () => this.palette.set('commands') },
     { id: 'search', title: 'Search: Search in all files', shortcut: 'Ctrl Shift F', run: () => this.ribbon('search') },
     { id: 'graph', title: 'Graph view: Open graph view', shortcut: 'Ctrl G', run: () => this.openGraph('vault') },
-    { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openGraph('local') },
+    { id: 'local-graph', title: 'Graph view: Open local graph', run: () => this.openLocalGraph() },
     { id: 'mind', title: 'Mind map: Open mind map of current note', run: () => this.openMind(this.activePath()) },
     { id: 'mind-beside', title: 'Mind map: Show mind map beside the note', run: () => this.toggleActiveMind() },
     { id: 'split', title: 'Split right', shortcut: 'Ctrl \\', run: () => this.split() },
@@ -526,7 +540,9 @@ export class WorkspaceComponent {
       if (!message) return;
       untracked(() => {
         this.vault.notice.set('');
-        this.pushToast(message, false);
+        const key = rememberedNotice(message);
+        if (key && localStorage.getItem(key) === 'off') return;
+        this.pushToast(message, Boolean(key), key ?? undefined);
       });
     });
     effect(() => {
@@ -594,7 +610,12 @@ export class WorkspaceComponent {
           }
           return { id: index === 0 ? 'main' : uid(), tabs, activeId: tabs[0]?.id ?? '' };
         }).filter((pane) => pane.tabs.length);
-        if (panes.length) this.panes.set(panes);
+        if (panes.length) {
+          this.panes.set(panes);
+          const active = panes[0]?.tabs.find((tab) => tab.id === panes[0]?.activeId);
+          const file = active?.kind === 'file' ? active : panes.flatMap((pane) => pane.tabs).find((tab) => tab.kind === 'file');
+          if (file?.kind === 'file') this.lastFile.set(file.path);
+        }
       } catch {
         sessionStorage.removeItem(`mindspace-tabs:${name}`);
       }
@@ -918,6 +939,12 @@ export class WorkspaceComponent {
     else this.focusNote(resolved, line);
   }
 
+  protected openLocalGraph(): void {
+    this.rightOpen.set(true);
+    this.rightTab.set('graph');
+    this.palette.set(null);
+  }
+
   protected openGraph(scope: 'vault' | 'local'): void {
     const tab: GraphTab = { id: uid(), kind: 'graph', scope };
     const paneId = this.activePaneId();
@@ -928,7 +955,10 @@ export class WorkspaceComponent {
 
   protected activateTab(paneId: string, tabId: string): void {
     this.activePaneId.set(paneId);
-    this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, activeId: tabId } : pane));
+    const pane = this.panes().find((item) => item.id === paneId);
+    const tab = pane?.tabs.find((item) => item.id === tabId);
+    if (tab?.kind === 'file') this.lastFile.set(tab.path);
+    this.panes.update((panes) => panes.map((item) => item.id === paneId ? { ...item, activeId: tabId } : item));
     this.remember();
   }
 
@@ -1042,8 +1072,8 @@ export class WorkspaceComponent {
     this.rightTab.set('backlinks');
   }
 
-  protected dismissToast(toast: { id: number; text: string; hint: boolean }): void {
-    if (toast.hint) localStorage.setItem('mindspace-hint-server', 'off');
+  protected dismissToast(toast: ToastNote): void {
+    if (toast.hint) localStorage.setItem(toast.key ?? 'mindspace-hint-server', 'off');
     this.toasts.update((items) => items.filter((item) => item.id !== toast.id));
   }
 
@@ -1067,10 +1097,11 @@ export class WorkspaceComponent {
     window.addEventListener('pointerup', up);
   }
 
-  private pushToast(text: string, hint: boolean): void {
+  private pushToast(text: string, hint: boolean, key?: string): void {
     const id = ++this.toastSeq;
-    this.toasts.update((items) => [...items, { id, text, hint }].slice(-4));
-    if (!hint) setTimeout(() => this.dismissToast({ id, text, hint }), 4200);
+    const toast: ToastNote = { id, text, hint, key };
+    this.toasts.update((items) => [...items, toast].slice(-4));
+    setTimeout(() => this.dismissToast(toast), hint ? 6000 : 4200);
   }
 
   private rememberRecent(path: string): void {
@@ -1193,6 +1224,13 @@ function plainCanvas(raw: string): string {
 
 function uid(): string {
   return crypto.randomUUID();
+}
+
+function rememberedNotice(message: string): string | null {
+  if (message.startsWith('Welcome vault,')) return 'mindspace-hint-welcome';
+  if (message.startsWith('Zip opened read-only')) return 'mindspace-hint-zip';
+  if (message.startsWith('Folder upload is read-only')) return 'mindspace-hint-folder';
+  return null;
 }
 
 function readWidth(key: string, fallback: number): number {
