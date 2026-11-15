@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, input, output, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import { DomSanitizer, type SafeHtml, type SafeResourceUrl } from '@angular/platform-browser';
+import { EditorComponent } from './editor.component';
 import { IconComponent } from './icon.component';
 import {
   canvasColorHex,
@@ -23,10 +24,12 @@ import {
   applyDrag,
   arrangeNodes,
   boundsOf,
+  childIds,
   cloneSelection,
   distributeNodes,
   edgePath,
   expandMoving,
+  presentationOrder,
   intersects,
   nearestSide,
   oppositeSide,
@@ -57,9 +60,9 @@ type Drag =
 
 @Component({
   selector: 'app-canvas-view',
-  imports: [IconComponent, NgTemplateOutlet],
+  imports: [IconComponent, NgTemplateOutlet, EditorComponent],
   template: `
-    <div class="canvas-view" data-testid="canvas-view" [class.is-locked]="readOnly()" [class.is-space]="space" (contextmenu)="onContext($event)">
+    <div class="canvas-view" data-testid="canvas-view" [class.is-locked]="readOnly()" [class.is-presenting]="presenting()" [class.is-space]="space" (contextmenu)="onContext($event)">
       @if (searchOpen()) {
         <form class="canvas-search" (submit)="nextHit($event)">
           <app-icon name="search" />
@@ -117,6 +120,7 @@ type Drag =
                 class="canvas-node canvas-node-group"
                 [class.is-selected]="isSelected(node.id)"
                 [class.is-hit]="isHit(node)"
+                [class.is-dim]="presenting() && !slideVisible(node)"
                 [attr.data-node]="node.id"
                 [style.transform]="'translate(' + node.x + 'px,' + node.y + 'px)'"
                 [style.width.px]="node.width"
@@ -143,6 +147,7 @@ type Drag =
                 [class]="'shape-' + (node.shape || 'rounded')"
                 [class.is-selected]="isSelected(node.id)"
                 [class.is-hit]="isHit(node)"
+                [class.is-dim]="presenting() && !slideVisible(node)"
                 [attr.data-node]="node.id"
                 [style.transform]="'translate(' + node.x + 'px,' + node.y + 'px)'"
                 [style.width.px]="node.width"
@@ -164,7 +169,11 @@ type Drag =
                     }
                     @case ('file') {
                       <div class="canvas-node-content">
-                        @if (imageUrl(node.file); as src) {
+                        @if (editing() === node.id && markdownPath(node.file); as notePath) {
+                          <div class="card-editor">
+                            <app-editor [path]="notePath" mode="live" (openLink)="openLink.emit($event)" />
+                          </div>
+                        } @else if (imageUrl(node.file); as src) {
                           <img [src]="src" [alt]="fileName(node.file)" />
                         } @else if (noteHtml(node.file); as note) {
                           <div class="markdown-preview-view markdown-rendered file-note" [innerHTML]="note"></div>
@@ -172,6 +181,9 @@ type Drag =
                           <div class="media-missing"><span>{{ fileName(node.file) }}</span><small>Not in this vault</small></div>
                         }
                         <div class="card-actions">
+                          @if (markdownPath(node.file) && !readOnly()) {
+                            <button type="button" title="Edit in this card" (click)="editInCard(node, $event)">{{ editing() === node.id ? 'Done' : 'Edit' }}</button>
+                          }
                           <button type="button" title="Open" (click)="openCard(node, false, $event)">Open</button>
                           <button type="button" title="Open in new tab" (click)="openCard(node, true, $event)">New tab</button>
                         </div>
@@ -238,6 +250,7 @@ type Drag =
           <button type="button" class="icon-btn" title="Redo (Ctrl+Shift+Z)" [disabled]="readOnly()" (click)="redo()"><app-icon name="redo" /></button>
           <button type="button" class="icon-btn" title="Snap to grid" [class.active]="snapOn()" (click)="snapOn.update((on) => !on)"><app-icon name="grid" /></button>
           <button type="button" class="icon-btn" title="Minimap" [class.active]="minimap()" (click)="minimap.update((on) => !on)"><app-icon name="map" /></button>
+          <button type="button" class="icon-btn" title="Present" (click)="present()"><app-icon name="present" /></button>
           <button type="button" class="icon-btn" [title]="locked() ? 'Unlock canvas' : 'Lock canvas'" [class.active]="locked()" (click)="toggleLock()"><app-icon [name]="locked() ? 'lock' : 'unlock'" /></button>
         </div>
         @if (selectedEdgeId(); as edgeId) {
@@ -249,6 +262,7 @@ type Drag =
             <button type="button" class="icon-btn" title="Curve" (click)="setEdgeStyle(edgeId, 'curve')">Curve</button>
             <button type="button" class="icon-btn" title="Straight" (click)="setEdgeStyle(edgeId, 'straight')">Line</button>
             <button type="button" class="icon-btn" title="Step" (click)="setEdgeStyle(edgeId, 'step')">Step</button>
+            <button type="button" class="icon-btn" title="Route around cards" (click)="setEdgeStyle(edgeId, 'avoid')">Around</button>
           </div>
         }
         @if (selection().length) {
@@ -277,6 +291,14 @@ type Drag =
           </div>
         }
       </div>
+      @if (presenting()) {
+        <div class="present-bar" (pointerdown)="$event.stopPropagation()">
+          <button type="button" class="icon-btn" title="Previous (Left)" (click)="stepSlide(-1)">‹</button>
+          <span>{{ slide() + 1 }} / {{ slides().length }}</span>
+          <button type="button" class="icon-btn" title="Next (Right)" (click)="stepSlide(1)">›</button>
+          <button type="button" class="icon-btn" title="Leave presentation (Escape)" (click)="exitPresent()"><app-icon name="x" /></button>
+        </div>
+      }
       @if (minimap()) {
         <svg class="minimap" [attr.viewBox]="minimapView()" (pointerdown)="minimapPan($event)">
           @for (node of doc().nodes; track node.id) {
@@ -295,6 +317,9 @@ type Drag =
               <button type="button" (click)="convertToFile(node)">Convert card to note</button>
             }
             @if (node.type === 'file') {
+              @if (markdownPath(node.file) && !readOnly()) {
+                <button type="button" (click)="editInCard(node); menu.set(null)">Edit in card</button>
+              }
               <button type="button" (click)="openCard(node, false); menu.set(null)">Open</button>
               <button type="button" (click)="openCard(node, true); menu.set(null)">Open in new tab</button>
             }
@@ -309,6 +334,7 @@ type Drag =
             <button type="button" (click)="pasteClipboard()">Paste</button>
             <button type="button" (click)="selectAll(); menu.set(null)">Select all</button>
             <button type="button" (click)="fit(); menu.set(null)">Zoom to fit</button>
+            <button type="button" (click)="present()">Present</button>
           }
         </div>
       }
@@ -321,6 +347,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
 
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly cardEditors = viewChildren(EditorComponent);
   private readonly viewport = viewChild<ElementRef<HTMLElement>>('viewport');
   private readonly finder = viewChild<ElementRef<HTMLInputElement>>('finder');
   private readonly origin = `canvas:${crypto.randomUUID()}`;
@@ -339,6 +367,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   protected readonly snapOn = signal(true);
   protected readonly minimap = signal(false);
   protected readonly locked = signal(false);
+  protected readonly presenting = signal(false);
+  protected readonly slide = signal(0);
   protected readonly marquee = signal<Rect | null>(null);
   protected readonly draft = signal<string | null>(null);
   protected readonly viewSize = signal({ w: 1400, h: 900 });
@@ -361,6 +391,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   protected readonly zoomPercent = computed(() => Math.round(this.zoom() * 100));
   protected readonly transform = computed(() => `translate(${this.panX()}px, ${this.panY()}px) scale(${this.zoom()})`);
   protected readonly notes = computed(() => this.vault.filePaths().filter((file) => isMarkdownPath(file)).sort());
+  protected readonly slides = computed(() => presentationOrder(this.doc().nodes));
   protected readonly hitCount = computed(() => this.doc().nodes.filter((node) => this.isHit(node)).length);
   protected readonly board = computed(() => {
     let width = 1600;
@@ -392,10 +423,14 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       const end = sidePoint(to, toSide);
       const color = canvasColorHex(edge.color) ?? '#8a8175';
       const style = edge.style ?? 'curve';
-      const mid = style === 'curve' ? cubicMid(start, end, fromSide, toSide) : { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+      const obstacles = style === 'avoid'
+        ? this.doc().nodes.filter((node) => node.id !== edge.fromNode && node.id !== edge.toNode && node.type !== 'group')
+        : [];
+      const d = edgePath(start, end, fromSide, toSide, style, obstacles);
+      const mid = style === 'curve' ? cubicMid(start, end, fromSide, toSide) : midpoint(d);
       return [{
         id: edge.id,
-        d: edgePath(start, end, fromSide, toSide, style),
+        d,
         color,
         markerStart: edge.fromEnd === 'arrow' ? `url(#arrow-from-${edge.id})` : null,
         markerEnd: (edge.toEnd ?? 'arrow') === 'arrow' ? `url(#arrow-${edge.id})` : null,
@@ -507,6 +542,51 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     const resolved = this.resolveFile(file);
     if (!resolved || !isImagePath(resolved)) return null;
     return this.vault.urls()[resolved] ?? null;
+  }
+
+  protected markdownPath(file: string): string | null {
+    const resolved = this.resolveFile(file);
+    return resolved && isMarkdownPath(resolved) ? resolved : null;
+  }
+
+  protected editInCard(node: CanvasFileNode, event?: Event): void {
+    event?.stopPropagation();
+    event?.preventDefault();
+    if (this.readOnly() || !this.markdownPath(node.file)) return;
+    if (this.editing() === node.id) {
+      this.finishCardEdit();
+      return;
+    }
+    this.editing.set(node.id);
+    this.selection.set([node.id]);
+  }
+
+  protected slideVisible(node: CanvasNode): boolean {
+    const current = this.slides()[this.slide()];
+    if (!current) return true;
+    if (current.id === node.id) return true;
+    if (current.type === 'group') return childIds(this.doc().nodes, current.id).includes(node.id);
+    return node.type === 'group' && childIds(this.doc().nodes, node.id).includes(current.id);
+  }
+
+  protected present(): void {
+    this.menu.set(null);
+    if (!this.slides().length) return;
+    this.finishCardEdit();
+    this.presenting.set(true);
+    const root = this.host.nativeElement.querySelector('.canvas-view');
+    const frame = () => this.showSlide(0);
+    if (root instanceof HTMLElement && root.requestFullscreen) void root.requestFullscreen().then(frame).catch(frame);
+    else frame();
+  }
+
+  protected exitPresent(): void {
+    this.presenting.set(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }
+
+  protected stepSlide(delta: number): void {
+    this.showSlide(this.slide() + delta);
   }
 
   protected noteHtml(file: string): SafeHtml | null {
@@ -782,7 +862,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     if (event.button === 2) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
-    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, textarea, input, .card-actions')) return;
+    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar, textarea, input, .card-actions, .card-editor, .cm-host')) return;
     this.menu.set(null);
     this.viewport()?.nativeElement.focus();
     const node = target.closest('[data-node]') as HTMLElement | null;
@@ -949,7 +1029,10 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (current.type === 'text' || current.type === 'group') this.editing.set(id);
-    else if (current.type === 'file') this.openCard(current, event.metaKey || event.ctrlKey);
+    else if (current.type === 'file') {
+      if (!event.metaKey && !event.ctrlKey && this.markdownPath(current.file)) this.editInCard(current);
+      else this.openCard(current, event.metaKey || event.ctrlKey);
+    }
   }
 
   protected click(event: MouseEvent): void {
@@ -1013,7 +1096,24 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
 
   protected onKey(event: KeyboardEvent): void {
     const target = event.target;
-    const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+    const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof Element && Boolean(target.closest('.cm-host, .card-editor')));
+    if (this.presenting() && !typing) {
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === ' ') {
+        event.preventDefault();
+        this.stepSlide(1);
+        return;
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+        event.preventDefault();
+        this.stepSlide(-1);
+        return;
+      }
+      if (event.key === 'Escape' || event.key === 'Home') {
+        event.preventDefault();
+        this.exitPresent();
+        return;
+      }
+    }
     if (event.key === ' ' && !typing) {
       this.space = true;
       event.preventDefault();
@@ -1023,7 +1123,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       this.menu.set(null);
       this.popover.set(null);
       this.searchOpen.set(false);
-      this.editing.set(null);
+      this.finishCardEdit();
       return;
     }
     if (typing) return;
@@ -1090,6 +1190,11 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   @HostListener('window:keyup', ['$event'])
   protected onKeyUp(event: KeyboardEvent): void {
     if (event.key === ' ') this.space = false;
+  }
+
+  @HostListener('document:fullscreenchange')
+  protected onFullscreen(): void {
+    if (!document.fullscreenElement && this.presenting()) this.presenting.set(false);
   }
 
   protected nextHit(event: Event): void {
@@ -1195,6 +1300,24 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     } catch {
       /* clipboard empty or not a canvas fragment */
     }
+  }
+
+  private finishCardEdit(): void {
+    for (const editor of this.cardEditors()) editor.flush();
+    this.editing.set(null);
+  }
+
+  private showSlide(index: number): void {
+    const slides = this.slides();
+    if (!slides.length) return;
+    const next = ((index % slides.length) + slides.length) % slides.length;
+    this.slide.set(next);
+    const node = slides[next];
+    if (!node) return;
+    this.selection.set([node.id]);
+    this.selectedEdge.set(null);
+    const pad = node.type === 'group' ? 48 : 12;
+    this.fitRect({ x: node.x - pad, y: node.y - pad, width: node.width + pad * 2, height: node.height + pad * 2 }, node.type === 'group' ? 1.2 : 1.6);
   }
 
   private adopt(path: string, text: string, plan: 'frame' | 'preserve'): void {
@@ -1385,6 +1508,13 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       y: ((clientY - (rect?.top ?? 0) - this.panY()) / zoom)
     };
   }
+}
+
+function midpoint(path: string): Point {
+  const nums = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((match) => Number(match[0]));
+  if (nums.length < 2) return { x: 0, y: 0 };
+  const index = Math.max(0, Math.floor(nums.length / 4) * 2);
+  return { x: nums[index] ?? nums[0] ?? 0, y: nums[index + 1] ?? nums[1] ?? 0 };
 }
 
 function chooseSide(from: Rect, to: Rect): CanvasSide {

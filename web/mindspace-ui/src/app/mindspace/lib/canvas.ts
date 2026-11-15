@@ -2,7 +2,7 @@ export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
 export type CanvasArrow = 'none' | 'arrow';
 export type CanvasBackgroundStyle = 'cover' | 'ratio' | 'repeat';
 export type CanvasShape = 'rectangle' | 'rounded' | 'pill' | 'diamond';
-export type CanvasEdgeStyle = 'curve' | 'straight' | 'step';
+export type CanvasEdgeStyle = 'curve' | 'straight' | 'step' | 'avoid';
 
 interface CanvasNodeBase {
   id: string;
@@ -66,7 +66,7 @@ const SIDES = new Set<CanvasSide>(['top', 'right', 'bottom', 'left']);
 const ARROWS = new Set<CanvasArrow>(['none', 'arrow']);
 const BACKGROUNDS = new Set<CanvasBackgroundStyle>(['cover', 'ratio', 'repeat']);
 const SHAPES = new Set<CanvasShape>(['rectangle', 'rounded', 'pill', 'diamond']);
-const EDGE_STYLES = new Set<CanvasEdgeStyle>(['curve', 'straight', 'step']);
+const EDGE_STYLES = new Set<CanvasEdgeStyle>(['curve', 'straight', 'step', 'avoid']);
 const NODE_KEYS = new Set(['id', 'type', 'x', 'y', 'width', 'height', 'color', 'text', 'file', 'subpath', 'url', 'label', 'background', 'backgroundStyle']);
 const EDGE_KEYS = new Set(['id', 'fromNode', 'toNode', 'fromSide', 'toSide', 'fromEnd', 'toEnd', 'color', 'label']);
 

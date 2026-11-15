@@ -196,7 +196,122 @@ export function oppositeSide(side: CanvasSide): CanvasSide {
   return 'left';
 }
 
-export function edgePath(from: Point, to: Point, fromSide: CanvasSide, toSide: CanvasSide, style: 'curve' | 'straight' | 'step'): string {
+export function presentationOrder(nodes: readonly CanvasNode[]): CanvasNode[] {
+  const reading = (a: CanvasNode, b: CanvasNode) => Math.round(a.y / 48) - Math.round(b.y / 48) || a.x - b.x;
+  const used = new Set<string>();
+  const sequence: CanvasNode[] = [];
+  for (const group of nodes.filter((node) => node.type === 'group').sort(reading)) {
+    sequence.push(group);
+    used.add(group.id);
+    for (const child of nodes.filter((node) => childIds(nodes, group.id).includes(node.id)).sort(reading)) {
+      if (used.has(child.id)) continue;
+      sequence.push(child);
+      used.add(child.id);
+    }
+  }
+  for (const node of nodes.filter((item) => item.type !== 'group').sort(reading)) {
+    if (!used.has(node.id)) sequence.push(node);
+  }
+  return sequence;
+}
+
+export function routeAround(from: Point, to: Point, obstacles: readonly Rect[]): Point[] {
+  const margin = 16;
+  const blocks = obstacles.map((rect) => ({
+    x: rect.x - margin,
+    y: rect.y - margin,
+    width: rect.width + margin * 2,
+    height: rect.height + margin * 2
+  }));
+  let minX = Math.min(from.x, to.x);
+  let minY = Math.min(from.y, to.y);
+  let maxX = Math.max(from.x, to.x);
+  let maxY = Math.max(from.y, to.y);
+  for (const block of blocks) {
+    minX = Math.min(minX, block.x);
+    minY = Math.min(minY, block.y);
+    maxX = Math.max(maxX, block.x + block.width);
+    maxY = Math.max(maxY, block.y + block.height);
+  }
+  minX -= CELL;
+  minY -= CELL;
+  maxX += CELL;
+  maxY += CELL;
+  const cols = Math.max(2, Math.ceil((maxX - minX) / CELL));
+  const rows = Math.max(2, Math.ceil((maxY - minY) / CELL));
+  if (cols * rows > 8000 || cols > 200 || rows > 200) return [from, to];
+
+  const key = (c: number, r: number) => r * cols + c;
+  const center = (c: number, r: number): Point => ({ x: minX + (c + 0.5) * CELL, y: minY + (r + 0.5) * CELL });
+  const toCell = (point: Point) => ({
+    c: Math.max(0, Math.min(cols - 1, Math.floor((point.x - minX) / CELL))),
+    r: Math.max(0, Math.min(rows - 1, Math.floor((point.y - minY) / CELL)))
+  });
+  const start = toCell(from);
+  const goal = toCell(to);
+  const blocked = (c: number, r: number) => {
+    if ((c === start.c && r === start.r) || (c === goal.c && r === goal.r)) return false;
+    const point = center(c, r);
+    return blocks.some((block) => point.x >= block.x && point.x <= block.x + block.width && point.y >= block.y && point.y <= block.y + block.height);
+  };
+  const open: Array<{ c: number; r: number; f: number }> = [{ c: start.c, r: start.r, f: 0 }];
+  const came = new Map<number, number>();
+  const score = new Map<number, number>([[key(start.c, start.r), 0]]);
+  const closed = new Set<number>();
+  let found = false;
+  while (open.length) {
+    open.sort((a, b) => a.f - b.f);
+    const current = open.shift();
+    if (!current) break;
+    const id = key(current.c, current.r);
+    if (closed.has(id)) continue;
+    closed.add(id);
+    if (current.c === goal.c && current.r === goal.r) {
+      found = true;
+      break;
+    }
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const c = current.c + dc;
+      const r = current.r + dr;
+      if (c < 0 || r < 0 || c >= cols || r >= rows || blocked(c, r)) continue;
+      const next = key(c, r);
+      const tentative = (score.get(id) ?? Number.POSITIVE_INFINITY) + 1;
+      if (tentative >= (score.get(next) ?? Number.POSITIVE_INFINITY)) continue;
+      came.set(next, id);
+      score.set(next, tentative);
+      open.push({ c, r, f: tentative + Math.abs(c - goal.c) + Math.abs(r - goal.r) });
+    }
+  }
+  if (!found) return [from, to];
+  const cells: Array<{ c: number; r: number }> = [];
+  let cursor = key(goal.c, goal.r);
+  const startKey = key(start.c, start.r);
+  while (cursor !== startKey) {
+    cells.push({ c: cursor % cols, r: Math.floor(cursor / cols) });
+    const previous = came.get(cursor);
+    if (previous === undefined) return [from, to];
+    cursor = previous;
+  }
+  cells.push({ c: start.c, r: start.r });
+  cells.reverse();
+  const points: Point[] = [from];
+  for (let index = 1; index < cells.length - 1; index += 1) {
+    const prev = cells[index - 1];
+    const curr = cells[index];
+    const next = cells[index + 1];
+    if (!prev || !curr || !next) continue;
+    if (prev.c - curr.c !== curr.c - next.c || prev.r - curr.r !== curr.r - next.r) points.push(center(curr.c, curr.r));
+  }
+  points.push(to);
+  return points;
+}
+
+const CELL = 20;
+
+export function edgePath(from: Point, to: Point, fromSide: CanvasSide, toSide: CanvasSide, style: 'curve' | 'straight' | 'step' | 'avoid', obstacles: readonly Rect[] = []): string {
+  if (style === 'avoid') {
+    return routeAround(from, to, obstacles).map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+  }
   if (style === 'straight') return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
   if (style === 'step') {
     const midX = (from.x + to.x) / 2;

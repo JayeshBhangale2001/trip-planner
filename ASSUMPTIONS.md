@@ -75,9 +75,9 @@ Canvas features:
 | Arrow keys move between cards | done |
 | Locked canvas, and a read-only vault, block edits | done |
 | Shapes (rectangle, rounded, pill, diamond) stored as `shape` | done |
-| Presentation mode | not done |
-| Editing an embedded note inside the card | not done. The card is a live preview; Open and double-click open the note. |
-| Routing that walks around other cards | not done. Routes are side-aware curves, lines, or steps. |
+| Presentation mode | done. Present walks groups, then the cards inside them, then loose cards, in reading order. The canvas goes full screen. Arrow keys, space, and the bar step through. Escape leaves. |
+| Editing an embedded note inside the card | done. Edit, or double-click a note card, opens live preview in the card and saves to that note. |
+| Routing that walks around other cards | done. An edge can use Around, which is an orthogonal A* path on a grid, next to curve, line, and step. |
 
 ## What stayed the same
 

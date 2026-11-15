@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasFile } from './canvas';
-import { alignNodes, applyDrag, childIds, cloneSelection, expandMoving } from './canvas-edit';
+import { alignNodes, applyDrag, childIds, cloneSelection, expandMoving, presentationOrder, routeAround } from './canvas-edit';
 
 const board: CanvasFile = {
   nodes: [
@@ -36,5 +36,16 @@ describe('canvas editing', () => {
     expect(copy.ids.every((id) => id !== 'in' && id !== 'out')).toBe(true);
     expect(copy.doc.edges.some((edge) => copy.ids.includes(edge.fromNode) && copy.ids.includes(edge.toNode))).toBe(true);
     expect(copy.doc.nodes).toHaveLength(5);
+  });
+
+  it('presents a group, then the cards inside it, then cards outside', () => {
+    const order = presentationOrder(board.nodes).map((node) => node.id);
+    expect(order.indexOf('g')).toBeLessThan(order.indexOf('in'));
+    expect(order.indexOf('in')).toBeLessThan(order.indexOf('out'));
+  });
+
+  it('routes an edge around a card that blocks the straight line', () => {
+    const points = routeAround({ x: 0, y: 50 }, { x: 220, y: 50 }, [{ x: 80, y: 10, width: 50, height: 80 }]);
+    expect(points.some((point) => point.y < 10 || point.y > 90)).toBe(true);
   });
 });
