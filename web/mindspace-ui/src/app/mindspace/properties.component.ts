@@ -1,13 +1,20 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
+import { IconComponent } from './icon.component';
 import { applyFrontmatter, frontmatterTags, parseFrontmatter, parsePropertyInput, type FrontmatterValue } from './lib/frontmatter';
 import { isMarkdownPath } from './lib/paths';
 import { VaultService } from './vault.service';
 
 @Component({
   selector: 'app-properties',
+  imports: [IconComponent],
   template: `
-    @if (rows().length || adding()) {
-      <section class="properties" aria-label="Properties">
+    <section class="properties" aria-label="Properties" [class.is-collapsed]="collapsed()">
+      <button type="button" class="prop-toggle" (click)="toggle()">
+        <app-icon [name]="collapsed() ? 'chevron-right' : 'chevron-down'" />
+        <span>Properties</span>
+        @if (rows().length) { <small>{{ rows().length }}</small> }
+      </button>
+      @if (!collapsed() && (rows().length || adding())) {
         @for (row of rows(); track row.key) {
           <label class="property">
             <span>{{ row.key }}</span>
@@ -29,16 +36,17 @@ import { VaultService } from './vault.service';
             <button type="button" class="icon-btn" (click)="adding.set(false)">Cancel</button>
           </form>
         }
-      </section>
-    }
-    @if (writable() && markdown() && !adding()) {
-      <button type="button" class="quiet property-add-btn" (click)="adding.set(true)">Add property</button>
-    }
+      }
+      @if (!collapsed() && writable() && markdown() && !adding()) {
+        <button type="button" class="quiet property-add-btn" (click)="adding.set(true)">Add property</button>
+      }
+    </section>
   `
 })
 export class PropertiesComponent {
   readonly path = input.required<string>();
   private readonly vault = inject(VaultService);
+  protected readonly collapsed = signal(localStorage.getItem('mindspace-properties-collapsed') !== '0');
   protected readonly adding = signal(false);
   protected readonly writable = this.vault.writable;
   protected readonly markdown = computed(() => isMarkdownPath(this.path()));
@@ -76,6 +84,11 @@ export class PropertiesComponent {
     parsed.data[key] = parsePropertyInput(value, key === 'tags' || key === 'tag');
     void this.vault.writeText(this.path(), applyFrontmatter(this.vault.text(this.path()), parsed.data), 'properties');
     this.adding.set(false);
+  }
+
+  protected toggle(): void {
+    this.collapsed.update((collapsed) => !collapsed);
+    localStorage.setItem('mindspace-properties-collapsed', this.collapsed() ? '1' : '0');
   }
 
   protected tagList(): string[] {

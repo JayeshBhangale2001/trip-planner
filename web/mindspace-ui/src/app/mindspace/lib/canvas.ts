@@ -1,6 +1,8 @@
 export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
 export type CanvasArrow = 'none' | 'arrow';
 export type CanvasBackgroundStyle = 'cover' | 'ratio' | 'repeat';
+export type CanvasShape = 'rectangle' | 'rounded' | 'pill' | 'diamond';
+export type CanvasEdgeStyle = 'curve' | 'straight' | 'step';
 
 interface CanvasNodeBase {
   id: string;
@@ -9,6 +11,10 @@ interface CanvasNodeBase {
   width: number;
   height: number;
   color?: string;
+  /** Extra visual, ignored by JSON Canvas 1.0 readers. */
+  shape?: CanvasShape;
+  /** Unknown keys kept so a round-trip does not strip another app's fields. */
+  extra?: Record<string, unknown>;
 }
 
 export interface CanvasTextNode extends CanvasNodeBase {
@@ -46,6 +52,9 @@ export interface CanvasEdge {
   toEnd?: CanvasArrow;
   color?: string;
   label?: string;
+  /** Extra path style, ignored by JSON Canvas 1.0 readers. */
+  style?: CanvasEdgeStyle;
+  extra?: Record<string, unknown>;
 }
 
 export interface CanvasFile {
@@ -56,6 +65,10 @@ export interface CanvasFile {
 const SIDES = new Set<CanvasSide>(['top', 'right', 'bottom', 'left']);
 const ARROWS = new Set<CanvasArrow>(['none', 'arrow']);
 const BACKGROUNDS = new Set<CanvasBackgroundStyle>(['cover', 'ratio', 'repeat']);
+const SHAPES = new Set<CanvasShape>(['rectangle', 'rounded', 'pill', 'diamond']);
+const EDGE_STYLES = new Set<CanvasEdgeStyle>(['curve', 'straight', 'step']);
+const NODE_KEYS = new Set(['id', 'type', 'x', 'y', 'width', 'height', 'color', 'text', 'file', 'subpath', 'url', 'label', 'background', 'backgroundStyle']);
+const EDGE_KEYS = new Set(['id', 'fromNode', 'toNode', 'fromSide', 'toSide', 'fromEnd', 'toEnd', 'color', 'label']);
 
 const PRESET_COLORS: Record<string, string> = {
   '1': '#e04f4f',
@@ -137,19 +150,24 @@ function parseNode(value: unknown, index: number): CanvasNode {
     height: expectNumber(node['height'], `Node ${index + 1} height`),
     ...optionalColor(node['color'], `Node ${index + 1} color`)
   };
+  const shape = takeShape(node['shape']);
+  const extra = unknownFields(node, NODE_KEYS);
+  if (shape && extra) delete extra['shape'];
+  const kept = extra && Object.keys(extra).length ? extra : undefined;
+  const withExtras = { ...base, ...(shape ? { shape } : {}), ...(kept ? { extra: kept } : {}) };
   if (type === 'text') {
-    return { ...base, type, text: expectString(node['text'], `Text node ${base.id} text`) };
+    return { ...withExtras, type, text: expectString(node['text'], `Text node ${base.id} text`) };
   }
   if (type === 'file') {
     const file = expectString(node['file'], `File node ${base.id} file`);
     const subpath = optionalString(node['subpath']);
-    return subpath ? { ...base, type, file, subpath } : { ...base, type, file };
+    return subpath ? { ...withExtras, type, file, subpath } : { ...withExtras, type, file };
   }
   if (type === 'link') {
-    return { ...base, type, url: expectString(node['url'], `Link node ${base.id} url`) };
+    return { ...withExtras, type, url: expectString(node['url'], `Link node ${base.id} url`) };
   }
   if (type === 'group') {
-    const group: CanvasGroupNode = { ...base, type };
+    const group: CanvasGroupNode = { ...withExtras, type };
     const label = optionalString(node['label']);
     const background = optionalString(node['background']);
     if (label) group.label = label;
@@ -181,6 +199,11 @@ function parseEdge(value: unknown, index: number): CanvasEdge {
   const label = optionalString(edge['label']);
   if (color) parsed.color = color;
   if (label) parsed.label = label;
+  const style = takeEdgeStyle(edge['style']);
+  if (style) parsed.style = style;
+  const extra = unknownFields(edge, EDGE_KEYS);
+  if (style && extra) delete extra['style'];
+  if (extra && Object.keys(extra).length) parsed.extra = extra;
   return parsed;
 }
 
@@ -194,6 +217,7 @@ function serializeNode(node: CanvasNode): Record<string, unknown> {
     height: node.height
   };
   if (node.color) out['color'] = node.color;
+  if (node.shape) out['shape'] = node.shape;
   if (node.type === 'text') out['text'] = node.text;
   if (node.type === 'file') {
     out['file'] = node.file;
@@ -205,7 +229,7 @@ function serializeNode(node: CanvasNode): Record<string, unknown> {
     if (node.background) out['background'] = node.background;
     if (node.backgroundStyle) out['backgroundStyle'] = node.backgroundStyle;
   }
-  return out;
+  return attachExtra(out, node.extra);
 }
 
 function serializeEdge(edge: CanvasEdge): Record<string, unknown> {
@@ -216,7 +240,8 @@ function serializeEdge(edge: CanvasEdge): Record<string, unknown> {
   if (edge.toEnd) out['toEnd'] = edge.toEnd;
   if (edge.color) out['color'] = edge.color;
   if (edge.label) out['label'] = edge.label;
-  return out;
+  if (edge.style) out['style'] = edge.style;
+  return attachExtra(out, edge.extra);
 }
 
 function expectRecord(value: unknown, label: string): Record<string, unknown> {
@@ -245,6 +270,31 @@ function expectNumber(value: unknown, label: string): number {
 function optionalColor(value: unknown, label: string): { color?: string } {
   if (value === undefined) return {};
   return { color: expectString(value, label) };
+}
+
+function takeShape(value: unknown): CanvasShape | undefined {
+  return typeof value === 'string' && SHAPES.has(value as CanvasShape) ? (value as CanvasShape) : undefined;
+}
+
+function takeEdgeStyle(value: unknown): CanvasEdgeStyle | undefined {
+  return typeof value === 'string' && EDGE_STYLES.has(value as CanvasEdgeStyle) ? (value as CanvasEdgeStyle) : undefined;
+}
+
+function unknownFields(record: Record<string, unknown>, known: Set<string>): Record<string, unknown> | undefined {
+  const extra: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (known.has(key) || value === undefined) continue;
+    extra[key] = value;
+  }
+  return Object.keys(extra).length ? extra : undefined;
+}
+
+function attachExtra(out: Record<string, unknown>, extra: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!extra) return out;
+  for (const [key, value] of Object.entries(extra)) {
+    if (!(key in out)) out[key] = value;
+  }
+  return out;
 }
 
 function expectSide(value: unknown, id: string): CanvasSide {

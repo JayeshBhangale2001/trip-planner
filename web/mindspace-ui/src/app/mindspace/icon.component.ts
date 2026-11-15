@@ -1,7 +1,12 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
-  Bookmark, Calendar, ChevronDown, ChevronRight, ChevronsUpDown, Code, Command, FilePlus, FolderOpen, Hash, Library, Link2, List, ListTree, Moon, Network, Pencil, BookOpen, Search, Settings, Sun, Workflow,
+  AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
+  Bold, Bookmark, BookOpen, Calendar, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
+  Clipboard, Code, Columns2, Command, Copy, Diamond, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus,
+  Grid3x3, Hash, Heading, Image, Info, Italic, LayoutGrid, Library, Link2, List, ListChecks, ListTree, Lock, Unlock,
+  Map, Maximize2, Minimize2, Moon, MoreHorizontal, Network, Pencil, Pill, Quote, Redo2, RefreshCw, Scan, Search, Settings,
+  Square, SquareSplitHorizontal, Squircle, Sun, Trash2, Type, Undo2, Upload, Workflow, X, ZoomIn, ZoomOut,
   type IconNode
 } from 'lucide';
 
@@ -27,7 +32,50 @@ const ICONS: Record<string, IconNode> = {
   moon: Moon,
   plus: FilePlus,
   vault: Library,
-  chevrons: ChevronsUpDown
+  chevrons: ChevronsUpDown,
+  'folder-plus': FolderPlus,
+  upload: Upload,
+  refresh: RefreshCw,
+  collapse: ChevronsDownUp,
+  more: MoreHorizontal,
+  trash: Trash2,
+  copy: Copy,
+  clipboard: Clipboard,
+  columns: Columns2,
+  split: SquareSplitHorizontal,
+  x: X,
+  bold: Bold,
+  italic: Italic,
+  heading: Heading,
+  task: ListChecks,
+  quote: Quote,
+  image: Image,
+  type: Type,
+  group: LayoutGrid,
+  'zoom-in': ZoomIn,
+  'zoom-out': ZoomOut,
+  scan: Scan,
+  focus: Focus,
+  undo: Undo2,
+  redo: Redo2,
+  grid: Grid3x3,
+  map: Map,
+  lock: Lock,
+  unlock: Unlock,
+  file: File,
+  folder: Folder,
+  info: Info,
+  maximize: Maximize2,
+  minimize: Minimize2,
+  square: Square,
+  squircle: Squircle,
+  pill: Pill,
+  diamond: Diamond,
+  'align-left': AlignStartVertical,
+  'align-right': AlignEndVertical,
+  'align-top': AlignStartHorizontal,
+  'align-bottom': AlignEndHorizontal,
+  'file-text': FileText
 };
 
 @Component({
