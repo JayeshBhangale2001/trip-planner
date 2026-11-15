@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Product>Mosaic</Product>
-    <Description>Mosaic is a vault of Markdown notes and canvases, edited in the browser and over MCP.</Description>
+    <Product>Mindspace</Product>
+    <Description>Mindspace is a vault of Markdown notes and canvases, edited in the browser and over MCP.</Description>
   </PropertyGroup>
 </Project>

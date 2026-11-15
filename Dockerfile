@@ -1,22 +1,21 @@
 FROM node:22-bookworm-slim AS ui
 WORKDIR /src
-COPY web/trip-planner-ui/package.json web/trip-planner-ui/package-lock.json ./
+COPY web/mindspace-ui/package.json web/mindspace-ui/package-lock.json ./
 RUN npm ci
-COPY web/trip-planner-ui/ ./
+COPY web/mindspace-ui/ ./
 COPY samples/welcome-vault /samples/welcome-vault
-COPY samples/demo-vault /samples/demo-vault
 RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-COPY TripPlanner.slnx ./
+COPY Mindspace.slnx ./
 COPY src ./src
-RUN dotnet publish src/TripPlanner.Api/TripPlanner.Api.csproj -c Release -o /app/publish /p:UseAppHost=false
+RUN dotnet publish src/Mindspace.Api/Mindspace.Api.csproj -c Release -o /app/publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
-COPY --from=ui /src/dist/trip-planner-ui/browser ./wwwroot
+COPY --from=ui /src/dist/mindspace-ui/browser ./wwwroot
 COPY samples/welcome-vault ./seed/welcome-vault
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

@@ -7,14 +7,14 @@ obj/
 *.db-wal
 TestResults/
 
-web/trip-planner-ui/node_modules/
-web/trip-planner-ui/dist/
-web/trip-planner-ui/.angular/
-web/trip-planner-ui/public/demo-vault/
-web/trip-planner-ui/public/demo-vault-manifest.json
-web/trip-planner-ui/public/welcome-vault/
-web/trip-planner-ui/public/welcome-vault-manifest.json
+web/mindspace-ui/node_modules/
+web/mindspace-ui/dist/
+web/mindspace-ui/.angular/
+web/mindspace-ui/public/demo-vault/
+web/mindspace-ui/public/demo-vault-manifest.json
+web/mindspace-ui/public/welcome-vault/
+web/mindspace-ui/public/welcome-vault-manifest.json
 
-src/TripPlanner.Api/wwwroot/*
-!src/TripPlanner.Api/wwwroot/.gitkeep
-!src/TripPlanner.Api/wwwroot/index.html
+src/Mindspace.Api/wwwroot/*
+!src/Mindspace.Api/wwwroot/.gitkeep
+!src/Mindspace.Api/wwwroot/index.html

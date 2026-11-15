@@ -1,12 +1,13 @@
-# Mosaic — one web service and one Postgres database, both in Singapore, both on the free plan.
-# The database stores the server vault (notes, canvases, attachments) and personal access tokens.
-# Free web services spin down after 15 minutes without traffic. The first request after that wakes the instance.
-# Free Postgres expires 30 days after creation, has no backups, and a workspace can have only one.
-# Move the database plan to 0.1c-256mb before then if the vault should be kept.
-# ADMIN_TOKEN is the bearer token for the web app and for /mcp. Existing tokens keep that name.
+# Mindspace. New web service mindspace-vault.
+# The database name matches the existing Postgres after it is renamed mindspace-db
+# in the Render dashboard. Syncing before that rename creates an empty database
+# instead of keeping the notes. databaseName and user are omitted: Render treats
+# them as immutable, and the existing database already has them.
+# ADMIN_TOKEN is entered when the service is created. Use the same value as the
+# previous service. Nothing in this file is a hostname.
 services:
   - type: web
-    name: trip-planner
+    name: mindspace-vault
     runtime: docker
     region: singapore
     plan: free
@@ -16,10 +17,10 @@ services:
     autoDeployTrigger: commit
     envVars:
       - key: ADMIN_TOKEN
-        generateValue: true
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
-          name: trip-planner-db
+          name: mindspace-db
           property: connectionString
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
@@ -34,8 +35,6 @@ services:
         value: "10000000"
 
 databases:
-  - name: trip-planner-db
+  - name: mindspace-db
     region: singapore
     plan: free
-    databaseName: trip_planner
-    user: trip_planner
