@@ -1,10 +1,10 @@
 ---
-tags: [welcome, mosaic]
+tags: [welcome, mindspace]
 ---
 
 # Welcome
 
-Mosaic keeps a vault of Markdown notes and canvases. This copy lives in the server vault, so an assistant connected over MCP can write the same files you edit here.
+Mindspace keeps a vault of Markdown notes and canvases. This copy lives in the server vault, so an assistant connected over MCP can write the same files you edit here.
 
 ## Start
 

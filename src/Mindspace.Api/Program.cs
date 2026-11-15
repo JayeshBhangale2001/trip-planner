@@ -1,0 +1,127 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Diagnostics;
+using ModelContextProtocol.Protocol;
+using Mindspace.Api;
+using Mindspace.Api.Api;
+using Mindspace.Api.Auth;
+using Mindspace.Api.Mcp;
+using Mindspace.Infrastructure;
+using Mindspace.Infrastructure.Data;
+using Mindspace.Infrastructure.Vault;
+
+var port = Environment.GetEnvironmentVariable("PORT");
+var builder = WebApplication.CreateBuilder(args);
+if (!string.IsNullOrWhiteSpace(port))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
+builder.Services.AddMindspace(builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddProblemDetails();
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+});
+
+builder.Services.AddMcpServer(options =>
+{
+    options.ServerInfo = new Implementation { Name = "mindspace", Version = "1.0.0" };
+    options.ServerInstructions =
+        "Mindspace is the user's vault of Obsidian-flavoured Markdown notes and JSON Canvas files. " +
+        "The default vault is named Mindspace. Paths are vault-relative and use forward slashes. " +
+        "Read a note or canvas before writing it. Prefer edit_note or append_to_note over rewriting a whole note. " +
+        "Wikilinks use [[Note]] or [[Note|label]]. Canvas files are JSON Canvas 1.0. " +
+        "Pass vault to read or write a vault other than the default. Create one with create_vault before using a new name. " +
+        "import_files adds notes and attachments. delete_vault requires confirm set to true.";
+})
+.WithHttpTransport(options => options.Stateless = true)
+.AddVaultTools();
+
+var app = builder.Build();
+
+app.UseExceptionHandler(handler => handler.Run(async context =>
+{
+    var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    if (error is VaultConflictException conflict)
+    {
+        context.Response.StatusCode = StatusCodes.Status409Conflict;
+        await context.Response.WriteAsJsonAsync(new { title = conflict.Message, status = 409, path = conflict.Path, revision = conflict.Revision, text = conflict.Text });
+        return;
+    }
+
+    var (status, title) = error switch
+    {
+        VaultNotFoundException => (StatusCodes.Status404NotFound, error.Message),
+        VaultExistsException => (StatusCodes.Status409Conflict, error.Message),
+        VaultException => (StatusCodes.Status400BadRequest, error.Message),
+        _ => (StatusCodes.Status500InternalServerError, "Something went wrong.")
+    };
+    context.Response.StatusCode = status;
+    await context.Response.WriteAsJsonAsync(new { title, status });
+}));
+
+app.UseMiddleware<BearerAuthMiddleware>();
+
+var spaDist = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "web", "mindspace-ui", "dist", "mindspace-ui", "browser"));
+if (app.Environment.IsDevelopment() && Directory.Exists(spaDist))
+{
+    var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(spaDist);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+}
+else
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
+app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, CancellationToken ct) =>
+{
+    if (env.IsEnvironment("Testing")) return Results.Ok(new { status = "ok" });
+    var connected = await db.Database.CanConnectAsync(ct);
+    return connected ? Results.Ok(new { status = "ok" }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+});
+
+app.MapVaultEndpoints();
+app.MapMcp("/mcp");
+// MapFallback skips paths that look like files, so /v/Mindspace/Welcome.md needs its own route.
+app.MapGet("/v/{**rest}", ServeSpa);
+app.MapFallback(ServeSpa);
+
+static async Task ServeSpa(HttpContext context)
+{
+    var path = context.Request.Path;
+    if (path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp") || path.StartsWithSegments("/healthz"))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    var environment = context.RequestServices.GetRequiredService<IWebHostEnvironment>();
+    var devDist = Path.GetFullPath(Path.Combine(environment.ContentRootPath, "..", "..", "web", "mindspace-ui", "dist", "mindspace-ui", "browser", "index.html"));
+    var index = environment.IsDevelopment() && File.Exists(devDist)
+        ? devDist
+        : Path.Combine(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), "index.html");
+    if (!File.Exists(index))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        await context.Response.WriteAsync("The Mindspace UI has not been built.");
+        return;
+    }
+
+    context.Response.ContentType = "text/html; charset=utf-8";
+    await context.Response.SendFileAsync(index);
+}
+
+if (!app.Environment.IsEnvironment("Testing"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await VaultSchema.EnsureAsync(db);
+    await scope.ServiceProvider.GetRequiredService<WelcomeSeeder>().SeedAsync(CancellationToken.None);
+}
+
+app.Run();
+
+public partial class Program;

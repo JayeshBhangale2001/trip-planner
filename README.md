@@ -1,20 +1,19 @@
-# Mosaic
+# Mindspace
 
 A vault of Markdown notes and JSON Canvas files. The browser is the editor. The same files live in Postgres, so an assistant connected to `/mcp` can read and write them, and the open note refreshes.
 
-One ASP.NET Core process serves the REST API, the MCP endpoint, and the Angular app. The Render service is still named `trip-planner`. `ADMIN_TOKEN` is still the bearer token.
+One ASP.NET Core process serves the REST API, the MCP endpoint, and the Angular app. You can keep any number of server vaults and switch between them. The Render service in `render.yaml` is `mindspace-vault`.
 
 ## What you can do
 
-- Sign in with `ADMIN_TOKEN` or a personal access token and open the server vault. That vault is the one MCP edits.
-- Open a folder on this computer instead (Chrome or Edge), or try the Welcome vault in the tab. A zip or a folder upload opens read-only.
-- Copy a local vault onto the server, import a zip into the server vault, or export the server vault as a zip.
-- Edit Markdown in live preview or reading view: properties, wikilinks, embeds, callouts, tables, tasks, highlights, math, Mermaid, and footnotes.
-- Open a `.canvas` file, pan and edit it, and save it back.
-- Search, use the quick switcher and command palette, follow backlinks, and look at the graph or a mind map of the current note.
-- Create a daily note, insert a template, and bookmark a file.
+- Sign in with `ADMIN_TOKEN` or a personal access token and open a server vault. That vault is one an MCP client can edit.
+- Create, rename, switch, and delete server vaults. The switcher is at the bottom of the sidebar. Delete asks you to confirm.
+- Upload a folder or a set of files into the open vault, or into a subfolder. Drag a folder onto the file explorer. Name clashes can be skipped, overwritten, or kept as a second file. `.obsidian/` and `.trash/` are left out unless you include them.
+- Open a folder on this computer (Chrome or Edge), try the Welcome vault in the tab, or open a zip.
+- Copy a local vault onto the server, import a zip into a server vault, or export a vault as a zip.
+- Edit Markdown in live preview or reading view, open a `.canvas` file, search, and use the graph or a mind map.
 
-Judgement calls and the gaps versus Obsidian are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
+Judgement calls are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
 
 ## Local run
 
@@ -30,11 +29,11 @@ Open http://localhost:8080. The first screen asks for the server token. Compose 
 | --- | --- |
 | `PORT` | `8080` |
 | `ADMIN_TOKEN` | `dev-admin-token` |
-| `DATABASE_URL` | `postgres://trip:trip@db:5432/trip_planner` |
+| `DATABASE_URL` | `postgres://mindspace:mindspace@db:5432/mindspace` |
 
 `postgres://` URLs are converted to an Npgsql connection string on startup. A host without a dot uses SSL disabled. A public host uses SSL required unless the URL already has `sslmode`.
 
-On startup the app creates the vault tables if they are missing, drops the old trip tables, and seeds the **Mosaic** vault from `samples/welcome-vault` when that vault has no files yet.
+On startup the app creates the vault tables if they are missing and seeds the **Mindspace** vault from `samples/welcome-vault` when that vault has no files yet. A vault row left under the previous product name is renamed to Mindspace and its notes are kept.
 
 ### Without Docker
 
@@ -42,30 +41,40 @@ Install the .NET 10 SDK, Node 22, and PostgreSQL 16 or 17.
 
 ```bash
 export ADMIN_TOKEN=dev-admin-token
-export DATABASE_URL='Host=localhost;Port=5432;Database=trip_planner;Username=trip;Password=trip;Ssl Mode=Disable'
-dotnet run --project src/TripPlanner.Api
+export DATABASE_URL='Host=localhost;Port=5432;Database=mindspace;Username=mindspace;Password=mindspace;Ssl Mode=Disable'
+dotnet run --project src/Mindspace.Api
 ```
 
 Build the UI first if `wwwroot` only has the placeholder page:
 
 ```bash
-cd web/trip-planner-ui
+cd web/mindspace-ui
 npm ci
 npm run build -- --configuration=production
 ```
 
-`npm run build` copies `samples/welcome-vault` and `samples/demo-vault` into the Angular `public/` folder so “Try the Welcome vault” and “Himachal sample” can fetch them. Copy `web/trip-planner-ui/dist/trip-planner-ui/browser` onto `src/TripPlanner.Api/wwwroot`, or run the API with `ASPNETCORE_ENVIRONMENT=Development` after `npm run build`. In Development the API serves that `dist` folder directly.
+`npm run build` copies `samples/welcome-vault` into the Angular `public/` folder so "Try the Welcome vault" can fetch it. Copy `web/mindspace-ui/dist/mindspace-ui/browser` onto `src/Mindspace.Api/wwwroot`, or run the API with `ASPNETCORE_ENVIRONMENT=Development` after `npm run build`. In Development the API serves that `dist` folder directly.
 
 ```bash
 dotnet test
-cd web/trip-planner-ui && npm test
+cd web/mindspace-ui && npm test
 ```
 
-## Server vault
+## Server vaults
 
-The web app stores the token in `localStorage` under `mosaic-token` and sends `Authorization: Bearer …` to `/api`. Writes send `If-Match` with the file revision. If MCP changed the file while you were typing, the status bar offers **Reload** or **Keep mine**. Otherwise an open note or canvas picks up server changes about every 2.5 seconds.
+The web app stores the token in `localStorage` under `mindspace-token`. A token saved by the previous UI is copied across on the first visit. Writes send `If-Match` with the file revision. If something else changed the file while you were typing, the status bar offers **Reload** or **Keep mine**. An open note picks up changes for that vault about every 2.5 seconds.
 
-The default vault name is `Mosaic`. Settings can open another named vault. Each vault is a separate set of files in Postgres.
+The address of a vault is `/v/{vault}` and a note is `/v/{vault}/path/to/note.md`.
+
+| Action | REST |
+| --- | --- |
+| List | `GET /api/vaults` |
+| Create | `POST /api/vaults` with `{ "name", "template": "empty" or "welcome" }` |
+| Rename | `POST /api/vaults/rename` with `{ "from", "to" }` |
+| Delete | `DELETE /api/vaults?name=&confirm=true` |
+| Upload | `POST /api/vault/files` |
+
+`POST /api/vault/files` accepts `vault`, `folder`, `conflict` (`skip`, `overwrite`, or `keep`), `includeHidden`, and `files`. Each file is `{ "path", "text" }` or `{ "path", "base64" }`. One request allows 80 files and 8 MB of file bytes. A note is limited to 1.5 MB and an attachment to 4 MB. Zip import (`POST /api/vault/import`) is limited to 32 MB. Pass `includeHidden=true` to keep `.obsidian/` and `.trash/`.
 
 Personal access tokens are minted with the admin token:
 
@@ -76,33 +85,38 @@ curl -sS -X POST https://<host>/api/tokens \
   -d '{"name":"Grok"}'
 ```
 
-The raw `tpk_…` value is returned once. Existing tokens in the database keep working, including ones minted when this app was a trip planner. Revoke with `DELETE /api/tokens/{id}`.
+The raw `msk_…` value is returned once. Tokens already in the database keep working. Revoke with `DELETE /api/tokens/{id}`.
 
-## Demo vaults
+## Welcome vault
 
-`samples/welcome-vault` is what the server seeds and what “Try the Welcome vault” opens: a guide note, a canvas, a template, and a few links.
-
-`samples/demo-vault` is the older Himachal notebook. It stays in the repo as a local sample (“Himachal sample”). It is not copied into Postgres, because the photos are large for a free database. You can zip it and import it if you want it on the server.
+`samples/welcome-vault` is what the server seeds into an empty **Mindspace** vault, and what "Try the Welcome vault" opens.
 
 ## Deploy on Render
 
-`render.yaml` keeps the web service `trip-planner` and the Postgres database `trip-planner-db`, both in Singapore on the free plan. `ADMIN_TOKEN` is still generated by Render. `DATABASE_URL` still comes from the database.
+`render.yaml` defines a web service `mindspace-vault` and a database resource `mindspace-db`, both in Singapore on the free plan. `ADMIN_TOKEN` is not generated by the file. You set it when the service is created. `DATABASE_URL` comes from `mindspace-db`.
 
-The first boot after this change drops the trip tables (`Trips`, `Days`, `Stops`, and the rest) and creates `Vaults`, `VaultFiles`, and `VaultChanges`. Personal access tokens are kept. There is no copy of the old trip rows into notes.
+Keep the notes that are already in Postgres:
 
-Free-plan limits:
+1. In the Render dashboard, rename the existing Postgres instance to `mindspace-db`. Do this before the first Blueprint sync. The file matches the database by that name. Syncing first would try to create a second database, and a free workspace can only have one.
+2. Leave the Postgres database name and user as they already are. Render does not let those change, and this file does not set them.
+3. Create the Blueprint (or sync it). When Render asks for `ADMIN_TOKEN`, paste the same value the previous web service uses.
+4. Confirm `DATABASE_URL` on `mindspace-vault` is the internal connection string of `mindspace-db`.
+5. Open the new service, check `/healthz`, then sign in. The default vault should show the notes that were already stored. The startup migration renames the previous default vault to **Mindspace** without rewriting the files.
+6. After the new service is healthy, suspend the previous web service. Do not delete the database.
 
-- The web service spins down after about 15 minutes without incoming traffic. The next request starts it again, which can take half a minute or more. A health check does not count as traffic, and an MCP client may need to retry that first call.
-- Free Postgres expires 30 days after creation. It then stops accepting connections unless you upgrade it. Change the database `plan` to `0.1c-256mb` before then if the vault should be kept. There are no backups.
+If you would rather create a brand-new database and copy the bytes:
 
-The process is tuned for 512 MB: workstation GC (`DOTNET_gcServer=0`), concurrent GC off (`DOTNET_gcConcurrent=0`), and a 256 MiB heap cap (`DOTNET_GCHeapHardLimit=10000000`, hex bytes).
+1. From a machine that can reach the existing database, `pg_dump --format=custom --no-owner --no-acl` the current database to a file.
+2. Create `mindspace-db` from the Blueprint only after the free-plan limit allows a second database, or after the old database has been removed. A free workspace cannot hold two free Postgres instances.
+3. `pg_restore --no-owner --no-acl` into the new database.
+4. Set `ADMIN_TOKEN` on `mindspace-vault` to the same value as the previous service, and point `DATABASE_URL` at the new internal connection string.
 
 The service listens on `$PORT`. The health check is `/healthz`.
 
 | Variable | Who sets it | Purpose |
 | --- | --- | --- |
-| `ADMIN_TOKEN` | Render `generateValue` | Bearer token for the web app, MCP, and minting personal tokens |
-| `DATABASE_URL` | `fromDatabase` `connectionString` | Postgres URL for the vault |
+| `ADMIN_TOKEN` | You, at Blueprint create (`sync: false`) | Bearer token for the web app, MCP, and minting personal tokens |
+| `DATABASE_URL` | `fromDatabase` `connectionString` | Postgres URL for the vaults |
 | `PORT` | Render | HTTP port |
 | `ASPNETCORE_ENVIRONMENT` | Blueprint, `Production` | Static files come from `wwwroot` |
 | `DOTNET_gcServer` | Blueprint, `0` | Workstation GC |
@@ -110,25 +124,17 @@ The service listens on `$PORT`. The health check is `/healthz`.
 | `DOTNET_GCConserveMemory` | Blueprint, `9` | Collect more aggressively |
 | `DOTNET_GCHeapHardLimit` | Blueprint, `10000000` | Heap cap of 256 MiB, hex bytes |
 
+Free-plan limits still apply: the web service sleeps after about 15 minutes without traffic, and free Postgres expires 30 days after it was created unless the plan is raised.
+
 ## Connect an assistant
 
-The MCP endpoint is Streamable HTTP:
+The MCP endpoint is Streamable HTTP at `https://<your-host>/mcp`. Send `Authorization: Bearer <token>`.
 
-```text
-https://<your-host>/mcp
-```
+The server name is `mindspace`. Tools:
 
-Send `Authorization: Bearer <token>`. Use `ADMIN_TOKEN` while you are trying it, then mint a named token and use that.
+`list_vaults`, `create_vault`, `rename_vault`, `delete_vault`, `import_files`, `list_files`, `read_note`, `create_note`, `write_note`, `append_to_note`, `edit_note`, `rename_note`, `delete_note`, `create_folder`, `search`, `get_backlinks`, `list_tags`, `read_canvas`, `write_canvas`, `add_canvas_nodes`, `add_canvas_edges`, `get_daily_note`.
 
-On the free web plan the service is asleep after 15 minutes of no requests. Wake it with a browser load or a `curl` to `/healthz`, then connect the assistant. If the first MCP call times out, send it again.
-
-The server name is `mosaic`. These tools are available:
-
-`list_files`, `read_note`, `create_note`, `write_note`, `append_to_note`, `edit_note`, `rename_note`, `delete_note`, `create_folder`, `search`, `get_backlinks`, `list_tags`, `read_canvas`, `write_canvas`, `add_canvas_nodes`, `add_canvas_edges`, `get_daily_note`.
-
-Notes are Obsidian-flavoured Markdown (`[[wikilinks]]`, YAML frontmatter, callouts, tags). Canvas files are [JSON Canvas 1.0](https://jsoncanvas.org/). `rename_note` moves a file or folder and rewrites wikilinks and canvas file nodes. `write_canvas` checks the canvas shape before saving. Omit `vault` to use **Mosaic**.
-
-A quick check:
+Omit `vault` to use **Mindspace**. `delete_vault` does nothing unless `confirm` is true. `import_files` takes a JSON array of `{path, content}` or `{path, base64}`.
 
 ```bash
 curl -sS https://<host>/mcp \
@@ -138,31 +144,16 @@ curl -sS https://<host>/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-### Grok
-
-In Grok, add a remote MCP connector. The URL is `https://<host>/mcp`. Put the bearer token in the connector's authorization header (`Authorization: Bearer tpk_…` or the admin token). After this change the tool list is the vault tools above, not the old trip tools. Refresh the connector so Grok picks up the new list.
-
-### Cursor
-
-Cursor Settings → MCP → add a remote server. URL `https://<host>/mcp`, header `Authorization: Bearer tpk_…`.
-
-### Claude
-
-Add a custom connector (or an MCP server in Claude Desktop / Claude.ai) with the same URL and bearer header. Claude should see the vault tools after the connector refreshes.
-
-### ChatGPT
-
-Settings → Connectors → create a connector with the same URL and bearer token. This app authenticates with the bearer token only. It does not speak OAuth.
+Grok, Cursor, Claude, and ChatGPT each take the same remote MCP URL and bearer header. Refresh the connector after this change so the tool list updates.
 
 ## Layout
 
 ```text
-src/TripPlanner.Api                 host, REST, MCP, wwwroot
-src/TripPlanner.Infrastructure      EF Core, Postgres, vault, tokens
-web/trip-planner-ui                 Angular — Mosaic
-samples/welcome-vault               seeded into the server vault when it is empty
-samples/demo-vault                  Himachal notebook, local sample only
-tests/TripPlanner.Tests             vault tools, MCP, SPA fallback
+src/Mindspace.Api                 host, REST, MCP, wwwroot
+src/Mindspace.Infrastructure      EF Core, Postgres, vault, tokens
+web/mindspace-ui                  Angular
+samples/welcome-vault             seeded into an empty Mindspace vault
+tests/Mindspace.Tests             vault tools, MCP, SPA fallback
 ```
 
 `dotnet build`, `dotnet test`, `npm test`, and `npm run build -- --configuration=production` are the checks that matter before a deploy.
