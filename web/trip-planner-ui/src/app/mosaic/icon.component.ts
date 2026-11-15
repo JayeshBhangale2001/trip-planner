@@ -1,7 +1,7 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
-  Bookmark, Calendar, ChevronDown, ChevronRight, Code, Command, FilePlus, FolderOpen, Hash, Link2, List, ListTree, Moon, Network, Pencil, BookOpen, Search, Settings, Sun, Workflow,
+  Bookmark, Calendar, ChevronDown, ChevronRight, Code, Command, FilePlus, FolderOpen, Hash, Link2, List, ListTree, Moon, Network, Pencil, BookOpen, Search, Settings, Sun, Waypoints, Workflow,
   type IconNode
 } from 'lucide';
 
@@ -9,6 +9,7 @@ const ICONS: Record<string, IconNode> = {
   'folder-open': FolderOpen,
   search: Search,
   network: Network,
+  waypoints: Waypoints,
   workflow: Workflow,
   command: Command,
   calendar: Calendar,
