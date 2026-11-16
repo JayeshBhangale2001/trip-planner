@@ -4,6 +4,8 @@ import { GraphSettingsService } from './graph-settings.service';
 import { buildGraph, labelAlpha, nodeColor, projectGraph, type DisplayModel, type DisplayNode, type GraphLink, type GraphThemeColors } from './lib/graph';
 import { GraphSimulation, type ForceTuning } from './lib/graph-simulation';
 import type { GraphSections, GraphSettings } from './lib/graph-settings';
+import { PointerSession, applyPinch, pointerDistance, pointerMidpoint } from './lib/pinch';
+import { PlatformService } from './platform.service';
 import { VaultService } from './vault.service';
 
 export interface GraphOpenRequest {
@@ -109,6 +111,9 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
   private readonly vault = inject(VaultService);
   private readonly zone = inject(NgZone);
+  private readonly platform = inject(PlatformService);
+  private readonly pointers = new PointerSession();
+  private tapTarget: DisplayNode | null = null;
   protected readonly settings = inject(GraphSettingsService);
   private readonly base = computed(() => buildGraph(this.vault.texts(), this.vault.filePaths()));
   private readonly sim = new GraphSimulation();
@@ -167,7 +172,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    if (this.scope() === 'local') this.panelOpen.set(false);
+    if (this.scope() === 'local' || this.platform.mobile()) this.panelOpen.set(false);
   }
 
   ngAfterViewInit(): void {
@@ -263,13 +268,36 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected down(event: PointerEvent): void {
+    this.pointers.down(event.pointerId, event.clientX, event.clientY);
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
+    if (this.pointers.pinching) {
+      this.drag = null;
+      const pair = this.pointers.pair();
+      if (!pair) return;
+      const center = pointerMidpoint(pair[0], pair[1]);
+      this.pointers.pinch = { distance: Math.max(1, pointerDistance(pair[0], pair[1])), zoom: this.scale, panX: this.panX, panY: this.panY, cx: center.x, cy: center.y };
+      return;
+    }
     if (event.button !== 0) return;
     const hit = this.hit(event);
-    this.drag = { kind: hit ? 'node' : 'pan', id: hit?.id, x: event.clientX, y: event.clientY, originX: event.clientX, originY: event.clientY, moved: false, grabbed: false };
-    if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
+    this.tapTarget = hit;
+    const dragNode = this.platform.mobile() ? null : hit;
+    this.drag = { kind: dragNode ? 'node' : 'pan', id: dragNode?.id, x: event.clientX, y: event.clientY, originX: event.clientX, originY: event.clientY, moved: false, grabbed: false };
   }
 
   protected move(event: PointerEvent): void {
+    this.pointers.move(event.pointerId, event.clientX, event.clientY);
+    if (this.pointers.pinch && this.pointers.pinching) {
+      const pair = this.pointers.pair();
+      if (!pair) return;
+      const next = applyPinch(this.pointers.pinch, pointerDistance(pair[0], pair[1]), pointerMidpoint(pair[0], pair[1]), 0.08, 8);
+      this.scale = next.zoom;
+      this.panX = next.panX;
+      this.panY = next.panY;
+      this.userMoved = true;
+      this.draw();
+      return;
+    }
     if (!this.drag) {
       this.hover(event);
       return;
@@ -297,17 +325,21 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected up(event: PointerEvent): void {
+    const pinching = this.pointers.pinching;
+    this.pointers.up(event.pointerId);
+    if (pinching) {
+      this.drag = null;
+      return;
+    }
     const drag = this.drag;
     this.drag = null;
     if (drag?.grabbed && drag.id) this.sim.release(drag.id);
     if (event.currentTarget instanceof HTMLElement && event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (drag && !drag.moved && drag.kind === 'node' && drag.id) {
-      const node = this.visuals.get(drag.id);
-      if (node?.path && !node.unresolved && node.kind !== 'tag') {
-        this.openPath.emit({ path: node.path, newTab: event.metaKey || event.ctrlKey });
-      }
+    const tapped = drag && !drag.moved ? (drag.kind === 'node' && drag.id ? this.visuals.get(drag.id) : this.platform.mobile() ? this.tapTarget : null) : null;
+    if (tapped?.path && !tapped.unresolved && tapped.kind !== 'tag') {
+      this.openPath.emit({ path: tapped.path, newTab: event.metaKey || event.ctrlKey });
     }
     this.hover(event);
   }
@@ -515,7 +547,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       const visual = this.visuals.get(node.id);
       if (!visual || !this.shown(visual) || node.x == null || node.y == null) continue;
       const dist = Math.hypot(node.x - point.x, node.y - point.y);
-      const reach = visual.radius + 8 / this.scale;
+      const reach = visual.radius + (this.platform.mobile() ? 22 : 8) / this.scale;
       if ((dist <= reach || this.labelHit(visual, node.x, node.y, point)) && dist < bestDist) {
         best = visual;
         bestDist = dist;
@@ -687,7 +719,10 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     bottom: number
   ): void {
     ctx.fillStyle = theme.label;
-    ctx.font = `${Math.max(11, Math.min(15, 13 / Math.max(this.scale, 0.35))) / this.scale}px ${this.font}`;
+    const label = this.platform.mobile() ? 17 : 13;
+    const labelMin = this.platform.mobile() ? 16 : 11;
+    const labelMax = this.platform.mobile() ? 22 : 15;
+    ctx.font = `${Math.max(labelMin, Math.min(labelMax, label / Math.max(this.scale, 0.35))) / this.scale}px ${this.font}`;
     ctx.textBaseline = 'middle';
     for (const node of this.sim.nodes()) {
       const visual = this.visuals.get(node.id);

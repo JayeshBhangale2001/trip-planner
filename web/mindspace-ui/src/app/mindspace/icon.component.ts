@@ -3,7 +3,7 @@ import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
   AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   Bold, Bookmark, BookOpen, Calendar, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
-  Clipboard, Code, Columns2, Command, Copy, Diamond, Download, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus,
+  Clipboard, Code, Columns2, Command, Copy, Diamond, Download, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus, Home, Menu, Star,
   Grid3x3, Hash, Heading, Image, Info, Italic, LayoutGrid, Library, Link2, List, ListChecks, ListTree, Lock, Unlock,
   Map, Maximize2, Minimize2, Moon, MoreHorizontal, Network, Pencil, Pill, Presentation, Quote, Redo2, RefreshCw, Scan, Search, Settings,
   Square, SquareSplitHorizontal, Squircle, Sun, Trash2, Type, Undo2, Upload, Waypoints, Workflow, X, ZoomIn, ZoomOut,
@@ -12,6 +12,9 @@ import {
 
 const ICONS: Record<string, IconNode> = {
   'folder-open': FolderOpen,
+  home: Home,
+  menu: Menu,
+  star: Star,
   search: Search,
   network: Network,
   workflow: Workflow,

@@ -8,6 +8,7 @@ import { Compartment, EditorState, RangeSetBuilder, type Extension, type Transac
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, lineNumbers, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { MindMapBridge } from './mind-map.bridge';
 import { isImagePath } from './lib/paths';
+import { slashAt } from './lib/slash-commands';
 import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
 import { VaultService } from './vault.service';
 
@@ -100,7 +101,9 @@ class TaskWidget extends WidgetType {
 export class EditorComponent implements OnDestroy {
   readonly path = input.required<string>();
   readonly mode = input<'live' | 'source'>('live');
+  readonly mobileSlash = input(false);
   readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
+  readonly slash = output<{ query: string; from: number } | null>();
 
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly vault = inject(VaultService);
@@ -147,6 +150,22 @@ export class EditorComponent implements OnDestroy {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     const text = this.view.state.doc.toString();
     void this.vault.writeText(this.path(), text, this.origin);
+  }
+
+  focus(): void {
+    this.view?.focus();
+  }
+
+  applySlash(insert: string, from: number): void {
+    const view = this.view;
+    if (!view) return;
+    const to = Math.max(from, view.state.selection.main.head);
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor: from + insert.length }
+    });
+    view.focus();
+    this.slash.emit(null);
   }
 
   format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
@@ -255,6 +274,14 @@ export class EditorComponent implements OnDestroy {
     });
   }
 
+  private publishSlash(view: EditorView): void {
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    const before = view.state.sliceDoc(line.from, head);
+    const found = slashAt(before);
+    this.slash.emit(found ? { query: found.query, from: line.from } : null);
+  }
+
   private queueSave(text: string): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.vault.saveState.set('saving');
@@ -282,12 +309,13 @@ export class EditorComponent implements OnDestroy {
           { key: 'Mod-i', run: (target) => wrapSelection(target, '*') },
           { key: 'Mod-k', run: (target) => wrapSelection(target, '[[', ']]') }
         ]),
-        autocompletion({ override: [slashCompletions] }),
+        ...(this.mobileSlash() ? [] : [autocompletion({ override: [slashCompletions] })]),
         placeholder('Start writing…'),
         this.gutter.of(this.mode() === 'source' ? lineNumbers() : []),
         this.preview.of(this.mode() === 'live' ? this.liveExtension() : []),
         this.focusMark.of(EditorView.decorations.of(Decoration.none)),
         EditorView.updateListener.of((update) => {
+          if (this.mobileSlash() && (update.docChanged || update.selectionSet)) this.publishSlash(update.view);
           if (this.quietCursor || (!update.selectionSet && !update.docChanged)) return;
           const line = update.state.doc.lineAt(update.state.selection.main.head).number;
           const current = this.cursorPath.current;
@@ -457,14 +485,15 @@ function slashCompletions(context: CompletionContext) {
     ['h2', 'Heading 2', '## '],
     ['h3', 'Heading 3', '### '],
     ['bullet', 'Bullet list', '- '],
-    ['task', 'Task', '- [ ] '],
+    ['task', 'To-do', '- [ ] '],
     ['quote', 'Quote', '> '],
     ['callout', 'Callout', '> [!note] Note\n> '],
     ['code', 'Code block', '```\n\n```'],
     ['math', 'Math block', '$$\n\n$$'],
     ['mermaid', 'Diagram', '```mermaid\ngraph LR\n  A --> B\n```\n'],
     ['table', 'Table', '| Column | Column |\n| --- | --- |\n|  |  |\n'],
-    ['divider', 'Divider', '---\n']
+    ['divider', 'Divider', '---\n'],
+    ['link', 'Link to page', '[[']
   ];
   return {
     from: match.from,

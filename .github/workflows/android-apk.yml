@@ -1,0 +1,74 @@
+name: Android APK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/mindspace-ui/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # ubuntu-latest already has the Android SDK. android-actions/setup-android@v3
+      # still installs the removed "tools" package and fails before Gradle starts.
+      - name: Install the Android SDK packages this app compiles against
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort | tail -1)"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Build the web app and sync Capacitor
+        working-directory: web/mindspace-ui
+        run: |
+          npm ci
+          npm run build -- --configuration=production
+          npx cap sync android
+
+      - name: Assemble a debug APK
+        working-directory: web/mindspace-ui/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Copy the APK
+        run: cp web/mindspace-ui/android/app/build/outputs/apk/debug/app-debug.apk mindspace.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindspace-apk
+          path: mindspace.apk
+          if-no-files-found: error
+
+      - name: Attach the APK to a GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-v${{ github.run_number }}
+          name: Mindspace mobile-v${{ github.run_number }}
+          body: Debug-signed sideload APK built from this commit. Install it on a device with "Install unknown apps" allowed.
+          files: mindspace.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -40,8 +40,10 @@ import {
 } from './lib/canvas-edit';
 import { renderMarkdown, toggleTask } from './lib/markdown';
 import { basename, isImagePath, isMarkdownPath } from './lib/paths';
+import { PointerSession, applyPinch, pointerDistance, pointerMidpoint } from './lib/pinch';
 import { canvasSyncPlan, gestureWrites, type GestureKind } from './lib/remote-sync';
 import { parseWikiLinks, resolveLinkTarget } from './lib/wikilinks';
+import { PlatformService } from './platform.service';
 import { VaultService } from './vault.service';
 
 interface Point {
@@ -291,6 +293,54 @@ type Drag =
           </div>
         }
       </div>
+      @if (platform.mobile()) {
+        <div class="mobile-canvas-tools" data-testid="mobile-canvas-tools" (pointerdown)="$event.stopPropagation()">
+          <button type="button" data-testid="canvas-edit-toggle" (click)="toggleMobileEdit()">{{ mobileEdit() ? 'Done' : 'Edit' }}</button>
+          <button type="button" data-testid="canvas-fit" (click)="fit()">Fit</button>
+          <button type="button" data-testid="canvas-minimap" [class.active]="minimap()" (click)="minimap.update((on) => !on)">Map</button>
+          @if (mobileEdit()) {
+            <button type="button" data-testid="canvas-add" (click)="addMode.set('menu'); addSheet.set(true)">+</button>
+          }
+        </div>
+      }
+      @if (platform.mobile() && sheetNode(); as node) {
+        <div class="sheet-backdrop" data-testid="canvas-card-sheet" (click)="cardSheetId.set(null)" (pointerdown)="$event.stopPropagation()">
+          <div class="sheet" (click)="$event.stopPropagation()">
+            <header><strong>Card</strong></header>
+            @if (node.type === 'text' || node.type === 'group') {
+              <textarea [value]="sheetDraft()" (input)="sheetDraft.set($any($event.target).value)"></textarea>
+              <button type="button" class="primary" (click)="saveSheet()">Save</button>
+            } @else if (node.type === 'file') {
+              <p>{{ node.file }}</p>
+              <button type="button" class="primary" (click)="openCard(node, false); cardSheetId.set(null)">Open note</button>
+            } @else if (node.type === 'link') {
+              <input [value]="sheetDraft()" (input)="sheetDraft.set($any($event.target).value)" />
+              <button type="button" class="primary" (click)="saveSheet()">Save</button>
+            }
+          </div>
+        </div>
+      }
+      @if (platform.mobile() && addSheet()) {
+        <div class="sheet-backdrop" data-testid="canvas-add-sheet" (click)="addSheet.set(false)" (pointerdown)="$event.stopPropagation()">
+          <div class="sheet" (click)="$event.stopPropagation()">
+            @if (addMode() === 'menu') {
+              <button type="button" class="sheet-row" (click)="addText(); addSheet.set(false)">Text card</button>
+              <button type="button" class="sheet-row" (click)="addMode.set('notes')">Note card</button>
+              <button type="button" class="sheet-row" (click)="addMode.set('link')">Link card</button>
+              <button type="button" class="sheet-row" (click)="mediaPicker.click()">Image card</button>
+            } @else if (addMode() === 'notes') {
+              @for (note of notes(); track note) {
+                <button type="button" class="sheet-row" (click)="addNote(note); addSheet.set(false)">{{ note }}</button>
+              }
+            } @else {
+              <form (submit)="commitLink($event); addSheet.set(false)">
+                <input name="url" type="url" placeholder="https://" required />
+                <button type="submit" class="primary">Add link</button>
+              </form>
+            }
+          </div>
+        </div>
+      }
       @if (presenting()) {
         <div class="present-bar" (pointerdown)="$event.stopPropagation()">
           <button type="button" class="icon-btn" title="Previous (Left)" (click)="stepSlide(-1)">‹</button>
@@ -346,6 +396,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
 
   private readonly vault = inject(VaultService);
+  protected readonly platform = inject(PlatformService);
+  private readonly pointers = new PointerSession();
   private readonly sanitizer = inject(DomSanitizer);
   private readonly host = inject(ElementRef<HTMLElement>);
   private readonly cardEditors = viewChildren(EditorComponent);
@@ -368,6 +420,14 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   protected readonly minimap = signal(false);
   protected readonly locked = signal(false);
   protected readonly presenting = signal(false);
+  protected readonly mobileEdit = signal(false);
+  protected readonly cardSheetId = signal<string | null>(null);
+  protected readonly sheetDraft = signal('');
+  protected readonly addSheet = signal(false);
+  protected readonly addMode = signal<'menu' | 'notes' | 'link'>('menu');
+  private longTimer: ReturnType<typeof setTimeout> | null = null;
+  private pressOrigin = { x: 0, y: 0 };
+  private pressNodeId: string | null = null;
   protected readonly slide = signal(0);
   protected readonly marquee = signal<Rect | null>(null);
   protected readonly draft = signal<string | null>(null);
@@ -382,6 +442,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   private future: CanvasFile[] = [];
   private resizeObserver: ResizeObserver | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingFrame = false;
   private loadedPath = '';
   private applied = '';
   private readonly htmlCache = new Map<string, SafeHtml>();
@@ -477,7 +538,13 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   ngAfterViewInit(): void {
     const element = this.viewport()?.nativeElement;
     if (!element) return;
-    this.resizeObserver = new ResizeObserver(() => this.viewSize.set({ w: element.clientWidth, h: element.clientHeight }));
+    this.resizeObserver = new ResizeObserver(() => {
+      this.viewSize.set({ w: element.clientWidth, h: element.clientHeight });
+      if (this.pendingFrame && element.clientHeight > 40) {
+        this.pendingFrame = false;
+        this.fit();
+      }
+    });
     this.resizeObserver.observe(element);
     this.viewSize.set({ w: element.clientWidth, h: element.clientHeight });
   }
@@ -495,7 +562,40 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected readOnly(): boolean {
+    if (this.platform.mobile() && !this.mobileEdit()) return true;
     return this.locked() || !this.vault.writable();
+  }
+
+  protected toggleMobileEdit(): void {
+    if (this.locked() || !this.vault.writable()) return;
+    this.mobileEdit.update((on) => !on);
+    if (!this.mobileEdit()) {
+      this.cardSheetId.set(null);
+      this.addSheet.set(false);
+    }
+  }
+
+  protected sheetNode(): CanvasNode | null {
+    const id = this.cardSheetId();
+    return id ? this.doc().nodes.find((node) => node.id === id) ?? null : null;
+  }
+
+  protected saveSheet(): void {
+    const node = this.sheetNode();
+    if (!node) {
+      this.cardSheetId.set(null);
+      return;
+    }
+    const value = this.sheetDraft();
+    const nodes = this.doc().nodes.map((item) => {
+      if (item.id !== node.id) return item;
+      if (item.type === 'text') return { ...item, text: value };
+      if (item.type === 'group') return { ...item, label: value };
+      if (item.type === 'link') return { ...item, url: value };
+      return item;
+    });
+    this.commit({ ...this.doc(), nodes });
+    this.cardSheetId.set(null);
   }
 
   protected isSelected(id: string): boolean {
@@ -858,7 +958,94 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     this.selectedEdge.set(id);
   }
 
+  private mobilePointerDown(event: PointerEvent): void {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    const viewport = this.viewport()?.nativeElement;
+    viewport?.setPointerCapture?.(event.pointerId);
+    this.pointers.down(event.pointerId, event.clientX, event.clientY);
+    if (this.pointers.pinching) {
+      this.clearLongPress();
+      this.drag = null;
+      const pair = this.pointers.pair();
+      if (!pair) return;
+      const center = pointerMidpoint(pair[0], pair[1]);
+      this.pointers.pinch = {
+        distance: Math.max(1, pointerDistance(pair[0], pair[1])),
+        zoom: this.zoom(),
+        panX: this.panX(),
+        panY: this.panY(),
+        cx: center.x,
+        cy: center.y
+      };
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.closest('.mobile-canvas-tools, .sheet, .sheet-backdrop, .canvas-search, textarea, input, .card-actions, .card-editor, .cm-host')) return;
+    viewport?.focus();
+    const node = target.closest('[data-node]') as HTMLElement | null;
+    const id = node?.dataset['node'] ?? null;
+    const port = target.dataset['port'] as CanvasSide | undefined;
+    const handle = target.dataset['resize'] as ResizeHandle | undefined;
+    if (port && id && !this.readOnly()) {
+      this.drag = { kind: 'link', id, side: port, x: event.clientX, y: event.clientY };
+      event.preventDefault();
+      return;
+    }
+    if (handle && id && !this.readOnly()) {
+      const current = this.doc().nodes.find((item) => item.id === id);
+      if (!current) return;
+      this.beforeDrag = structuredClone(this.doc());
+      this.drag = { kind: 'resize', id, handle, x: event.clientX, y: event.clientY, box: { ...current } };
+      event.preventDefault();
+      return;
+    }
+    this.pressOrigin = { x: event.clientX, y: event.clientY };
+    this.pressNodeId = id;
+    if (id && this.mobileEdit() && !this.readOnly()) {
+      this.longTimer = setTimeout(() => {
+        this.longTimer = null;
+        if (!this.selection().includes(id)) this.selection.set([id]);
+        const moving = expandMoving(this.doc().nodes, this.selection());
+        const starts = new Map(moving.map((item) => {
+          const current = this.doc().nodes.find((entry) => entry.id === item);
+          return current ? [item, { x: current.x, y: current.y }] as const : null;
+        }).filter((entry): entry is readonly [string, { x: number; y: number }] => !!entry));
+        this.beforeDrag = structuredClone(this.doc());
+        this.drag = { kind: 'move', x: this.pressOrigin.x, y: this.pressOrigin.y, starts };
+      }, 420);
+      return;
+    }
+    if (!id && this.mobileEdit()) {
+      this.selection.set([]);
+    }
+    this.drag = { kind: 'pan', x: event.clientX, y: event.clientY, panX: this.panX(), panY: this.panY() };
+  }
+
+  private finishMobileTap(id: string): void {
+    const node = this.doc().nodes.find((item) => item.id === id);
+    if (!node) return;
+    this.selection.set([id]);
+    if (!this.mobileEdit() || this.readOnly()) {
+      if (node.type === 'file') this.openCard(node, false);
+      return;
+    }
+    if (node.type === 'text') this.sheetDraft.set(node.text);
+    else if (node.type === 'group') this.sheetDraft.set(node.label || '');
+    else if (node.type === 'link') this.sheetDraft.set(node.url);
+    this.cardSheetId.set(id);
+  }
+
+  private clearLongPress(): void {
+    if (this.longTimer) clearTimeout(this.longTimer);
+    this.longTimer = null;
+  }
+
   protected pointerDown(event: PointerEvent): void {
+    if (this.platform.mobile()) {
+      this.mobilePointerDown(event);
+      return;
+    }
     if (event.button === 2) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -915,6 +1102,22 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected pointerMove(event: PointerEvent): void {
+    if (this.platform.mobile()) {
+      this.pointers.move(event.pointerId, event.clientX, event.clientY);
+      if (this.pointers.pinch && this.pointers.pinching) {
+        const pair = this.pointers.pair();
+        if (!pair) return;
+        const next = applyPinch(this.pointers.pinch, pointerDistance(pair[0], pair[1]), pointerMidpoint(pair[0], pair[1]), 0.05, 2.8);
+        this.zoom.set(next.zoom);
+        this.panX.set(next.panX);
+        this.panY.set(next.panY);
+        return;
+      }
+      if (this.longTimer && Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y) > 12) {
+        this.clearLongPress();
+        this.drag = { kind: 'pan', x: this.pressOrigin.x, y: this.pressOrigin.y, panX: this.panX(), panY: this.panY() };
+      }
+    }
     const drag = this.drag;
     if (!drag) return;
     const zoom = this.zoom();
@@ -953,6 +1156,33 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected pointerUp(event: PointerEvent): void {
+    if (this.platform.mobile()) {
+      const pinching = this.pointers.pinching;
+      this.pointers.up(event.pointerId);
+      if (pinching) {
+        this.drag = null;
+        this.clearLongPress();
+        return;
+      }
+      if (this.longTimer) {
+        const id = this.pressNodeId;
+        const moved = Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y);
+        this.clearLongPress();
+        if (id && moved < 12) {
+          this.drag = null;
+          this.finishMobileTap(id);
+          return;
+        }
+      }
+      if (this.pressNodeId && (!this.drag || this.drag.kind === 'pan') && Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y) < 12) {
+        const id = this.pressNodeId;
+        this.pressNodeId = null;
+        this.drag = null;
+        this.finishMobileTap(id);
+        return;
+      }
+      this.pressNodeId = null;
+    }
     const drag = this.drag;
     this.drag = null;
     this.marquee.set(null);
@@ -1355,6 +1585,12 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   private frameReadable(): void {
     const nodes = this.doc().nodes;
     if (!nodes.length) return;
+    const viewport = this.viewport()?.nativeElement;
+    if (this.platform.mobile()) {
+      if (viewport && viewport.clientHeight > 40) this.fit();
+      else this.pendingFrame = true;
+      return;
+    }
     const minX = Math.min(...nodes.map((node) => node.x));
     const minY = Math.min(...nodes.map((node) => node.y));
     this.zoom.set(1);

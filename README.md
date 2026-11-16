@@ -60,6 +60,28 @@ dotnet test
 cd web/mindspace-ui && npm test
 ```
 
+## Android
+
+The phone app wraps this UI with Capacitor. It is a debug-signed APK for sideloading, not a Play Store build.
+
+On a phone, or in a window narrower than 768px, Mindspace uses a separate layout: a setup screen for the server URL and access token, a home page, a page drawer, and a bottom navigation bar. A wider browser window keeps the desktop workspace. The installed app stores the token in the Android keystore. The default server is `https://mindspace-vault.onrender.com`.
+
+The API allows the Capacitor origins (`https://localhost`, `http://localhost`, `capacitor://localhost`) and still requires the bearer token. Deploy this server change before expecting the APK to reach the public site.
+
+GitHub Actions builds `mindspace.apk` on pull requests and on `main`. Pushes to `main` also attach it to a release tagged `mobile-v<run_number>`.
+
+To build it locally:
+
+```bash
+cd web/mindspace-ui
+npm ci
+npm run android:debug
+```
+
+The APK is `web/mindspace-ui/android/app/build/outputs/apk/debug/app-debug.apk`. Copy it to the phone and allow installs from unknown apps. The first screen asks for the server URL and the access token (`ADMIN_TOKEN` or a personal token).
+
+`npm test` is the UI unit suite. `npm run test:mobile` runs the phone-size Playwright checks.
+
 ## Server vaults
 
 The web app stores the token in `localStorage` under `mindspace-token`. A token saved by the previous UI is copied across on the first visit. Writes send `If-Match` with the file revision. If something else changed the file while you were typing, the status bar offers **Reload** or **Keep mine**. An open note picks up changes for that vault about every 2.5 seconds.

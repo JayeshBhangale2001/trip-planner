@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>Mindspace</title>
     <base href="/" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="description" content="Mindspace is a vault for Markdown notes and canvases, with server vaults an assistant can edit." />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="site.webmanifest" />
@@ -17,6 +17,7 @@
           localStorage.removeItem(from);
         }
         document.documentElement.dataset.theme = localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark';
+        if (window.matchMedia('(max-width: 767px)').matches) document.documentElement.classList.add('mobile-shell');
         var accent = localStorage.getItem('mindspace-accent');
         if (accent) document.documentElement.style.setProperty('--accent', accent);
       })();

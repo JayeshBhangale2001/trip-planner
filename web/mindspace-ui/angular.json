@@ -55,6 +55,7 @@
             "styles": [
               "src/styles.scss",
               "src/mindspace.scss",
+              "src/mobile.scss",
               "node_modules/katex/dist/katex.min.css"
             ]
           },
