@@ -92,7 +92,7 @@ Canvas features:
 - Canvas on a phone starts read-only. Edit turns on dragging, the corner handle, edge dots, and the add button. A short tap in edit mode opens the card in a bottom sheet. A long press drags it. One finger pans and two fingers pinch, using pointer events.
 - Graph and mind map use the same pinch and pan. A tap on a graph node or mind-map node opens the note. Mind-map nodes are at least 52px tall on a phone. Reparenting a mind-map node by dragging stays on the desktop, where a precise pointer is available.
 - Android back closes a sheet or the page drawer first, then walks the page history, then leaves the app. The hardware back event is the Capacitor `backButton`.
-- The GitHub workflow builds a debug APK on pull requests and on pushes to `main`, uploads it as an artifact, and on `main` also publishes it on a release tagged `mobile-v<run_number>`.
+- The GitHub workflow builds a debug APK on pull requests and on pushes to `main`, uploads it as an artifact, and on `main` also publishes it on a release tagged `mobile-v<run_number>`. The runner already has an Android SDK. The workflow installs platform 35 and build-tools 35 and 34 itself. `android-actions/setup-android` still asks for the removed `tools` package, so it is not used.
 - App id is `app.mindspace.mobile`. The icon and splash are the four-colour mark from `favicon.svg` on `#1e1e1e`. Cleartext HTTP is allowed so a token can point at a local server; the default server is HTTPS.
 
 ## What stayed the same
