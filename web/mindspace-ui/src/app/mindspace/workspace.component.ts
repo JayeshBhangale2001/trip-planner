@@ -1,3 +1,4 @@
+import { ImageViewComponent } from './image-view.component';
 import { Component, HostListener, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
@@ -69,7 +70,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
@@ -220,7 +221,9 @@ interface ToastNote {
                       }
                       <div class="note-split">
                         <div class="note-editor">
-                          @if (file.mode === 'read') {
+                          @if (isImagePath(file.path)) {
+                            <app-image-view [path]="file.path" />
+                          } @else if (file.mode === 'read') {
                             <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
                           } @else {
                             <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
@@ -421,6 +424,7 @@ export class WorkspaceComponent {
   protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
+  protected readonly isImagePath = isImagePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isCanvasPath = isCanvasPath;
   protected readonly stem = stem;

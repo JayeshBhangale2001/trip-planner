@@ -1,3 +1,4 @@
+import { ImageViewComponent } from './image-view.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -29,7 +30,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup" data-testid="mobile-setup">
@@ -156,8 +157,8 @@ interface TreeRow {
                   <div class="read-surface" data-testid="note-body" (click)="startEdit($event)">
                     <app-reading [path]="current" (openLink)="followLink($event)" />
                   </div>
-                } @else if (isImagePath(current) && imageUrl(); as src) {
-                  <img class="page-image" [src]="src" [alt]="label(current)" />
+                } @else if (isImagePath(current)) {
+                  <app-image-view [path]="current" />
                 } @else {
                   <pre class="plain">{{ vault.text(current) }}</pre>
                 }
@@ -513,9 +514,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     return this.vault.urls()[cover] ?? null;
   }
 
-  protected imageUrl(): string | null {
-    return this.vault.urls()[this.path()] ?? null;
-  }
 
   protected async saveSetup(event: Event): Promise<void> {
     event.preventDefault();
@@ -801,7 +799,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     const file = this.route.snapshot.paramMap.get('file') ?? '';
     const view = this.route.snapshot.queryParamMap.get('view');
     this.path.set(file);
-    if (file && isImagePath(file)) void this.vault.ensureUrl(file);
     if (view === 'search' || view === 'settings' || view === 'graph') this.screen.set(view);
     else if (view === 'mind') this.screen.set('mind');
     else if (file) this.screen.set('page');

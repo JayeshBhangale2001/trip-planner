@@ -115,3 +115,8 @@ Canvas features:
 - Mobile/Capacitor retains the existing View/Edit distinction. Empty-background drags pan in both modes; cards drag in Edit mode and taps open their existing sheet/action. Two-finger pinch uses viewport-relative coordinates so the world point at the moving pinch center stays anchored even below headers. Starting a pinch cancels any in-progress card move; lifting fingers does not open a sheet. Pointer cancellation rolls back edits.
 - Navigation preserves selection and does not save canvas content. Dragging a background does not create cards; background double-click still creates a card when it is an intentional click sequence. Synthetic click/double-click events immediately following a pan/pinch are suppressed.
 - No deployment or merge is part of this change. The Render site remains on `main` until the owner reviews and merges the PR. Screenshots use the bundled Welcome vault, with no server credentials or personal vault data.
+
+## Image attachment previews
+
+- PNG/JPG (including uppercase extensions and filenames containing spaces) and the other recognized image formats open in a shared image viewer on desktop and mobile. They are never loaded into the Markdown editor. Markdown and canvas keep their existing renderers.
+- Image bytes use the existing vault driver and object URLs, so server authentication and local/zip vault access remain the same. Loading, successful decoding, read failures and damaged-image errors have explicit UI states; failed reads offer Retry. Previews fit the available width without stretching small images.
