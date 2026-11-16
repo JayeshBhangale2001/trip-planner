@@ -79,7 +79,7 @@ type Drag =
         <div
           #viewport
           class="canvas-viewport"
-          [class.is-panning]="space"
+          [class.is-panning]="panning()" [class.pan-anywhere]="space"
           (pointerdown)="pointerDown($event)"
           (pointermove)="pointerMove($event)"
           (pointerup)="pointerUp($event)"
@@ -425,7 +425,6 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   protected readonly sheetDraft = signal('');
   protected readonly addSheet = signal(false);
   protected readonly addMode = signal<'menu' | 'notes' | 'link'>('menu');
-  private longTimer: ReturnType<typeof setTimeout> | null = null;
   private pressOrigin = { x: 0, y: 0 };
   private pressNodeId: string | null = null;
   protected readonly slide = signal(0);
@@ -436,6 +435,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   protected readonly handlesList: ResizeHandle[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
   protected readonly swatches = ['1', '2', '3', '4', '5', '6'];
   protected space = false;
+  protected readonly panning = signal(false);
+  private suppressClickUntil = 0;
   private drag: Drag | null = null;
   private beforeDrag: CanvasFile | null = null;
   private history: CanvasFile[] = [];
@@ -948,6 +949,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected selectEdge(id: string, event: PointerEvent): void {
+    if (this.space || event.button === 1) return;
     event.stopPropagation();
     this.selectedEdge.set(id);
     this.selection.set([]);
@@ -962,10 +964,15 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const viewport = this.viewport()?.nativeElement;
     viewport?.setPointerCapture?.(event.pointerId);
-    this.pointers.down(event.pointerId, event.clientX, event.clientY);
+    const bounds = viewport?.getBoundingClientRect();
+    this.pointers.down(event.pointerId, event.clientX - (bounds?.left ?? 0), event.clientY - (bounds?.top ?? 0));
     if (this.pointers.pinching) {
-      this.clearLongPress();
+      if (this.beforeDrag) this.doc.set(this.beforeDrag);
+      this.beforeDrag = null;
       this.drag = null;
+      this.pressNodeId = null;
+      this.panning.set(false);
+      this.suppressClickUntil = Date.now() + 600;
       const pair = this.pointers.pair();
       if (!pair) return;
       const center = pointerMidpoint(pair[0], pair[1]);
@@ -980,13 +987,13 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
+    if (!(target instanceof Element)) return;
     if (target.closest('.mobile-canvas-tools, .sheet, .sheet-backdrop, .canvas-search, textarea, input, .card-actions, .card-editor, .cm-host')) return;
     viewport?.focus();
     const node = target.closest('[data-node]') as HTMLElement | null;
     const id = node?.dataset['node'] ?? null;
-    const port = target.dataset['port'] as CanvasSide | undefined;
-    const handle = target.dataset['resize'] as ResizeHandle | undefined;
+    const port = target.getAttribute('data-port') as CanvasSide | null;
+    const handle = target.getAttribute('data-resize') as ResizeHandle | null;
     if (port && id && !this.readOnly()) {
       this.drag = { kind: 'link', id, side: port, x: event.clientX, y: event.clientY };
       event.preventDefault();
@@ -1003,22 +1010,18 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     this.pressOrigin = { x: event.clientX, y: event.clientY };
     this.pressNodeId = id;
     if (id && this.mobileEdit() && !this.readOnly()) {
-      this.longTimer = setTimeout(() => {
-        this.longTimer = null;
-        if (!this.selection().includes(id)) this.selection.set([id]);
-        const moving = expandMoving(this.doc().nodes, this.selection());
-        const starts = new Map(moving.map((item) => {
-          const current = this.doc().nodes.find((entry) => entry.id === item);
-          return current ? [item, { x: current.x, y: current.y }] as const : null;
-        }).filter((entry): entry is readonly [string, { x: number; y: number }] => !!entry));
-        this.beforeDrag = structuredClone(this.doc());
-        this.drag = { kind: 'move', x: this.pressOrigin.x, y: this.pressOrigin.y, starts };
-      }, 420);
+      if (!this.selection().includes(id)) this.selection.set([id]);
+      const moving = expandMoving(this.doc().nodes, this.selection());
+      const starts = new Map(moving.map(item => {
+        const current = this.doc().nodes.find(entry => entry.id === item)!;
+        return [item, { x: current.x, y: current.y }] as const;
+      }));
+      this.beforeDrag = structuredClone(this.doc());
+      this.drag = { kind: 'move', x: event.clientX, y: event.clientY, starts };
+      event.preventDefault();
       return;
     }
-    if (!id && this.mobileEdit()) {
-      this.selection.set([]);
-    }
+    this.panning.set(true);
     this.drag = { kind: 'pan', x: event.clientX, y: event.clientY, panX: this.panX(), panY: this.panY() };
   }
 
@@ -1036,11 +1039,6 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     this.cardSheetId.set(id);
   }
 
-  private clearLongPress(): void {
-    if (this.longTimer) clearTimeout(this.longTimer);
-    this.longTimer = null;
-  }
-
   protected pointerDown(event: PointerEvent): void {
     if (this.platform.mobile()) {
       this.mobilePointerDown(event);
@@ -1048,25 +1046,28 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     }
     if (event.button === 2) return;
     const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar, textarea, input, .card-actions, .card-editor, .cm-host')) return;
+    if (!(target instanceof Element)) return;
+    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar')) return;
+    if (!this.space && event.button !== 1 && target.closest('textarea, input, .card-actions, .card-editor, .cm-host')) return;
     this.menu.set(null);
     this.viewport()?.nativeElement.focus();
     const node = target.closest('[data-node]') as HTMLElement | null;
     const id = node?.dataset['node'] ?? null;
-    if ((this.space || event.button === 1) && !target.dataset['port']) {
+    this.viewport()?.nativeElement.setPointerCapture?.(event.pointerId);
+    if (this.space || event.button === 1 || (!id && !event.shiftKey && event.button === 0)) {
+      this.panning.set(true);
       this.drag = { kind: 'pan', x: event.clientX, y: event.clientY, panX: this.panX(), panY: this.panY() };
       event.preventDefault();
       return;
     }
     if (event.button !== 0) return;
-    const port = target.dataset['port'] as CanvasSide | undefined;
+    const port = target.getAttribute('data-port') as CanvasSide | null;
     if (port && id && !this.readOnly()) {
       this.drag = { kind: 'link', id, side: port, x: event.clientX, y: event.clientY };
       event.preventDefault();
       return;
     }
-    const handle = target.dataset['resize'] as ResizeHandle | undefined;
+    const handle = target.getAttribute('data-resize') as ResizeHandle | null;
     if (handle && id && !this.readOnly()) {
       const current = this.doc().nodes.find((item) => item.id === id);
       if (!current) return;
@@ -1103,7 +1104,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
 
   protected pointerMove(event: PointerEvent): void {
     if (this.platform.mobile()) {
-      this.pointers.move(event.pointerId, event.clientX, event.clientY);
+      const bounds = this.viewport()?.nativeElement.getBoundingClientRect();
+      this.pointers.move(event.pointerId, event.clientX - (bounds?.left ?? 0), event.clientY - (bounds?.top ?? 0));
       if (this.pointers.pinch && this.pointers.pinching) {
         const pair = this.pointers.pair();
         if (!pair) return;
@@ -1112,10 +1114,6 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
         this.panX.set(next.panX);
         this.panY.set(next.panY);
         return;
-      }
-      if (this.longTimer && Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y) > 12) {
-        this.clearLongPress();
-        this.drag = { kind: 'pan', x: this.pressOrigin.x, y: this.pressOrigin.y, panX: this.panX(), panY: this.panY() };
       }
     }
     const drag = this.drag;
@@ -1156,28 +1154,32 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected pointerUp(event: PointerEvent): void {
+    this.panning.set(false);
+    if (event.type === 'pointercancel') {
+      this.pointers.up(event.pointerId);
+      if (this.beforeDrag) this.doc.set(this.beforeDrag);
+      this.beforeDrag = null;
+      this.drag = null;
+      this.pressNodeId = null;
+      this.marquee.set(null);
+      this.draft.set(null);
+      return;
+    }
     if (this.platform.mobile()) {
       const pinching = this.pointers.pinching;
       this.pointers.up(event.pointerId);
-      if (pinching) {
+      if (pinching) this.suppressClickUntil = Date.now() + 500;
+      if (pinching || this.suppressClickUntil > Date.now() && !this.drag) {
+        this.pressNodeId = null;
         this.drag = null;
-        this.clearLongPress();
         return;
       }
-      if (this.longTimer) {
-        const id = this.pressNodeId;
-        const moved = Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y);
-        this.clearLongPress();
-        if (id && moved < 12) {
-          this.drag = null;
-          this.finishMobileTap(id);
-          return;
-        }
-      }
-      if (this.pressNodeId && (!this.drag || this.drag.kind === 'pan') && Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y) < 12) {
+      if (this.pressNodeId && (!this.drag || this.drag.kind === 'pan' || this.drag.kind === 'move') && Math.hypot(event.clientX - this.pressOrigin.x, event.clientY - this.pressOrigin.y) < 12) {
         const id = this.pressNodeId;
         this.pressNodeId = null;
         this.drag = null;
+        if (this.beforeDrag) this.doc.set(this.beforeDrag);
+        this.beforeDrag = null;
         this.finishMobileTap(id);
         return;
       }
@@ -1189,6 +1191,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     this.draft.set(null);
     if (!drag) return;
     const distance = Math.hypot(event.clientX - drag.x, event.clientY - drag.y);
+    if (drag.kind === 'pan' && distance >= 3) this.suppressClickUntil = Date.now() + 400;
     const kind: GestureKind = drag.kind === 'move' && distance < 3 ? 'select' : drag.kind;
     if (drag.kind === 'link') {
       if (!gestureWrites('link', distance) || this.readOnly()) return;
@@ -1244,6 +1247,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected doubleClick(event: MouseEvent): void {
+    if (Date.now() < this.suppressClickUntil || this.space || event.shiftKey) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     const nodeEl = target.closest('[data-node]') as HTMLElement | null;
@@ -1266,6 +1270,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   protected click(event: MouseEvent): void {
+    if (Date.now() < this.suppressClickUntil) { event.preventDefault(); return; }
     const target = event.target;
     if (!(target instanceof Element)) return;
     const anchor = target.closest('a');
@@ -1416,6 +1421,18 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     else if (event.key === 'ArrowUp') this.focusNeighbor(0, -1);
     else if (event.key === 'ArrowDown') this.focusNeighbor(0, 1);
   }
+
+  @HostListener('document:keydown', ['$event'])
+  protected spaceDown(event: KeyboardEvent): void {
+    if (this.presenting() || !this.host.nativeElement.contains(document.activeElement) && !this.host.nativeElement.matches(':hover')) return;
+    if (event.code !== 'Space' || event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+    // Other panes retain their keyboard shortcuts; only handle Space for this visible canvas.
+    this.space = true;
+    event.preventDefault();
+  }
+
+  @HostListener('window:blur')
+  protected releaseSpace(): void { this.space = false; }
 
   @HostListener('window:keyup', ['$event'])
   protected onKeyUp(event: KeyboardEvent): void {

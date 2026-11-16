@@ -1,3 +1,4 @@
+import { compileGraphQuery } from './lib/graph-query';
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, NgZone, OnDestroy, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { GraphSettingsService } from './graph-settings.service';
@@ -56,7 +57,18 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
             <section>
               <button type="button" class="graph-section" (click)="toggleSection('filters')" [attr.aria-expanded]="settings.state().sections.filters">{{ settings.state().sections.filters ? '▾' : '▸' }} Filters</button>
               @if (settings.state().sections.filters) {
-                <label class="graph-search"><input data-testid="graph-search" type="search" placeholder="path: tag: file:" [value]="settings.state().query" (input)="onQuery($event)" /></label>
+                <label class="graph-search"><input data-testid="graph-search" type="search" aria-label="Graph filter query" [attr.aria-invalid]="!!queryError(settings.state().query)" placeholder="Words, tag:, path:, content:" [value]="settings.state().query" (input)="onQuery($event)" /></label>
+                <button type="button" class="graph-query-help" (click)="queryHelp.set(!queryHelp())" [attr.aria-expanded]="queryHelp()" [attr.aria-controls]="'graph-query-help-' + scope()">Search syntax ?</button>
+                @if (queryHelp()) {
+                  <div [id]="'graph-query-help-' + scope()" class="graph-query-help-text" role="note">
+                    Spaces mean AND. OR (any case) matches either side. AND binds before OR; use (parentheses) to group. - excludes a term or group. Use "exact words" for phrases.
+                    <br />tag:#travel includes travel/himachal. path:Projects/ or path:"My Folder" searches paths. file:name searches filenames. line: or content: searches body text. Bare words search filename or body. Matching ignores case.
+                    <br />Example: (tag:#trip OR tag:#work) path:Notes -draft
+                  </div>
+                }
+                @if (queryError(settings.state().query); as error) {
+                  <p class="graph-query-error" role="status">{{ error }}</p>
+                }
                 <label class="graph-check"><span>Tags</span><input type="checkbox" role="switch" [checked]="settings.state().showTags" (change)="onCheck('showTags', $event)" /></label>
                 <label class="graph-check"><span>Attachments</span><input type="checkbox" role="switch" [checked]="settings.state().showAttachments" (change)="onCheck('showAttachments', $event)" /></label>
                 <label class="graph-check"><span>Existing files only</span><input type="checkbox" role="switch" [checked]="settings.state().existingFilesOnly" (change)="onCheck('existingFilesOnly', $event)" /></label>
@@ -69,10 +81,14 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
                 @for (group of settings.state().groups; track group.id) {
                   <div class="graph-group">
                     <input type="color" aria-label="Group color" [value]="group.color" (input)="onGroupColor(group.id, $event)" />
-                    <input type="text" placeholder="tag:#topic or path:folder" [value]="group.query" (input)="onGroupQuery(group.id, $event)" />
+                    <input type="text" aria-label="Group query" [attr.aria-invalid]="!!queryError(group.query)" placeholder="tag:#topic OR path:folder" [value]="group.query" (input)="onGroupQuery(group.id, $event)" />
                     <button type="button" (click)="removeGroup(group.id)" aria-label="Remove group">×</button>
                   </div>
+                  @if (queryError(group.query); as error) {
+                    <p class="graph-query-error" role="status">{{ error }}</p>
+                  }
                 }
+                <p class="quiet">First matching group sets the color.</p>
                 <button type="button" class="graph-add" (click)="addGroup()">New group</button>
               }
             </section>
@@ -117,6 +133,8 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   protected readonly settings = inject(GraphSettingsService);
   private readonly base = computed(() => buildGraph(this.vault.texts(), this.vault.filePaths()));
   private readonly sim = new GraphSimulation();
+  protected readonly queryHelp = signal(false);
+  protected queryError(query: string): string | null { return compileGraphQuery(query).error; }
   protected readonly panelOpen = signal(true);
   protected readonly notice = signal('');
   protected readonly summary = signal('');
@@ -467,9 +485,9 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       this.summary.set('');
       return;
     }
-    const ids = new Set(model.nodes.filter((node) => this.shown(node)).map((node) => node.id));
+    const ids = new Set(model.nodes.map((node) => node.id));
     const links = model.links.filter((link) => ids.has(link.source) && ids.has(link.target)).length;
-    this.summary.set(`${ids.size} nodes · ${links} links`);
+    this.summary.set(`${ids.size} matching nodes · ${links} links`);
   }
 
   private shown(node: DisplayNode): boolean {

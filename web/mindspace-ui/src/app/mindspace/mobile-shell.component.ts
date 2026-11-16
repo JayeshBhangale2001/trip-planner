@@ -462,6 +462,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   @HostListener('document:pointerdown', ['$event'])
   protected edgeStart(event: PointerEvent): void {
+    this.edgeOrigin = 0;
+    if (event.target instanceof Element && event.target.closest('.stage-screen')) return;
     if (!this.vault.ready() || this.drawer() || event.clientX > 24) return;
     this.edgeOrigin = event.clientX;
   }
@@ -474,6 +476,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     }
   }
 
+  @HostListener('document:pointercancel')
   @HostListener('document:pointerup')
   protected edgeEnd(): void {
     this.edgeOrigin = 0;
@@ -754,6 +757,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected pullStart(event: TouchEvent): void {
+    this.pulling = false;
+    if (event.target instanceof Element && event.target.closest('.stage-screen')) return;
     const scroller = event.currentTarget;
     if (!(scroller instanceof HTMLElement) || scroller.scrollTop > 0) return;
     this.pulling = true;

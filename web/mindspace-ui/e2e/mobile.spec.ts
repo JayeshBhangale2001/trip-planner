@@ -47,7 +47,7 @@ test.describe('phone layout', () => {
       const urlBox = await page.getByTestId('server-url').boundingBox();
       expect(urlBox?.height ?? 0).toBeGreaterThanOrEqual(48);
       expect(await contrast(page, '[data-testid="setup-title"]')).toBeGreaterThanOrEqual(4.5);
-      if (viewport.width === 360) await page.screenshot({ path: '/opt/cursor/artifacts/setup.png' });
+      if (viewport.width === 360) await page.screenshot({ path: 'test-results/screenshots/setup.png' });
 
       await page.evaluate(() => { document.documentElement.style.fontSize = '22px'; });
       const scaled = await page.getByTestId('setup-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
@@ -60,13 +60,13 @@ test.describe('phone layout', () => {
       const nav = await page.getByTestId('nav-home').boundingBox();
       expect(nav?.height ?? 0).toBeGreaterThanOrEqual(48);
       await expect(page.getByTestId('recent-list')).toContainText('Welcome');
-      if (viewport.width === 412) await page.screenshot({ path: '/opt/cursor/artifacts/home.png' });
+      if (viewport.width === 412) await page.screenshot({ path: 'test-results/screenshots/home.png' });
 
       await page.getByTestId('open-drawer').click();
       await expect(page.getByTestId('page-drawer')).toBeVisible();
       const tree = await page.getByTestId('tree-item').first().boundingBox();
       expect(tree?.height ?? 0).toBeGreaterThanOrEqual(48);
-      if (viewport.width === 360) await page.screenshot({ path: '/opt/cursor/artifacts/drawer.png' });
+      if (viewport.width === 360) await page.screenshot({ path: 'test-results/screenshots/drawer.png' });
       await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
       await expect(page.getByTestId('page-title')).toHaveValue('Welcome');
@@ -81,7 +81,7 @@ test.describe('phone layout', () => {
       await expect(page.getByTestId('format-bar')).toBeVisible();
       const slashRow = await page.getByTestId('slash-menu').locator('.sheet-row').first().boundingBox();
       expect(slashRow?.height ?? 0).toBeGreaterThanOrEqual(48);
-      if (viewport.width === 412) await page.screenshot({ path: '/opt/cursor/artifacts/editor-slash.png' });
+      if (viewport.width === 412) await page.screenshot({ path: 'test-results/screenshots/editor-slash.png' });
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('slash-menu')).toHaveCount(0);
 
@@ -94,7 +94,7 @@ test.describe('phone layout', () => {
       await expect(page.getByTestId('canvas-add')).toBeVisible();
       await expect(page.getByTestId('canvas-fit')).toBeVisible();
       await expect(page.getByTestId('canvas-minimap')).toBeVisible();
-      if (viewport.width === 360) await page.screenshot({ path: '/opt/cursor/artifacts/canvas-edit.png' });
+      if (viewport.width === 360) await page.screenshot({ path: 'test-results/screenshots/canvas-edit.png' });
 
       await page.goBack({ waitUntil: 'commit' });
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
@@ -119,5 +119,5 @@ test('light theme keeps readable text', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   expect(await contrast(page, '[data-testid="setup-title"]')).toBeGreaterThanOrEqual(4.5);
-  await page.screenshot({ path: '/opt/cursor/artifacts/setup-light.png' });
+  await page.screenshot({ path: 'test-results/screenshots/setup-light.png' });
 });
