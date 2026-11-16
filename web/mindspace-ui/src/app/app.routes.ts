@@ -13,7 +13,7 @@ export function vaultMatcher(segments: UrlSegment[]): UrlMatchResult | null {
 }
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', loadComponent: () => import('./mindspace/workspace.component').then(m => m.WorkspaceComponent) },
-  { matcher: vaultMatcher, loadComponent: () => import('./mindspace/workspace.component').then(m => m.WorkspaceComponent) },
+  { path: '', pathMatch: 'full', loadComponent: () => import('./mindspace/shell.component').then(m => m.ShellComponent) },
+  { matcher: vaultMatcher, loadComponent: () => import('./mindspace/shell.component').then(m => m.ShellComponent) },
   { path: '**', redirectTo: '' }
 ];

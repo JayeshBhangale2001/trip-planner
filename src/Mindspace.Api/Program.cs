@@ -19,6 +19,16 @@ if (!string.IsNullOrWhiteSpace(port))
 builder.Services.AddMindspace(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("capacitor", policy =>
+    {
+        policy.SetIsOriginAllowed(CapacitorCors.IsAllowed)
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .WithExposedHeaders("X-Revision", "ETag");
+    });
+});
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
@@ -61,6 +71,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
     await context.Response.WriteAsJsonAsync(new { title, status });
 }));
 
+app.UseCors("capacitor");
 app.UseMiddleware<BearerAuthMiddleware>();
 
 var spaDist = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "web", "mindspace-ui", "dist", "mindspace-ui", "browser"));

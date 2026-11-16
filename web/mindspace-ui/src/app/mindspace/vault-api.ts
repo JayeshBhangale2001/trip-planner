@@ -1,4 +1,5 @@
 import { AuthService } from './auth.service';
+import { resolveApiUrl } from './lib/server-config';
 
 export class VaultConflict extends Error {
   constructor(
@@ -168,7 +169,7 @@ export class VaultApi {
     const token = this.auth.token();
     const headers = new Headers(init.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    const response = await fetch(url, { ...init, headers });
+    const response = await fetch(resolveApiUrl(url), { ...init, headers });
     if (response.status === 401) throw new Error('That token was not accepted. Use ADMIN_TOKEN or a personal access token.');
     if (response.status === 409) return response;
     if (!response.ok) {

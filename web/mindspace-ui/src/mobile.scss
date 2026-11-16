@@ -1,0 +1,381 @@
+/* Phone layout. These rules apply only while html.mobile-shell is set, so the desktop workspace keeps its sizes. */
+
+html.mobile-shell {
+  font-size: 100%;
+  --keyboard-inset: 0px;
+  --nav-height: calc(64px + env(safe-area-inset-bottom));
+}
+
+html.mobile-shell body,
+html.mobile-shell app-root {
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+app-mobile-shell { display: block; height: 100%; }
+
+.mobile-app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--stage);
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  padding-top: env(safe-area-inset-top);
+}
+
+.mobile-app h1 {
+  font-size: 1.7rem;
+  line-height: 1.2;
+  margin: 0 0 0.6rem;
+}
+
+.mobile-app h2 {
+  font-size: 1.15rem;
+  margin: 1.1rem 0 0.4rem;
+}
+
+.mobile-app .lede,
+.mobile-app .quiet { color: var(--muted); font-size: 1rem; }
+
+.mobile-app input,
+.mobile-app textarea,
+.mobile-app select {
+  min-height: 48px;
+  font-size: 1.05rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  width: 100%;
+}
+
+.mobile-app button.primary,
+.mobile-app .quiet-btn,
+.mobile-app .danger-btn,
+.sheet button.primary,
+.sheet .quiet-btn {
+  min-height: 48px;
+  font-size: 1.05rem;
+  border-radius: 14px;
+  border: 0;
+  padding: 0.7rem 1rem;
+  width: 100%;
+  cursor: pointer;
+}
+
+.mobile-app button.primary,
+.sheet button.primary { background: var(--accent); color: white; font-weight: 700; }
+.quiet-btn { background: transparent; color: var(--accent); }
+.danger-btn, .sheet-row.danger { color: var(--danger); }
+.error { color: var(--danger); }
+
+.setup { padding: 1.25rem 1.1rem 2rem; overflow: auto; }
+.setup form, .settings form { display: grid; gap: 0.35rem; }
+.setup label, .settings label { margin-top: 0.8rem; font-size: 0.95rem; }
+
+.mobile-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.icon-hit {
+  min-width: 48px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 12px;
+}
+.icon-hit .ico svg { width: 24px; height: 24px; }
+.icon-hit.active { color: var(--accent); background: var(--accent-soft); }
+
+.vault-chip {
+  flex: 1;
+  min-height: 48px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.mobile-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(var(--keyboard-inset) + 8px); }
+.home, .search-screen, .settings, .page { padding: 1rem 1rem 5.5rem; }
+.stage-screen { height: 100%; min-height: 0; position: relative; }
+.stage-screen app-canvas-view,
+.stage-screen app-graph-view,
+.stage-screen app-mind-map { display: block; height: 100%; }
+.stage-screen .canvas-view,
+.stage-screen .graph-view,
+.stage-screen .mind-map { height: 100%; }
+
+html.mobile-shell .search-launch,
+html.mobile-shell .row,
+html.mobile-shell .tree-item,
+html.mobile-shell .sheet-row,
+html.mobile-shell .theme-row button,
+html.mobile-shell .meta-actions button,
+html.mobile-shell .emoji-row button {
+  min-height: 48px;
+  font-size: 1.05rem;
+}
+
+.search-launch {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 14px;
+  padding: 0.75rem 1rem;
+}
+
+html.mobile-shell .row,
+html.mobile-shell .tree-item,
+html.mobile-shell .sheet-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 8px;
+}
+html.mobile-shell .row + .row,
+html.mobile-shell .tree-item + .tree-item { margin-top: 4px; }
+html.mobile-shell .row small,
+html.mobile-shell .sheet-row small { color: var(--muted); font-size: 0.95rem; }
+html.mobile-shell .row-title { font-size: 1.08rem; font-weight: 650; }
+.tree-item { flex-direction: row; }
+
+.theme-row, .meta-actions, .emoji-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-row button, .meta-actions button, .emoji-row button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 0.4rem 0.9rem;
+}
+.theme-row button.active { background: var(--accent); color: white; border-color: var(--accent); }
+.emoji-row button { min-width: 48px; font-size: 1.4rem; }
+
+.page-title {
+  font-size: 1.7rem;
+  font-weight: 650;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0.2rem 0 !important;
+  min-height: 48px;
+}
+.title-row { display: flex; align-items: center; gap: 8px; }
+.title-row .page-title { flex: 1; }
+
+.cover {
+  position: relative;
+  min-height: 120px;
+  margin: -1rem -1rem 0.8rem;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+.cover img { width: 100%; height: 160px; object-fit: cover; display: block; }
+.cover-icon { position: absolute; left: 16px; bottom: 12px; font-size: 2rem; }
+
+.read-surface { padding-top: 0.4rem; }
+html.mobile-shell .markdown-rendered,
+html.mobile-shell .reading { font-size: 1.05rem; line-height: 1.55; }
+html.mobile-shell .markdown-rendered h1 { font-size: 1.7rem; }
+html.mobile-shell .properties { margin: 0.4rem 0 0.8rem; font-size: 1rem; }
+html.mobile-shell .prop-toggle { min-height: 48px; font-size: 1rem; color: var(--ink); }
+html.mobile-shell .property input { min-height: 48px; }
+
+.format-bar {
+  position: sticky;
+  bottom: var(--keyboard-inset);
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  z-index: 5;
+}
+.format-bar button {
+  min-width: 48px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sidebar);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  min-height: var(--nav-height);
+  padding: 4px 6px env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+.bottom-nav button {
+  min-height: 48px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.8rem;
+  border-radius: 12px;
+}
+.bottom-nav button.active { color: var(--accent); background: var(--accent-soft); }
+.bottom-nav .ico svg { width: 22px; height: 22px; }
+
+html.keyboard-open .bottom-nav,
+html.keyboard-open .fab { display: none; }
+html.keyboard-open .format-bar { padding-bottom: 6px; }
+
+.fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--nav-height) + var(--keyboard-inset) + 12px);
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  border: 0;
+  background: var(--accent);
+  color: white;
+  font-size: 2rem;
+  line-height: 1;
+  box-shadow: var(--shadow);
+  z-index: 6;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+}
+.drawer {
+  width: min(88vw, 360px);
+  height: 100%;
+  margin-right: auto;
+  background: var(--sidebar);
+  color: var(--ink);
+  padding: calc(8px + env(safe-area-inset-top)) 8px 16px;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+.drawer header, .sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-size: 1.15rem;
+}
+.sheet {
+  width: 100%;
+  max-height: 78vh;
+  overflow: auto;
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 18px 18px 0 0;
+  padding: 8px 12px calc(16px + env(safe-area-inset-bottom));
+  box-shadow: var(--shadow);
+}
+.sheet textarea { min-height: 140px; }
+
+.pull-label { text-align: center; color: var(--muted); margin: 0; padding: 8px; }
+.page-image, .plain { width: 100%; }
+.plain { white-space: pre-wrap; font-size: 1rem; }
+
+html.mobile-shell .canvas-dock { display: none; }
+html.mobile-shell .canvas-viewport { touch-action: none; }
+html.mobile-shell .resize-handle { display: none; }
+html.mobile-shell .handle-se {
+  display: block;
+  width: 48px;
+  height: 48px;
+  right: -18px;
+  bottom: -18px;
+}
+html.mobile-shell .port { width: 44px; height: 44px; }
+html.mobile-shell .port-top { top: -22px; left: calc(50% - 22px); }
+html.mobile-shell .port-bottom { bottom: -22px; left: calc(50% - 22px); }
+html.mobile-shell .port-left { left: -22px; top: calc(50% - 22px); }
+html.mobile-shell .port-right { right: -22px; top: calc(50% - 22px); }
+
+.mobile-canvas-tools {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+}
+.mobile-canvas-tools button {
+  flex: 1;
+  min-height: 48px;
+  min-width: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.mobile-canvas-tools button.active { background: var(--accent); color: white; }
+
+html.mobile-shell .graph-view canvas { touch-action: none; }
+html.mobile-shell .graph-launcher {
+  width: 48px;
+  height: 48px;
+}
+html.mobile-shell .graph-panel {
+  left: 8px;
+  right: 8px;
+  top: auto;
+  bottom: 8px;
+  width: auto;
+  max-height: 55%;
+  font-size: 1rem;
+}
+html.mobile-shell .graph-panel .graph-section,
+html.mobile-shell .graph-panel button,
+html.mobile-shell .graph-panel label { min-height: 48px; font-size: 1rem; }
+html.mobile-shell .mind-map { touch-action: none; }
+html.mobile-shell .mind-dock { gap: 8px; padding: 8px; flex-wrap: nowrap; overflow-x: auto; }
+html.mobile-shell .mind-dock .icon-btn { width: 48px; height: 48px; }
+html.mobile-shell .mind-dock .ico svg { width: 22px; height: 22px; }
+html.mobile-shell .mind-label { font-size: 17px; line-height: 1.35; pointer-events: none; }
+html.mobile-shell .mind-title { font-size: 1rem; color: var(--ink); }
+
+html.mobile-shell .cm-content { font-size: 1.05rem; }
+html.mobile-shell .cm-editor { font-size: 17px; }

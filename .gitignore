@@ -14,6 +14,9 @@ web/mindspace-ui/public/demo-vault/
 web/mindspace-ui/public/demo-vault-manifest.json
 web/mindspace-ui/public/welcome-vault/
 web/mindspace-ui/public/welcome-vault-manifest.json
+web/mindspace-ui/test-results/
+web/mindspace-ui/playwright-report/
+web/mindspace-ui/blob-report/
 
 src/Mindspace.Api/wwwroot/*
 !src/Mindspace.Api/wwwroot/.gitkeep

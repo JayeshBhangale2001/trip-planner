@@ -18,6 +18,8 @@ import {
   type MindNode
 } from './lib/mindmap';
 import { stem } from './lib/paths';
+import { PointerSession, applyPinch, pointerDistance, pointerMidpoint } from './lib/pinch';
+import { PlatformService } from './platform.service';
 import { VaultService } from './vault.service';
 
 interface Box {
@@ -109,8 +111,8 @@ const ROOT_COLOR = '#8b909a';
                 <div class="mind-label" xmlns="http://www.w3.org/1999/xhtml" [innerHTML]="htmlFor(box.id)"></div>
               </foreignObject>
               @if (box.hasChildren) {
-                <g class="mind-fold" [attr.transform]="'translate(' + (box.w + 12) + ' ' + box.h / 2 + ')'" (click)="toggleFold($event, box.id)" (pointerdown)="$event.stopPropagation()">
-                  <circle r="11" class="mind-fold-hit" />
+                <g class="mind-fold" [attr.transform]="'translate(' + (box.w + (platform.mobile() ? 28 : 12)) + ' ' + box.h / 2 + ')'" (click)="toggleFold($event, box.id)" (pointerdown)="$event.stopPropagation()">
+                  <circle [attr.r]="platform.mobile() ? 22 : 11" class="mind-fold-hit" />
                   <circle r="8" [attr.fill]="box.color" />
                   <text class="mind-fold-label" y="3.5">{{ foldLabel(box) }}</text>
                 </g>
@@ -142,6 +144,8 @@ export class MindMapComponent implements OnDestroy {
   readonly activate = output<MindActivation & { path: string }>();
 
   private readonly vault = inject(VaultService);
+  protected readonly platform = inject(PlatformService);
+  private readonly pointers = new PointerSession();
   private readonly bridge = inject(MindMapBridge);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly mapEl = viewChild<ElementRef<HTMLElement>>('map');
@@ -161,7 +165,7 @@ export class MindMapComponent implements OnDestroy {
   protected readonly anim = signal(1);
 
   private readonly tree = computed(() => buildMindMap(this.vault.text(this.path()), stem(this.path())));
-  private readonly laid = computed(() => layoutTree(this.tree(), this.collapsed()));
+  private readonly laid = computed(() => layoutTree(this.tree(), this.collapsed(), 0, ROOT_COLOR, '', this.platform.mobile()));
   protected readonly flat = computed(() => flatten(this.laid()));
   protected readonly links = computed(() => linksOf(this.laid()));
   protected readonly html = computed(() => {
@@ -408,7 +412,16 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected down(event: PointerEvent): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    this.pointers.down(event.pointerId, event.clientX, event.clientY);
+    if (this.pointers.pinching) {
+      const pair = this.pointers.pair();
+      this.gesture = null;
+      if (!pair) return;
+      const center = pointerMidpoint(pair[0], pair[1]);
+      this.pointers.pinch = { distance: Math.max(1, pointerDistance(pair[0], pair[1])), zoom: this.scale(), panX: this.panX(), panY: this.panY(), cx: center.x, cy: center.y };
+      return;
+    }
     this.focusMap();
     const target = event.target;
     if (!(target instanceof Element) || target.closest('.mind-fold')) return;
@@ -416,7 +429,7 @@ export class MindMapComponent implements OnDestroy {
     const id = node?.getAttribute('data-id') ?? '';
     this.pressedId = id;
     this.gesture = {
-      kind: node ? 'node' : 'pan',
+      kind: node && !this.platform.mobile() ? 'node' : 'pan',
       id,
       x: event.clientX,
       y: event.clientY,
@@ -424,13 +437,23 @@ export class MindMapComponent implements OnDestroy {
       panY: this.panY(),
       moved: false
     };
-    if (!node) {
+    if (!node || this.platform.mobile()) {
       this.gesturing.set(true);
       (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
     }
   }
 
   protected move(event: PointerEvent): void {
+    this.pointers.move(event.pointerId, event.clientX, event.clientY);
+    if (this.pointers.pinch && this.pointers.pinching) {
+      const pair = this.pointers.pair();
+      if (!pair) return;
+      const next = applyPinch(this.pointers.pinch, pointerDistance(pair[0], pair[1]), pointerMidpoint(pair[0], pair[1]), 0.2, 2.8);
+      this.scale.set(next.zoom);
+      this.panX.set(next.panX);
+      this.panY.set(next.panY);
+      return;
+    }
     const gesture = this.gesture;
     if (!gesture) return;
     const distance = Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y);
@@ -451,6 +474,14 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected up(event: PointerEvent): void {
+    const pinching = this.pointers.pinching;
+    this.pointers.up(event.pointerId);
+    if (pinching) {
+      this.suppressClick = true;
+      this.gesture = null;
+      this.gesturing.set(false);
+      return;
+    }
     const gesture = this.gesture;
     const drop = this.dropTarget();
     const dragged = this.dragId;
@@ -459,6 +490,7 @@ export class MindMapComponent implements OnDestroy {
     this.dropTarget.set(null);
     this.gesturing.set(false);
     if (!gesture) return;
+    if (this.platform.mobile() && gesture.moved) this.suppressClick = true;
     if (gesture.kind === 'node' && gesture.moved) {
       this.suppressClick = true;
       if (dragged && drop) this.reparent(dragged, drop);
@@ -880,11 +912,11 @@ export class MindMapComponent implements OnDestroy {
   }
 }
 
-function layoutTree(node: MindNode, collapsed: Set<string>, depth = 0, color = ROOT_COLOR, parentId = ''): Box {
-  const size = measure(node.text);
+function layoutTree(node: MindNode, collapsed: Set<string>, depth = 0, color = ROOT_COLOR, parentId = '', roomy = false): Box {
+  const size = measure(node.text, roomy);
   const open = !collapsed.has(node.id) && node.children.length > 0;
   const children = open
-    ? node.children.map((child, index) => layoutTree(child, collapsed, depth + 1, depth === 0 ? BRANCHES[index % BRANCHES.length]! : color, node.id))
+    ? node.children.map((child, index) => layoutTree(child, collapsed, depth + 1, depth === 0 ? BRANCHES[index % BRANCHES.length]! : color, node.id, roomy))
     : [];
   const kids = children.reduce((sum, child) => sum + child.subtree, 0) + 16 * Math.max(0, children.length - 1);
   const subtree = Math.max(size.h, kids);
@@ -943,11 +975,12 @@ function countDescendants(node: MindNode): number {
   return count;
 }
 
-function measure(text: string): { w: number; h: number } {
-  const natural = Math.max(28, text.length * 7.15);
-  const inner = Math.min(248, natural);
-  const lines = Math.max(1, Math.ceil(natural / 248));
-  return { w: inner + 26, h: Math.max(36, lines * 18 + 16) };
+function measure(text: string, roomy = false): { w: number; h: number } {
+  const max = roomy ? 300 : 248;
+  const natural = Math.max(roomy ? 64 : 28, text.length * (roomy ? 9.4 : 7.15));
+  const inner = Math.min(max, natural);
+  const lines = Math.max(1, Math.ceil(natural / max));
+  return { w: inner + (roomy ? 36 : 26), h: Math.max(roomy ? 52 : 36, lines * (roomy ? 26 : 18) + (roomy ? 20 : 16)) };
 }
 
 function clamp(value: number): number {

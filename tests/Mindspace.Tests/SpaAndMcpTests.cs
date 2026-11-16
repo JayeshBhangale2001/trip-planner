@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Mindspace.Api;
 using Mindspace.Infrastructure.Data;
 
 namespace Mindspace.Tests;
@@ -114,6 +115,40 @@ public sealed class SpaAndMcpTests : IAsyncLifetime
         Assert.Contains(await files.ToListAsync(), file => file.Path == "Hello.md" && file.Text == "hi");
         var session = await client.GetStringAsync("/api/session");
         Assert.Contains("true", session);
+    }
+
+    [Fact]
+    public async Task Capacitor_origins_can_call_the_api_and_still_need_a_token()
+    {
+        Assert.True(CapacitorCors.IsAllowed("https://localhost"));
+        Assert.True(CapacitorCors.IsAllowed("http://localhost"));
+        Assert.True(CapacitorCors.IsAllowed("capacitor://localhost"));
+        Assert.True(CapacitorCors.IsAllowed("https://localhost:4200"));
+        Assert.True(CapacitorCors.IsAllowed("http://127.0.0.1:8080"));
+        Assert.False(CapacitorCors.IsAllowed("https://evil.example"));
+        Assert.False(CapacitorCors.IsAllowed("https://localhost.evil.example"));
+        Assert.False(CapacitorCors.IsAllowed(null));
+
+        var client = _factory.CreateClient();
+        var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/vaults");
+        preflight.Headers.Add("Origin", "https://localhost");
+        preflight.Headers.Add("Access-Control-Request-Method", "GET");
+        preflight.Headers.Add("Access-Control-Request-Headers", "authorization");
+        var allowed = await client.SendAsync(preflight);
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+        Assert.Equal("https://localhost", allowed.Headers.GetValues("Access-Control-Allow-Origin").Single());
+
+        var denied = new HttpRequestMessage(HttpMethod.Get, "/api/vaults");
+        denied.Headers.Add("Origin", "https://localhost");
+        var unauthorized = await client.SendAsync(denied);
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        Assert.Equal("https://localhost", unauthorized.Headers.GetValues("Access-Control-Allow-Origin").Single());
+
+        var evil = new HttpRequestMessage(HttpMethod.Get, "/api/vaults");
+        evil.Headers.Add("Origin", "https://evil.example");
+        var blocked = await client.SendAsync(evil);
+        Assert.Equal(HttpStatusCode.Unauthorized, blocked.StatusCode);
+        Assert.False(blocked.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
     public async Task DisposeAsync()

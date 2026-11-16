@@ -79,6 +79,22 @@ Canvas features:
 | Editing an embedded note inside the card | done. Edit, or double-click a note card, opens live preview in the card and saves to that note. |
 | Routing that walks around other cards | done. An edge can use Around, which is an orthogonal A* path on a grid, next to curve, line, and step. |
 
+## Android app
+
+- The phone app is the same Angular UI inside a Capacitor Android shell. There is no iOS target and no Play Store listing. The APK is debug-signed so it can be installed locally.
+- The phone layout is used when the window is narrower than 768px, or when the page is running in Capacitor, even if the WebView reports a wider width. At 768px and above in a browser, the existing Obsidian-style workspace is unchanged.
+- The first launch of the installed app asks for a server URL and an access token. The URL defaults to `https://mindspace-vault.onrender.com`. Nothing is sent until Continue. The browser keeps using a relative `/api` until someone saves a different server from the phone setup.
+- On Android the URL and token are stored with EncryptedSharedPreferences (Android Keystore), not in WebView `localStorage`. The browser still uses `localStorage` under `mindspace-token`, which is what the desktop app already did.
+- API calls from the installed app use that absolute server. Calls for the bundled Welcome vault (`/welcome-vault/...`) stay inside the APK.
+- The server allows cross-origin calls from `https://localhost`, `http://localhost`, `capacitor://localhost`, and the same hosts on any port, plus `127.0.0.1`. Any other origin is refused. Bearer authentication is unchanged: a missing or wrong token is still 401, including for those localhost origins. `X-Revision` is exposed so the app can keep conflict checks.
+- The live Render service does not grow this CORS policy until this change is deployed. The APK is built against the new client, so it can reach the live API only after that deploy.
+- The phone hides dotfiles such as `.obsidian/` in the page drawer. They are still in the vault and still visible on the desktop.
+- Canvas on a phone starts read-only. Edit turns on dragging, the corner handle, edge dots, and the add button. A short tap in edit mode opens the card in a bottom sheet. A long press drags it. One finger pans and two fingers pinch, using pointer events.
+- Graph and mind map use the same pinch and pan. A tap on a graph node or mind-map node opens the note. Mind-map nodes are at least 52px tall on a phone. Reparenting a mind-map node by dragging stays on the desktop, where a precise pointer is available.
+- Android back closes a sheet or the page drawer first, then walks the page history, then leaves the app. The hardware back event is the Capacitor `backButton`.
+- The GitHub workflow builds a debug APK on pull requests and on pushes to `main`, uploads it as an artifact, and on `main` also publishes it on a release tagged `mobile-v<run_number>`.
+- App id is `app.mindspace.mobile`. The icon and splash are the four-colour mark from `favicon.svg` on `#1e1e1e`. Cleartext HTTP is allowed so a token can point at a local server; the default server is HTTPS.
+
 ## What stayed the same
 
 - Saves still send `If-Match`. A mismatch is 409, and the bar offers Reload or Keep mine.
