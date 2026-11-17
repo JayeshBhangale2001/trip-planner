@@ -1,0 +1,420 @@
+import {
+  Editor,
+  Extension,
+  Node,
+  generateHTML,
+  mergeAttributes,
+  type Extensions,
+  type JSONContent,
+} from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { Markdown } from '@tiptap/markdown';
+import { TableKit } from '@tiptap/extension-table';
+import Image from '@tiptap/extension-image';
+import { TextStyleKit } from '@tiptap/extension-text-style';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Highlight from '@tiptap/extension-highlight';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+import TextAlign from '@tiptap/extension-text-align';
+import Placeholder from '@tiptap/extension-placeholder';
+import { Paragraph } from '@tiptap/extension-paragraph';
+import { Heading } from '@tiptap/extension-heading';
+import { splitFrontmatter } from './frontmatter';
+import { renderMarkdown, type RenderContext } from './markdown';
+import { escapeHtml, safeEditorUrl, sanitizeRichHtml } from './rich-html';
+
+export interface PageEditorContext {
+  markdownContext?: () => RenderContext;
+  resolveUrl?: (path: string) => string | null;
+  openSource?: (source: string, pos: number, inline: boolean) => void;
+}
+export function frontmatterPrefix(text: string): string {
+  const { body } = splitFrontmatter(text);
+  return text.slice(0, text.length - body.length);
+}
+export function pageMarkdown(editor: Editor, prefix: string): string {
+  return prefix + editor.getMarkdown().trimEnd();
+}
+function rich(node: JSONContent): boolean {
+  return (
+    Boolean(node.attrs?.['textAlign'] && node.attrs['textAlign'] !== 'left') ||
+    node.marks?.some((m) =>
+      ['textStyle', 'subscript', 'superscript', 'underline'].includes(m.type),
+    ) === true ||
+    (node.content ?? []).some(rich)
+  );
+}
+
+export function pageExtensions(context: PageEditorContext = {}): Extensions {
+  let extensions: Extensions = [];
+  const html = (node: JSONContent) =>
+    sanitizeRichHtml(generateHTML({ type: 'doc', content: [node] }, extensions))
+      .replace(/>(?=<(?:div|p|h[1-6]|details|figure|table|ul|ol|li|blockquote|pre)\b)/g, '>\n')
+      .replace(/(?=<\/(?:div|details|figure|table|ul|ol|blockquote)>)/g, '\n');
+  const inlinePattern =
+    /^(?:!?\[\[[^\]\n]+\]\]|\[\^[^\]\n]+\]|\$(?!\$)(?:\\.|[^$\n])+\$|%%[\s\S]*?%%|\^[-\w]+(?=\s|$))/;
+  const RawInline = Node.create({
+    name: 'vaultInline',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    addAttributes: () => ({
+      source: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-ms-inline'),
+        renderHTML: (attrs) => ({ 'data-ms-inline': attrs['source'] }),
+      },
+    }),
+    parseHTML: () => [{ tag: 'span[data-ms-inline]' }],
+    renderHTML: ({ node, HTMLAttributes }) => ['span', HTMLAttributes, node.attrs['source']],
+    markdownTokenName: 'vaultInline',
+    markdownTokenizer: {
+      name: 'vaultInline',
+      level: 'inline',
+      start: (src) => src.search(/!?\[\[|\[\^|\$|%%|\^[-\w]/),
+      tokenize(src) {
+        const m = inlinePattern.exec(src);
+        return m ? { type: 'vaultInline', raw: m[0], text: m[0] } : undefined;
+      },
+    },
+    parseMarkdown: (token, h) => h.createNode('vaultInline', { source: token.raw }),
+    renderMarkdown: (node) => node.attrs?.['source'] ?? '',
+    addNodeView() {
+      return ({ node, getPos }) => {
+        const dom = document.createElement('span');
+        dom.className = 'vault-inline';
+        dom.contentEditable = 'false';
+        const source = node.attrs['source'] as string;
+        const rendered = renderMarkdown(source, context.markdownContext?.());
+        dom.innerHTML = rendered.replace(/^<p>|<\/p>\n?$/g, '');
+        dom.title = `${source} — double-click to edit`;
+        dom.addEventListener('dblclick', (event) => {
+          event.preventDefault();
+          const pos = getPos();
+          if (pos !== undefined) context.openSource?.(source, pos, true);
+        });
+        return { dom };
+      };
+    },
+  });
+  const RawBlock = Node.create({
+    name: 'vaultBlock',
+    group: 'block',
+    atom: true,
+    draggable: true,
+    addAttributes: () => ({
+      source: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-ms-block'),
+        renderHTML: (a) => ({ 'data-ms-block': a['source'] }),
+      },
+    }),
+    parseHTML: () => [{ tag: 'div[data-ms-block]' }],
+    renderHTML: ({ node, HTMLAttributes }) => [
+      'div',
+      HTMLAttributes,
+      ['pre', {}, node.attrs['source']],
+    ],
+    markdownTokenName: 'vaultBlock',
+    priority: 990,
+    markdownTokenizer: {
+      name: 'vaultBlock',
+      level: 'block',
+      start: (src) => src.search(/\$\$|```mermaid|\[\^[^\]]+\]:|%%|<(?!!--mindspace)/),
+      tokenize(src) {
+        const m =
+          /^(?:\$\$[\s\S]*?\$\$[ \t]*(?:\n|$)|```mermaid[^\n]*\n[\s\S]*?```[ \t]*(?:\n|$)|\[\^[^\]]+\]:[^\n]*(?:\n[ \t]+[^\n]*)*(?:\n|$)|%%[\s\S]*?%%(?:\n|$))/.exec(
+            src,
+          );
+        if (m) return { type: 'vaultBlock', raw: m[0], text: m[0] };
+        // Unknown HTML stays literal and editable through Source; only our inert rich markup is parsed.
+        if (/^<(?:script|iframe|style|object|section|article|small|custom[\w-]*|!--)/i.test(src)) {
+          const raw = /^(?:<!--[\s\S]*?-->|<([\w-]+)\b[^>]*>[\s\S]*?<\/\1>)[ \t]*(?:\n|$)/i.exec(
+            src,
+          )?.[0];
+          if (raw) return { type: 'vaultBlock', raw, text: raw };
+        }
+        return undefined;
+      },
+    },
+    parseMarkdown: (token, h) => h.createNode('vaultBlock', { source: token.raw }),
+    renderMarkdown: (node) => node.attrs?.['source'] ?? '',
+    addNodeView() {
+      return ({ node, getPos }) => {
+        const dom = document.createElement('div');
+        dom.className = 'vault-special-block';
+        dom.contentEditable = 'false';
+        const source = node.attrs['source'] as string;
+        if (source.trim() === '<!--mindspace:toc-->') dom.setAttribute('data-page-toc', 'true');
+        else dom.innerHTML = renderMarkdown(source, context.markdownContext?.());
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Edit block';
+        button.addEventListener('click', () => {
+          const pos = getPos();
+          if (pos !== undefined) context.openSource?.(source, pos, false);
+        });
+        dom.prepend(button);
+        if (source.startsWith('```mermaid'))
+          void import('mermaid').then(async ({ default: mermaid }) => {
+            mermaid.initialize({
+              startOnLoad: false,
+              securityLevel: 'strict',
+              theme: document.documentElement.dataset['theme'] === 'light' ? 'default' : 'dark',
+            });
+            try {
+              const result = await mermaid.render(
+                `page${crypto.randomUUID().replace(/-/g, '')}`,
+                source.replace(/^```mermaid[^\n]*\n|```\s*$/g, ''),
+              );
+              const pre = dom.querySelector('.mermaid-block');
+              if (pre) pre.innerHTML = result.svg;
+            } catch {
+              /* source stays visible */
+            }
+          });
+        return { dom };
+      };
+    },
+  });
+  const Callout = Node.create({
+    name: 'callout',
+    group: 'block',
+    content: 'block+',
+    defining: true,
+    addAttributes: () => ({
+      type: { default: 'note', parseHTML: (el) => el.getAttribute('data-mindspace-callout') },
+      title: { default: 'Note', parseHTML: (el) => el.getAttribute('data-mindspace-title') },
+    }),
+    parseHTML: () => [{ tag: 'div[data-mindspace-callout]' }],
+    renderHTML: ({ node }) => [
+      'div',
+      {
+        'data-mindspace-callout': node.attrs['type'],
+        'data-mindspace-title': node.attrs['title'],
+        class: 'page-callout',
+      },
+      0,
+    ],
+    markdownTokenName: 'callout',
+    markdownTokenizer: {
+      name: 'callout',
+      level: 'block',
+      start: (src) => src.indexOf('> [!'),
+      tokenize(src, _tokens, lexer) {
+        const first = /^>\s*\[!([\w-]+)\]([+-])?[^\n]*(?:\n|$)/.exec(src);
+        if (!first) return undefined;
+        const raw = /^(?:>[^\n]*(?:\n|$))+/.exec(src)![0];
+        const lines = raw.trimEnd().split('\n');
+        const title = lines[0].replace(/^>\s*\[![\w-]+\][+-]?\s*/, '') || first[1];
+        if (first[2]) return { type: 'vaultBlock', raw, text: raw };
+        return {
+          type: 'callout',
+          raw,
+          calloutType: first[1],
+          title,
+          tokens: lexer.blockTokens(
+            lines
+              .slice(1)
+              .map((l) => l.replace(/^> ?/, ''))
+              .join('\n'),
+          ),
+        };
+      },
+    },
+    parseMarkdown: (token, h) =>
+      h.createNode(
+        'callout',
+        { type: token['calloutType'], title: token['title'] },
+        h.parseChildren(token.tokens ?? []).length
+          ? h.parseChildren(token.tokens ?? [])
+          : [{ type: 'paragraph' }],
+      ),
+    renderMarkdown: (node, h) =>
+      `> [!${node.attrs?.['type'] ?? 'note'}] ${node.attrs?.['title'] ?? 'Note'}\n${h
+        .renderChildren(node.content ?? [])
+        .split('\n')
+        .map((l) => `> ${l}`)
+        .join('\n')}`,
+  });
+  const Toggle = Node.create({
+    name: 'toggleBlock',
+    group: 'block',
+    content: 'block+',
+    defining: true,
+    addAttributes: () => ({
+      title: {
+        default: 'Toggle',
+        parseHTML: (el) => el.querySelector('summary')?.textContent ?? 'Toggle',
+      },
+    }),
+    parseHTML: () => [{ tag: 'details', contentElement: '[data-toggle-body]' }],
+    renderHTML: ({ node }) => [
+      'details',
+      { open: true },
+      ['summary', { contenteditable: 'false' }, node.attrs['title']],
+      ['div', { 'data-toggle-body': 'true' }, 0],
+    ],
+    renderMarkdown: (node) => html(node),
+  });
+  const Column = Node.create({
+    name: 'pageColumn',
+    content: 'block+',
+    defining: true,
+    parseHTML: () => [{ tag: 'div[data-mindspace-column]' }],
+    renderHTML: () => ['div', { 'data-mindspace-column': 'true' }, 0],
+  });
+  const Columns = Node.create({
+    name: 'pageColumns',
+    group: 'block',
+    content: 'pageColumn{2,3}',
+    defining: true,
+    addAttributes: () => ({
+      count: {
+        default: 2,
+        parseHTML: (el) => (Number(el.getAttribute('data-mindspace-columns')) === 3 ? 3 : 2),
+      },
+    }),
+    parseHTML: () => [{ tag: 'div[data-mindspace-columns]' }],
+    renderHTML: ({ node }) => ['div', { 'data-mindspace-columns': node.attrs['count'] }, 0],
+    renderMarkdown: (node) => html(node),
+  });
+  const VaultImage = Image.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        width: { default: null },
+        caption: {
+          default: '',
+          parseHTML: (el) => el.closest('figure')?.querySelector('figcaption')?.textContent ?? '',
+        },
+      };
+    },
+    parseHTML: () => [{ tag: 'img[src]' }],
+    renderHTML: ({ node, HTMLAttributes }) => [
+      'figure',
+      { 'data-ms-image': 'true' },
+      ['img', mergeAttributes(HTMLAttributes)],
+      ['figcaption', {}, node.attrs['caption'] || ''],
+    ],
+    renderMarkdown: (node) =>
+      node.attrs?.['width'] || node.attrs?.['caption']
+        ? html(node)
+        : `![${node.attrs?.['alt'] ?? ''}](<${node.attrs?.['src'] ?? ''}>)`,
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement('figure');
+        const image = document.createElement('img');
+        const caption = document.createElement('figcaption');
+        const src = node.attrs['src'] as string;
+        if (safeEditorUrl(src)) image.src = context.resolveUrl?.(src) ?? src;
+        image.alt = node.attrs['alt'] ?? '';
+        if (node.attrs['width']) image.style.width = `${node.attrs['width']}px`;
+        caption.textContent = node.attrs['caption'];
+        dom.append(image, caption);
+        return { dom };
+      };
+    },
+  });
+  const Media = Node.create({
+    name: 'vaultMedia',
+    group: 'block',
+    atom: true,
+    draggable: true,
+    addAttributes: () => ({ path: { default: '' }, kind: { default: 'file' } }),
+    parseHTML: () => [
+      {
+        tag: 'div[data-vault-media]',
+        getAttrs: (el) => ({
+          path: el.getAttribute('data-vault-media'),
+          kind: el.getAttribute('data-media-kind'),
+        }),
+      },
+    ],
+    renderHTML: ({ node }) => [
+      'div',
+      { 'data-vault-media': node.attrs['path'], 'data-media-kind': node.attrs['kind'] },
+      ['a', { href: node.attrs['path'] }, node.attrs['path']],
+    ],
+    renderMarkdown: (node) =>
+      `<div data-vault-media="${escapeHtml(node.attrs?.['path'] ?? '')}" data-media-kind="${escapeHtml(node.attrs?.['kind'] ?? 'file')}"><a href="${escapeHtml(safeEditorUrl(node.attrs?.['path'] ?? '') ? (node.attrs?.['path'] ?? '') : '')}">${escapeHtml(node.attrs?.['path'] ?? '')}</a></div>`,
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement('div');
+        dom.contentEditable = 'false';
+        dom.className = 'page-media';
+        const path = node.attrs['path'] as string;
+        const url =
+          context.resolveUrl?.(path) ??
+          (safeEditorUrl(path) && /^https?:/.test(path) ? path : null);
+        if (url && ['audio', 'video'].includes(node.attrs['kind'])) {
+          const media = document.createElement(node.attrs['kind']) as HTMLMediaElement;
+          media.src = url;
+          media.controls = true;
+          dom.append(media);
+        }
+        if (url && node.attrs['kind'] === 'pdf' && url.startsWith('blob:')) {
+          const frame = document.createElement('iframe');
+          frame.src = url;
+          frame.title = path;
+          frame.setAttribute('sandbox', '');
+          dom.append(frame);
+        }
+        const a = document.createElement('a');
+        a.textContent = path;
+        if (url) {
+          a.href = url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        }
+        dom.append(a);
+        return { dom };
+      };
+    },
+  });
+  const PreservedHTML = Extension.create({ name: 'preservedHtml', addStorage: () => ({}) });
+  extensions = [
+    StarterKit.configure({
+      paragraph: false,
+      heading: false,
+      trailingNode: { node: 'paragraph' },
+      link: { openOnClick: false },
+    }),
+    Paragraph.extend({
+      renderMarkdown: (node, h) => (rich(node) ? html(node) : h.renderChildren(node.content ?? [])),
+    }),
+    Heading.extend({
+      renderMarkdown: (node, h) =>
+        rich(node)
+          ? html(node)
+          : `${'#'.repeat(node.attrs?.['level'] ?? 1)} ${h.renderChildren(node.content ?? [])}`,
+    }),
+    TableKit.configure({ table: { resizable: true, cellMinWidth: 70 } }),
+    VaultImage,
+    TextStyleKit,
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Highlight.configure({ multicolor: false }),
+    Subscript,
+    Superscript,
+    TextAlign.configure({ types: ['heading', 'paragraph'] }),
+    Placeholder.configure({ placeholder: 'Write something, or type / for options…' }),
+    RawBlock,
+    RawInline,
+    Callout,
+    Toggle,
+    Column,
+    Columns,
+    Media,
+    PreservedHTML,
+    Markdown,
+  ];
+  return extensions;
+}
+/** Parse through an allowlisted HTML boundary; unknown Markdown atoms remain source nodes. */
+export function setPageContent(editor: Editor, source: string): void {
+  const { body } = splitFrontmatter(source);
+  editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false });
+}

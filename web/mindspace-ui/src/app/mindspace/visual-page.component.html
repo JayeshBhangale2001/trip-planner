@@ -1,0 +1,414 @@
+<section class="page-editor" data-testid="visual-page">
+  <div
+    class="page-tools"
+    role="toolbar"
+    aria-label="Page tools"
+    (pointerdown)="$event.preventDefault()"
+  >
+    <button
+      type="button"
+      data-testid="insert-command"
+      aria-label="Insert block"
+      [disabled]="!vault.writable()"
+      (click)="showInsert()"
+    >
+      + Insert
+    </button>
+    @for (id of toolbar; track id) {
+      <button
+        type="button"
+        [attr.aria-label]="label(id)"
+        [title]="label(id)"
+        [class.active]="active(id)"
+        [attr.aria-pressed]="active(id)"
+        [disabled]="!vault.writable()"
+        (click)="executeId(id)"
+      >
+        {{
+          id === 'bold'
+            ? 'B'
+            : id === 'italic'
+              ? 'I'
+              : id === 'underline'
+                ? 'U'
+                : id === 'strike'
+                  ? 'S̶'
+                  : id === 'highlight'
+                    ? 'Mark'
+                    : id === 'code'
+                      ? '< >'
+                      : id === 'bullet'
+                        ? '• List'
+                        : id === 'numbered'
+                          ? '1. List'
+                          : '☑'
+        }}
+      </button>
+    }
+    <button type="button" [disabled]="!vault.writable()" (click)="executeId('style')">Style</button>
+    <button
+      type="button"
+      aria-label="Block actions"
+      [disabled]="!vault.writable()"
+      (click)="blockMenu.set(!blockMenu())"
+    >
+      ⋮⋮ Block
+    </button>
+    <button type="button" aria-label="Find and replace" (click)="executeId('find')">Find</button>
+    <button
+      type="button"
+      aria-label="Undo"
+      [disabled]="!vault.writable()"
+      (click)="executeId('undo')"
+    >
+      ↶
+    </button>
+    <button
+      type="button"
+      aria-label="Redo"
+      [disabled]="!vault.writable()"
+      (click)="executeId('redo')"
+    >
+      ↷
+    </button>
+  </div>
+  @if (selectedText() && vault.writable() && !panel()) {
+    <div
+      class="selection-tools"
+      role="toolbar"
+      aria-label="Selected text formatting"
+      (pointerdown)="$event.preventDefault()"
+    >
+      <span>Selected text</span>
+      @for (id of ['bold', 'italic', 'underline', 'link', 'style']; track id) {
+        <button type="button" (click)="executeId(id)">{{ label(id) }}</button>
+      }
+    </div>
+  }
+  @if (blockMenu()) {
+    <div class="block-actions" role="group" aria-label="Block actions">
+      <strong>{{ currentBlock() }}</strong><button type="button" (click)="blockSettings()">
+        Block settings
+      </button>
+      <button
+        type="button"
+        draggable="true"
+        (dragstart)="dragStart($event)"
+        title="Drag the selected block"
+      >
+        ⋮⋮ Drag
+      </button>
+      @for (
+        action of ['before', 'after', 'up', 'down', 'duplicate', 'delete', 'indent', 'outdent'];
+        track action
+      ) {
+        <button type="button" (pointerdown)="$event.preventDefault()" (click)="blockAction(action)">
+          {{ action }}
+        </button>
+      }
+      <button type="button" (click)="showInsert(); blockMenu.set(false)">Turn into…</button>
+    </div>
+  }
+  <div #surface class="page-surface" (dragover)="dragOver($event)" (drop)="dropBlock($event)"></div>
+  <footer class="page-stats" aria-label="Document statistics">
+    {{ words() }} words · {{ chars() }} characters
+    <span>{{ vault.writable() ? 'Type / to insert' : 'Read-only vault' }}</span>
+  </footer>
+  @if (error() && !panel()) {
+    <p class="page-error" role="status">{{ error() }}</p>
+  }
+
+  @if (palette() !== null) {
+    <aside
+      class="command-menu"
+      data-testid="slash-menu"
+      aria-label="Insert or format"
+      [style.--menu-top.px]="menuTop()"
+      [style.--menu-left.px]="menuLeft()"
+    >
+      <header>
+        <strong>Insert or format</strong
+        ><button type="button" aria-label="Close commands" (click)="close()">×</button>
+      </header>
+      <input
+        aria-label="Search commands"
+        placeholder="Search blocks and formatting…"
+        [value]="palette()"
+        (input)="palette.set(read($event)); selected.set(0)"
+        (keydown)="menuKey($event)"
+      />
+      <div class="command-results" role="listbox" aria-label="Commands">
+        @for (command of results(); track command.id; let i = $index) {
+          @if (i === 0 || results()[i - 1].category !== command.category) {
+            <h3>{{ command.category }}</h3>
+          }
+          <button
+            type="button"
+            class="command-option"
+            role="option"
+            [attr.aria-selected]="selected() === i"
+            [class.selected]="selected() === i"
+            [disabled]="!available(command)"
+            (pointerdown)="$event.preventDefault()"
+            (click)="run(command)"
+          >
+            <span>{{ command.label }}</span
+            ><small>{{ command.detail }}</small>
+          </button>
+        } @empty {
+          <p>No matching commands.</p>
+        }
+      </div>
+    </aside>
+  }
+  @if (panel(); as kind) {
+    <div class="editor-dialog-backdrop" (click)="close()">
+      <section
+        class="editor-dialog"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="panelTitle()"
+        (click)="$event.stopPropagation()"
+        (keydown.escape)="close()"
+      >
+        <header>
+          <h2>{{ panelTitle() }}</h2>
+          <button type="button" aria-label="Close editor dialog" (click)="close()">×</button>
+        </header>
+        @if (error()) {
+          <p role="status" class="page-error">{{ error() }}</p>
+        }
+        @if (kind === 'style') {
+          <p>Text color</p>
+          <div class="palette-swatches">
+            @for (color of colors; track color) {
+              <button
+                type="button"
+                [attr.aria-label]="'Text color ' + color"
+                [style.background]="color"
+                (click)="style('color', color)"
+              ></button>
+            }
+            <button type="button" (click)="style('color', '')">Reset</button>
+          </div>
+          <p>Background color</p>
+          <div class="palette-swatches">
+            @for (color of backgrounds; track color) {
+              <button
+                type="button"
+                [attr.aria-label]="'Background color ' + color"
+                [style.background]="color"
+                (click)="style('background', color)"
+              ></button>
+            }
+            <button type="button" (click)="style('background', '')">Reset</button>
+          </div>
+          <label
+            >Font<select aria-label="Font" (change)="style('font', read($event))">
+              <option value="sans-serif">Sans serif</option>
+              <option value="serif">Serif</option>
+              <option value="monospace">Monospace</option>
+            </select></label
+          >
+          <label
+            >Text size<select aria-label="Text size" (change)="style('size', read($event))">
+              <option value="17px">Normal</option>
+              <option value="14px">Small</option>
+              <option value="24px">Large</option>
+            </select></label
+          >
+          <div class="dialog-buttons">
+            @for (align of ['left', 'center', 'right', 'justify']; track align) {
+              <button type="button" (click)="style('align', align)">{{ align }}</button>
+            }
+          </div>
+          <button type="button" (click)="close()">Done</button>
+        } @else if (kind === 'properties') {
+          <app-properties [path]="path()" />
+          <p>Properties are stored in this note’s YAML frontmatter.</p>
+        } @else if (kind === 'find') {
+          <label
+            >Find<input aria-label="Find text" [value]="value()" (input)="value.set(read($event))"
+          /></label>
+          <label
+            >Replace with<input
+              aria-label="Replacement text"
+              [value]="title()"
+              (input)="title.set(read($event))"
+          /></label>
+          <div class="dialog-buttons">
+            <button type="button" (click)="findNext()">Find next</button
+            ><button type="button" [disabled]="!vault.writable()" (click)="findNext(true)">
+              Replace next</button
+            ><button type="button" [disabled]="!vault.writable()" (click)="findNext(true, true)">
+              Replace all
+            </button>
+          </div>
+        } @else {
+          <form (submit)="$event.preventDefault(); submit()">
+            @if (kind === 'table') {
+              <label
+                >Rows<input
+                  type="number"
+                  aria-label="Table rows"
+                  min="1"
+                  max="30"
+                  [value]="rows()"
+                  (input)="rows.set(+read($event))"
+              /></label>
+              <label
+                >Columns<input
+                  type="number"
+                  aria-label="Table columns"
+                  min="1"
+                  max="12"
+                  [value]="number()"
+                  (input)="number.set(+read($event))"
+              /></label>
+            } @else if (kind === 'image' || kind === 'attachment') {
+              <label class="upload-attachment"
+                >Upload {{ kind === 'image' ? 'image' : 'file'
+                }}<input
+                  type="file"
+                  [accept]="kind === 'image' ? 'image/*' : ''"
+                  [disabled]="busy()"
+                  (change)="fileChanged($event)"
+              /></label>
+              <p>Up to 4 MB per file. Larger media can be linked by URL.</p>
+              <label
+                >URL or vault path<input
+                  aria-label="Media URL"
+                  type="text"
+                  [value]="value()"
+                  (input)="value.set(read($event))"
+                  placeholder="https://…"
+              /></label>
+              @if (kind === 'image') {
+                <label
+                  >Caption<input
+                    aria-label="Image caption"
+                    [value]="title()"
+                    (input)="title.set(read($event))" /></label
+                ><label
+                  >Width (pixels)<input
+                    aria-label="Image width"
+                    type="number"
+                    min="80"
+                    max="1600"
+                    [value]="number()"
+                    (input)="number.set(+read($event))"
+                /></label>
+              }
+            } @else if (
+              kind === 'page' || kind === 'embed' || kind === 'template' || kind === 'block-ref'
+            ) {
+              @if (kind !== 'template') {
+                <label
+                  >{{ kind === 'block-ref' ? 'Note#^block-id' : 'Optional #heading or #^block-id'
+                  }}<input
+                    aria-label="Reference target"
+                    [value]="value()"
+                    (input)="value.set(read($event))" /></label
+                ><label
+                  >Optional label<input
+                    aria-label="Reference label"
+                    [value]="title()"
+                    (input)="title.set(read($event))"
+                /></label>
+              }
+            } @else if (
+              kind === 'math' || kind === 'inline-math' || kind === 'mermaid' || kind === 'raw'
+            ) {
+              <label
+                >Content<textarea
+                  aria-label="Block content"
+                  rows="8"
+                  [value]="value()"
+                  (input)="value.set(read($event))"
+                ></textarea>
+              </label>
+            } @else if (kind === 'callout' || kind === 'toggle') {
+              <label
+                >Title<input
+                  aria-label="Block title"
+                  [value]="title()"
+                  (input)="title.set(read($event))"
+              /></label>
+              @if (kind === 'callout') {
+                <label
+                  >Type<select aria-label="Callout type" (change)="value.set(read($event))">
+                    <option>note</option>
+                    <option>tip</option>
+                    <option>warning</option>
+                    <option>important</option>
+                    <option>todo</option>
+                    <option>info</option>
+                  </select></label
+                >
+              }
+            } @else {
+              <label
+                >{{
+                  kind === 'link'
+                    ? 'Link URL'
+                    : kind === 'code-block'
+                      ? 'Code language'
+                      : kind === 'tag'
+                        ? 'Tag name'
+                        : 'Page title'
+                }}<input
+                  [attr.aria-label]="
+                    kind === 'link'
+                      ? 'Link URL'
+                      : kind === 'code-block'
+                        ? 'Code language'
+                        : kind === 'tag'
+                          ? 'Tag name'
+                          : 'New page title'
+                  "
+                  [value]="value()"
+                  (input)="value.set(read($event))"
+              /></label>
+              @if (kind === 'code-block') {
+                <label
+                  >Code<textarea
+                    aria-label="Code content"
+                    rows="6"
+                    [value]="title()"
+                    (input)="title.set(read($event))"
+                  ></textarea>
+                </label>
+              }
+            }
+            @if (!['page', 'embed', 'template'].includes(kind)) {
+              <button type="submit" class="primary" [disabled]="busy() || !vault.writable()">
+                {{ kind === 'raw' ? 'Save block' : busy() ? 'Uploading…' : 'Insert' }}
+              </button>
+            }
+          </form>
+          @if (['page', 'embed', 'block-ref', 'template', 'image', 'attachment'].includes(kind)) {
+            <label
+              >Search vault<input
+                aria-label="Search vault items"
+                [value]="pickerQuery()"
+                (input)="pickerQuery.set(read($event))"
+            /></label>
+            <div class="vault-picker">
+              @for (item of items(); track item) {
+                <button type="button" (click)="pick(item)">{{ item }}</button>
+              } @empty {
+                <p>
+                  {{
+                    kind === 'template'
+                      ? 'Add Markdown notes to Templates/ to use them here.'
+                      : 'No matching files.'
+                  }}
+                </p>
+              }
+            </div>
+          }
+        }
+      </section>
+    </div>
+  }
+</section>

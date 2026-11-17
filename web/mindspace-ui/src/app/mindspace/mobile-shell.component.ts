@@ -14,7 +14,6 @@ import { applyFrontmatter, parseFrontmatter } from './lib/frontmatter';
 import { isNativeApp } from './lib/platform';
 import { basename, dirname, ensureNotePath, extname, isCanvasPath, isImagePath, isMarkdownPath, joinPath, stem } from './lib/paths';
 import { searchDocuments } from './lib/search';
-import { filterSlash, type SlashCommand } from './lib/slash-commands';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
 import { DEFAULT_VAULT } from './vault-api';
@@ -152,10 +151,10 @@ interface TreeRow {
                   <app-properties [path]="current" />
                 }
                 @if (editing() && isMarkdownPath(current)) {
-                  <app-editor [path]="current" mode="live" [mobileSlash]="true" (slash)="slashMenu.set($event)" (openLink)="followLink($event)" />
+                  <app-editor [path]="current" [heading]="focusHeading()" mode="live" (openLink)="followLink($event)" />
                 } @else if (isMarkdownPath(current)) {
                   <div class="read-surface" data-testid="note-body" (click)="startEdit($event)">
-                    <app-reading [path]="current" (openLink)="followLink($event)" />
+                    <app-reading [path]="current" [heading]="focusHeading()" (openLink)="followLink($event)" />
                   </div>
                 } @else if (isImagePath(current)) {
                   <app-image-view [path]="current" />
@@ -166,19 +165,6 @@ interface TreeRow {
             }
           }
         </div>
-
-        @if (editing() && isMarkdownPath(path())) {
-          <div class="format-bar" data-testid="format-bar">
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('bold')">B</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('italic')">I</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('link')">Link</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('h2')">H</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('list')">List</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('task')">To-do</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('quote')">Quote</button>
-            <button type="button" (pointerdown)="$event.preventDefault()" (click)="format('code')">Code</button>
-          </div>
-        }
 
         <nav class="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
           <button type="button" data-testid="nav-home" [class.active]="screen() === 'home'" (click)="go('home')"><app-icon name="home" /><span>Home</span></button>
@@ -214,30 +200,6 @@ interface TreeRow {
                 <p class="quiet">No pages yet.</p>
               }
             </aside>
-          </div>
-        }
-
-        @if (slashMenu(); as menu) {
-          <div class="sheet-backdrop" data-testid="slash-menu" (click)="slashMenu.set(null)">
-            <div class="sheet" (click)="$event.stopPropagation()">
-              <header><strong>/ {{ menu.query || 'Insert' }}</strong></header>
-              @for (command of slashHits(); track command.id) {
-                <button type="button" class="sheet-row" (pointerdown)="$event.preventDefault()" (click)="runSlash(command)">{{ command.label }}<small>{{ command.detail }}</small></button>
-              } @empty {
-                <p class="quiet">No matching commands.</p>
-              }
-            </div>
-          </div>
-        }
-
-        @if (linkPick(); as pick) {
-          <div class="sheet-backdrop" data-testid="page-picker" (click)="linkPick.set(null)">
-            <div class="sheet" (click)="$event.stopPropagation()">
-              <header><strong>Link to page</strong></header>
-              @for (path of notePaths(); track path) {
-                <button type="button" class="sheet-row" (click)="insertLink(path, pick.from)">{{ label(path) }}</button>
-              }
-            </div>
           </div>
         }
 
@@ -376,8 +338,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly formError = signal('');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly recents = signal<string[]>([]);
-  protected readonly slashMenu = signal<{ query: string; from: number } | null>(null);
-  protected readonly linkPick = signal<{ from: number } | null>(null);
   protected readonly newSheet = signal(false);
   protected readonly nodeMenu = signal<TreeNode | null>(null);
   protected readonly renameTarget = signal<TreeNode | null>(null);
@@ -391,6 +351,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly pull = signal(0);
   protected readonly themeTick = signal(0);
   protected readonly emojis = ['📝', '💡', '⭐', '📌', '🌱', '📚'];
+  protected readonly focusHeading = signal<string | undefined>(undefined);
   protected readonly isCanvasPath = isCanvasPath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isImagePath = isImagePath;
@@ -422,7 +383,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly notePaths = computed(() => this.vault.filePaths().filter((path) => isMarkdownPath(path) && !path.split('/').some((part) => part.startsWith('.'))));
   protected readonly homePages = computed(() => (this.recents().length ? this.recents() : this.notePaths().filter((path) => !path.startsWith('Templates/')).slice(0, 12)));
   protected readonly hits = computed(() => searchDocuments(this.notePaths().concat(this.vault.filePaths().filter((path) => isCanvasPath(path))).map((path) => ({ path, text: this.vault.text(path) })), this.query()));
-  protected readonly slashHits = computed(() => filterSlash(this.slashMenu()?.query ?? ''));
   protected readonly folders = computed(() => {
     const set = new Set<string>(['']);
     for (const file of this.vault.files()) {
@@ -464,7 +424,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   @HostListener('document:pointerdown', ['$event'])
   protected edgeStart(event: PointerEvent): void {
     this.edgeOrigin = 0;
-    if (event.target instanceof Element && event.target.closest('.stage-screen')) return;
+    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, .editor-dialog, .command-menu')) return;
     if (!this.vault.ready() || this.drawer() || event.clientX > 24) return;
     this.edgeOrigin = event.clientX;
   }
@@ -552,7 +512,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected go(view: 'home' | 'search' | 'settings' | 'graph' | 'mind'): void {
     this.editing.set(false);
-    this.slashMenu.set(null);
     if (view === 'home') {
       const name = this.vault.name();
       void this.router.navigate(name ? ['/v', name] : ['/']);
@@ -563,16 +522,17 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     void this.router.navigate(commands, { queryParams: { view } });
   }
 
-  protected openPath(path: string, edit = false): void {
+  protected openPath(path: string, edit = false, heading?: string): void {
     this.remember(path);
     this.drawer.set(false);
     this.editing.set(edit);
-    void this.router.navigate(['/v', this.vault.name(), ...path.split('/')], { queryParams: edit ? { edit: '1' } : {} });
+    void this.router.navigate(['/v', this.vault.name(), ...path.split('/')], { queryParams: { ...(edit ? { edit: '1' } : {}), ...(heading ? { heading } : {}) } });
   }
 
-  protected followLink(event: { path?: string; target?: string }): void {
+  protected followLink(event: { path?: string; target?: string; heading?: string }): void {
     const path = event.path || event.target;
-    if (path) this.openPath(path);
+    if (path) this.openPath(path, false, event.heading);
+    else if (event.heading && this.path()) this.openPath(this.path(), false, event.heading);
   }
 
   protected onMind(event: { type: string; target: string; path: string; href?: string }): void {
@@ -597,24 +557,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
     this.editor()?.format(kind);
-  }
-
-  protected runSlash(command: SlashCommand): void {
-    const menu = this.slashMenu();
-    if (!menu) return;
-    if (command.pageLink) {
-      this.linkPick.set({ from: menu.from });
-      this.slashMenu.set(null);
-      return;
-    }
-    this.editor()?.applySlash(command.insert, menu.from);
-    this.slashMenu.set(null);
-  }
-
-  protected insertLink(path: string, from: number): void {
-    const target = isMarkdownPath(path) ? stem(path) : path;
-    this.editor()?.applySlash(`[[${target}]]`, from);
-    this.linkPick.set(null);
   }
 
   protected async createPage(event: Event, parent = ''): Promise<void> {
@@ -756,7 +698,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected pullStart(event: TouchEvent): void {
     this.pulling = false;
-    if (event.target instanceof Element && event.target.closest('.stage-screen')) return;
+    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, .editor-dialog, .command-menu')) return;
     const scroller = event.currentTarget;
     if (!(scroller instanceof HTMLElement) || scroller.scrollTop > 0) return;
     this.pulling = true;
@@ -798,6 +740,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     }
     const file = this.route.snapshot.paramMap.get('file') ?? '';
     const view = this.route.snapshot.queryParamMap.get('view');
+    this.focusHeading.set(this.route.snapshot.queryParamMap.get('heading') ?? undefined);
     this.path.set(file);
     if (view === 'search' || view === 'settings' || view === 'graph') this.screen.set(view);
     else if (view === 'mind') this.screen.set('mind');
@@ -833,10 +776,9 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   private closeTransient(): boolean {
-    if (this.slashMenu() || this.linkPick() || this.newSheet() || this.nodeMenu() || this.renameTarget() || this.moveTarget() || this.subpageOf() || this.deleteTarget() || this.vaultSheet() || this.pageMenu() || this.iconSheet() || this.coverSheet()) {
-      this.slashMenu.set(null);
-      this.linkPick.set(null);
-      this.newSheet.set(false);
+    if (this.editor()?.closeTransient()) return true;
+    if (this.newSheet() || this.nodeMenu() || this.renameTarget() || this.moveTarget() || this.subpageOf() || this.deleteTarget() || this.vaultSheet() || this.pageMenu() || this.iconSheet() || this.coverSheet()) {
+        this.newSheet.set(false);
       this.nodeMenu.set(null);
       this.renameTarget.set(null);
       this.moveTarget.set(null);

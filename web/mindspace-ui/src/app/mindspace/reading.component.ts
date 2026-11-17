@@ -47,6 +47,7 @@ export class ReadingComponent {
     const link = target.closest('a.internal-link');
     if (link instanceof HTMLElement) {
       event.preventDefault();
+      if (!link.dataset['href'] && link.dataset['heading']) { const heading = link.dataset['heading']; const id = heading.startsWith('^') ? `block-${heading.slice(1)}` : slugify(heading); this.host.nativeElement.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'center' }); return; }
       this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'], newTab: event.metaKey || event.ctrlKey });
       return;
     }
@@ -69,7 +70,7 @@ export class ReadingComponent {
       void renderMermaid(this.host.nativeElement as HTMLElement);
     }, 0);
     if (!focus) return;
-    const id = slugify(focus);
+    const id = focus.startsWith('^') ? `block-${focus.slice(1)}` : slugify(focus);
     queueMicrotask(() => {
       const root = this.host.nativeElement as HTMLElement;
       const node = root.querySelector(`#${CSS.escape(id)}`);

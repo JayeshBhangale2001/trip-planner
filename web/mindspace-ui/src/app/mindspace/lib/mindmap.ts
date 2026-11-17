@@ -1,3 +1,4 @@
+import { pageHeading } from './rich-html';
 import katex from 'katex';
 import { splitFrontmatter } from './frontmatter';
 import { parseWikiInner } from './wikilinks';
@@ -83,16 +84,16 @@ export function buildMindMap(markdown: string, title: string): MindNode {
       continue;
     }
     if (fence) continue;
-    const heading = /^(#{1,6})([ \t]+)(.+?)[ \t]*#*[ \t]*$/.exec(line);
+    const heading = pageHeading(line);
     if (heading) {
-      const raw = (heading[3] ?? '').trim();
+      const raw = heading.raw.trim();
       const rendered = renderMindInline(raw);
       drafts.push({
         kind: 'heading',
-        level: heading[1]?.length ?? 1,
+        level: heading.level,
         indent: 0,
         raw,
-        marker: `${heading[1] ?? '#'}${heading[2] ?? ' '}`,
+        marker: `${'#'.repeat(heading.level)} `,
         line: offset + index + 1,
         text: rendered.text,
         html: rendered.html,
@@ -206,9 +207,9 @@ export function lineOfHeading(markdown: string, heading: string): number {
       continue;
     }
     if (fence) continue;
-    const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
+    const match = pageHeading(line);
     if (!match) continue;
-    if (plainText(match[2] ?? '').toLowerCase() === wanted) return offset + index + 1;
+    if (plainText(match.raw).toLowerCase() === wanted) return offset + index + 1;
   }
   return 1;
 }
@@ -481,6 +482,8 @@ function lineCount(markdown: string): number {
 }
 
 function replaceContent(line: string, node: MindNode, raw: string): string {
+  const html = /^(<h([1-6])\b[^>]*>).*?(<\/h\2>\s*)$/.exec(line);
+  if (html) return `${html[1]}${escapeHtml(raw)}${html[3]}`;
   if (node.kind === 'heading' || /^(#{1,6})[ \t]+/.test(line)) {
     const match = /^(#{1,6}[ \t]+)/.exec(line);
     return `${match?.[1] ?? node.marker}${raw}`;
