@@ -38,7 +38,7 @@ import { VisualPageComponent } from './visual-page.component';
       color: var(--ink);
       background: var(--accent-soft);
     }
-    @media (max-width: 767px) {
+    :host-context(.mobile-shell) {
       .page-mode-bar button {
         min-height: 48px;
       }

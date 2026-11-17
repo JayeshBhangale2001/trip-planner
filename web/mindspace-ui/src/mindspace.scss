@@ -755,3 +755,5 @@ app-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .printing-page { position:absolute; left:0; top:0; width:100%; color:#000; background:#fff; }
   .printing-page .page-tools,.printing-page .selection-tools,.printing-page .page-stats,.printing-page .page-mode-bar { display:none; }
 }
+
+html.mobile-shell [data-mindspace-columns] { grid-template-columns: 1fr; }

@@ -217,7 +217,7 @@ textarea {
   background: var(--accent);
   color: white;
 }
-@media (max-width: 767px) {
+:host-context(.mobile-shell) {
   button {
     min-height: 48px;
     min-width: 44px;

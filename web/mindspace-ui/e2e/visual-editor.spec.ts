@@ -227,16 +227,14 @@ test('block actions, undo, real upload, size errors and dialog keyboard access',
     .locator('[role="dialog"] input[type="file"]')
     .setInputFiles({ name: 'too-big.png', mimeType: 'image/png', buffer: Buffer.alloc(4_000_001) });
   await expect(page.getByRole('status')).toContainText('limited to 4 MB');
-  await page
-    .locator('[role="dialog"] input[type="file"]')
-    .setInputFiles({
-      name: 'upload.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=',
-        'base64',
-      ),
-    });
+  await page.locator('[role="dialog"] input[type="file"]').setInputFiles({
+    name: 'upload.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
   await expect(editor.locator('img')).toBeVisible();
   await expect.poll(() => fixture.current()).toContain('Attachments/upload.png');
   expect(fixture.current()).not.toContain('blob:');
@@ -302,4 +300,36 @@ test('property edits flush the active body before writing metadata', async ({ pa
   await title.press('Tab');
   await expect.poll(() => fixture.current()).toContain('title: Updated metadata');
   expect(fixture.current()).toContain('Body saved before metadata');
+});
+
+test('Capacitor layout keeps touch commands and stacked columns at a wide viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 1000 });
+  await page.goto('/');
+  // Exercise the same layout signal as a Capacitor WebView, without claiming a native device test.
+  await page.evaluate(() => {
+    const bridge = (window as Window & { Capacitor: { isNativePlatform: () => boolean } })
+      .Capacitor;
+    bridge.isNativePlatform = () => true;
+    window.dispatchEvent(new Event('resize'));
+  });
+  await page.getByTestId('try-welcome').click();
+  await page.getByTestId('open-drawer').click();
+  await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
+  await page.getByTestId('note-body').click({ position: { x: 24, y: 20 } });
+  await expect(page.getByTestId('visual-editor')).toBeVisible();
+  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
+  const menu = page.getByTestId('slash-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveCSS('bottom', '8px');
+  expect((await menu.getByRole('option').first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.getByRole('textbox', { name: 'Search commands' }).fill('two columns');
+  await page.getByRole('option', { name: /^Two columns/ }).click();
+  await expect(page.getByTestId('visual-editor').locator('[data-mindspace-column]')).toHaveCount(2);
+  expect(
+    await page
+      .locator('[data-mindspace-columns]')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
+  ).toBe(1);
 });

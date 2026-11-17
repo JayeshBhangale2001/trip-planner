@@ -23,7 +23,7 @@ The shared catalog contains 61 commands across Text, Lists, Tables, Media, Knowl
 | Knowledge | Page/heading/block links, create-and-link a page, note embeds, tags, contents, dates/times, templates, properties |
 | Advanced | Fenced code with language, inline/display math, Mermaid diagrams, two/three columns, undo/redo, find/replace, Markdown export, print/PDF |
 
-Templates come from `Templates/*.md`; `{{date}}`, `{{time}}` and `{{title}}` are expanded at the insertion point. Link and embed pickers accept an optional `#heading` or `#^block-id`. Columns stack vertically on phones. A contents block updates from the document's headings.
+Templates come from `Templates/*.md`; `{{date}}`, `{{time}}` and `{{title}}` are expanded at the insertion point. Link and embed pickers accept an optional `#heading` or `#^block-id`. Columns stack vertically in the phone/Capacitor layout, including WebViews reporting a wide viewport. A contents block updates from the document's headings.
 
 Attachments use the existing vault driver and authentication. The existing 4 MB per-file limit remains; larger media can be linked by URL. Concurrent uploads reserve distinct filenames. Uploaded URLs are resolved for display; temporary blob URLs are not stored in Markdown.
 

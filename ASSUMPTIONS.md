@@ -133,3 +133,5 @@ Canvas features:
 - Android Markdown export and printing use an app-local Capacitor plugin, the native share sheet and Android print framework. No extra backend endpoint, database migration, or third-party hosted editor is required.
 - Validation includes unit tests, desktop/mobile browser interactions, production build and actual APK compilation. Native device interactions are not claimed as tested: this workspace has no KVM and could not boot the software emulator within its disk budget. Keyboard/IME, Back, picker, sharing and printing need a physical-device smoke test; see docs/EDITOR.md.
 - Deliver this upgrade in a separate PR stacked on #8. Leave both PRs unmerged for owner review and do not deploy the live Render service.
+
+- Editor touch controls follow the existing `mobile-shell` platform class, including Capacitor WebViews reporting widths above 767px. A 900px browser simulation verifies the command sheet, 48px targets and stacked columns; it is not a physical-device test.
