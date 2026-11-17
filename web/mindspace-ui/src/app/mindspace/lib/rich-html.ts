@@ -96,6 +96,7 @@ export function sanitizeRichHtml(html: string): string {
       'data-mindspace-callout',
       'data-mindspace-title',
       'data-ms-inline',
+      'data-ms-calculation',
       'data-ms-block',
       'data-ms-image',
       'data-toggle-body',

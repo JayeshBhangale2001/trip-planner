@@ -1,4 +1,7 @@
+import { isDatabasePath } from './database';
 import { sanitizeRichHtml, safeEditorUrl, pageHeading } from './rich-html';
+import { inlineCalculator } from './inline-fields';
+import { formatFormula } from './formula';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -35,6 +38,7 @@ export interface RenderContext {
   footnotes?: Array<{ id: string; body: string }>;
   richDepth?: number;
   contents?: Heading[];
+  fieldSource?: string;
 }
 
 hljs.registerLanguage('javascript', javascript);
@@ -93,7 +97,17 @@ export function renderMarkdown(source: string, ctx: RenderContext = {}): string 
   const headings = originalBody.includes('<!--mindspace:toc-->') ? ctx.contents ?? extractHeadings(originalBody) : [];
   const body = originalBody.replaceAll('<!--mindspace:toc-->', headings.map(h => `${'  '.repeat(Math.max(0, h.level - 1))}- [${h.text}](#${h.id})`).join('\n'));
   const masked = maskCode(body);
-  const plain = omitComments(masked.text);
+  const calculator = inlineCalculator(ctx.fieldSource ?? source);
+  const expressions: string[] = [];
+  const protectedExpressions = masked.text.replace(/\{\{=([\s\S]*?)\}\}/g, (_raw, expression: string) => {
+    expressions.push(unmaskCode(expression, masked.blocks));
+    return `\u0000F${expressions.length - 1}\u0000`;
+  });
+  const plain = omitComments(protectedExpressions).replace(/\u0000F(\d+)\u0000/g, (_raw, id: string) => {
+    const expression = expressions[Number(id)] ?? '';
+    try { return `<span data-ms-calculation="true" title="${escapeHtml(expression.trim())}">${escapeHtml(formatFormula(calculator.evaluate(expression.trim())))}</span>`; }
+    catch (e) { return `<span data-ms-calculation="true" class="formula-error" title="${escapeHtml(expression.trim())}">⚠ ${escapeHtml((e as Error).message)}</span>`; }
+  });
   const notes = extractFootnotes(plain);
   const restored = unmaskCode(notes.text, masked.blocks);
   let html = renderBlocks(restored, { ...ctx, contents: ctx.contents ?? extractHeadings(originalBody), footnotes: notes.notes }, true);
@@ -287,6 +301,7 @@ function embedHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext)
   if (!resolved) {
     return missingMedia(link.target || 'embed');
   }
+  if (isDatabasePath(resolved)) return `<div class="database-embed" data-ms-database="${escapeHtml(resolved)}">${anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx)}</div>`;
   if (isImagePath(resolved) || isImageTarget(link.target)) {
     const url = ctx.lookup?.(resolved)?.url;
     if (!url) return missingMedia(basename(resolved), resolved);

@@ -36,6 +36,10 @@ public sealed class SpaFallbackTests : IAsyncLifetime
         Assert.Contains("text/html", page.Content.Headers.ContentType?.MediaType);
         Assert.Contains("Mindspace", html);
 
+        var database = await client.GetAsync("/v/Mindspace/Trips.database.json");
+        Assert.Equal(System.Net.HttpStatusCode.OK, database.StatusCode);
+        Assert.Contains("text/html", database.Content.Headers.ContentType?.MediaType);
+
         var api = await client.GetAsync("/api/vault/snapshot");
         var body = await api.Content.ReadAsStringAsync();
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, api.StatusCode);

@@ -1,3 +1,6 @@
+import { mountDatabase } from './database-mount';
+import { ApplicationRef, EnvironmentInjector } from '@angular/core';
+import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { registerPlugin } from '@capacitor/core';
 import { isNativeApp } from './lib/platform';
 import {
@@ -56,6 +59,7 @@ const PageTools = registerPlugin<{
 }>('PageTools');
 
 type Panel =
+  | 'database-link'
   | 'table'
   | 'style'
   | 'image'
@@ -94,6 +98,8 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   }>();
   protected readonly vault = inject(VaultService);
   private readonly bridge = inject(MindMapBridge);
+  private readonly appRef = inject(ApplicationRef);
+  private readonly environment = inject(EnvironmentInjector);
   private readonly surface = viewChild.required<ElementRef<HTMLElement>>('surface');
   protected engine: Editor | null = null;
   protected readonly palette = signal<string | null>(null);
@@ -151,6 +157,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     return this.vault
       .filePaths()
       .filter((path) => {
+        if (panel === 'database-link') return isDatabasePath(path);
         if (panel === 'template') return path.startsWith('Templates/') && isMarkdownPath(path);
         if (panel === 'image') return isImagePath(path);
         if (panel === 'attachment') return !isMarkdownPath(path) && !path.endsWith('.canvas');
@@ -232,8 +239,10 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.engine = new Editor({
       element: this.surface().nativeElement,
       extensions: pageExtensions({
+        mountDatabase: (host, path) => mountDatabase(host, path, this.environment, this.appRef, link => this.openLink.emit(link)),
         markdownContext: () => ({
           files: this.vault.filePaths(),
+          fieldSource: this.engine ? this.prefix + this.engine.getMarkdown() : this.vault.text(this.loadedPath),
           lookup: (path) => ({
             url: this.vault.urls()[path],
             text:
@@ -640,8 +649,13 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.palette.set(null);
     this.error.set('');
     const action = command.action ?? command.id;
+    if (action === 'database') { void this.createDatabase(); return; }
+    if (action === 'inline-field') { this.insertMarkdown('Price:: 25\nQuantity:: 2\nTotal:: = prop("Price") * prop("Quantity")\n\nTotal: {{= prop("Total") }}'); return; }
+    if (action === 'inline-formula') { this.insertMarkdown('{{= prop("Total") }}'); return; }
+
     if (
       [
+        'database-link',
         'style',
         'table',
         'image',
@@ -739,6 +753,15 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
         .run();
     else if (/^(row-|column-|table-)/.test(action)) this.tableAction(action, chain);
     this.publish(false);
+  }
+  private async createDatabase(): Promise<void> {
+    const path = this.loadedPath;
+    const file = joinPath(dirname(path), `Database ${crypto.randomUUID().slice(0, 8)}.database.json`);
+    await this.vault.createFile(file, serializeDatabase(newDatabase('New database')));
+    if (this.loadedPath !== path || !this.vault.filePaths().includes(file)) return;
+    this.insertMarkdown(`[[${file}|New database]]`);
+    await this.flush();
+    this.openLink.emit({ target: file, path: file });
   }
   private tableAction(action: string, chain: ChainedCommands): void {
     const actions: Record<string, () => ChainedCommands> = {
@@ -926,7 +949,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       this.panel.set(null);
     } else if (this.panel() === 'block-ref') this.value.set(`${path.replace(/\.md$/i, '')}#^`);
     else {
-      this.insertReference(path, this.panel() === 'embed');
+      this.insertReference(path, this.panel() === 'embed' || this.panel() === 'database-link');
       this.panel.set(null);
     }
   }

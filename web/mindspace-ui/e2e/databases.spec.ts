@@ -1,0 +1,410 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  newDatabase,
+  newRow,
+  serializeDatabase,
+  type Database,
+} from '../src/app/mindspace/lib/database';
+const source =
+  '---\nPrice: 25\n---\n# Workspace\n\nQuantity:: 2\nTotal:: = prop("Price") * prop("Quantity")\n\nTotal: {{= prop("Total") }}\n';
+async function setup(page: Page, mobile: boolean) {
+  await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
+  const db = newDatabase('Trip budget');
+  db.properties.push(
+    { id: 'price', name: 'Price', type: 'number' },
+    { id: 'quantity', name: 'Quantity', type: 'number' },
+    { id: 'total', name: 'Total', type: 'formula', formula: 'prop("Price") * prop("Quantity")' },
+  );
+  const row = newRow(db);
+  row.values[db.properties[0]!.id] = 'Himachal';
+  row.values['price'] = 25;
+  row.values['quantity'] = 2;
+  row.values[db.properties[2]!.id] = '2026-11-17';
+  db.rows.push(row);
+  const vaults = new Map([
+    [
+      'Mindspace',
+      new Map([
+        ['Welcome.md', source],
+        ['Trips.database.json', serializeDatabase(db)],
+      ]),
+    ],
+    ['Personal', new Map([['Private.md', '# Personal workspace\nOnly in Personal']])],
+  ]);
+  let revision = 1,
+    fail = false,
+    remote: { path: string; text: string; revision: number } | null = null;
+  const writes: { vault: string; path: string; text: string }[] = [];
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+  const fixture = (path: string, text: string) => ({
+    path,
+    text,
+    kind: 'file',
+    size: text.length,
+    revision,
+    updatedAt: new Date().toISOString(),
+  });
+  await page.route('**/api/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      vault = url.searchParams.get('vault') || 'Mindspace',
+      files = vaults.get(vault) || new Map();
+    if (url.pathname === '/api/session')
+      return route.fulfill({ json: { name: 'Database test', isAdmin: true } });
+    if (url.pathname === '/api/vaults') {
+      if (req.method() === 'POST') {
+        const data = req.postDataJSON();
+        vaults.set(data.name, new Map());
+      }
+      return route.fulfill({
+        json: [...vaults].map(([name, files]) => ({ id: name, name, revision, files: files.size })),
+      });
+    }
+    if (url.pathname === '/api/vault/snapshot')
+      return route.fulfill({
+        json: {
+          id: vault,
+          name: vault,
+          revision,
+          files: [...files].map(([p, t]) => fixture(p, t)),
+        },
+      });
+    if (url.pathname === '/api/vault/changes')
+      return route.fulfill({
+        json: {
+          revision,
+          reset: false,
+          files:
+            remote && Number(url.searchParams.get('since')) < remote.revision
+              ? [fixture(remote.path, remote.text)]
+              : [],
+        },
+      });
+    if (url.pathname === '/api/vault/file') {
+      const path = url.searchParams.get('path')!;
+      if (req.method() === 'PUT') {
+        if (fail) return route.fulfill({ status: 500, json: { title: 'Synthetic save failure' } });
+        const text = req.postData() || '';
+        files.set(path, text);
+        writes.push({ vault, path, text });
+        revision++;
+        return route.fulfill({ json: { path, revision } });
+      }
+      return route.fulfill({ body: files.get(path) || '', contentType: 'text/plain' });
+    }
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  if (mobile) {
+    await page.getByTestId('server-url').fill('http://127.0.0.1:4321');
+    await page.getByTestId('access-token').fill('test-token');
+    await page.getByTestId('save-setup').click();
+  } else {
+    await page.getByPlaceholder('Server token').fill('test-token');
+    await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+  }
+  return {
+    db,
+    writes,
+    vaults,
+    fail: (value: boolean) => {
+      fail = value;
+    },
+    external: (text: string) => {
+      revision++;
+      remote = { path: 'Trips.database.json', text, revision };
+      vaults.get('Mindspace')!.set(remote.path, text);
+    },
+  };
+}
+async function openDb(page: Page, mobile: boolean) {
+  if (mobile) await page.getByTestId('open-drawer').click();
+  if (mobile)
+    await page.locator('[data-testid="tree-item"][data-path="Trips.database.json"]').click();
+  else await page.getByRole('treeitem', { name: 'Note Trips.database.json', exact: true }).click();
+  await expect(page.getByTestId('database-view')).toBeVisible();
+}
+async function saved(page: Page) {
+  await expect(page.getByTestId('database-view').locator('[role="status"]')).toHaveText('Saved');
+}
+for (const mobile of [false, true]) {
+  test(`database CRUD, formula, views and persistence ${mobile ? '360px' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const fixture = await setup(page, mobile);
+    await openDb(page, mobile);
+    await expect(page.getByTestId('database-view').locator('tbody output')).toHaveText('50');
+    await page.getByLabel('Price', { exact: true }).fill('40');
+    await page.getByLabel('Price', { exact: true }).press('Tab');
+    await saved(page);
+    await expect(page.getByTestId('database-view').locator('tbody output')).toHaveText('80');
+    await page.getByTestId('new-record').click();
+    const dialog = page.getByRole('dialog', { name: 'Edit record' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Goa');
+    await dialog.getByLabel('Name', { exact: true }).press('Tab');
+    await saved(page);
+    await dialog.getByLabel('Status', { exact: true }).selectOption({ label: 'In progress' });
+    await saved(page);
+    if (mobile) {
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event('mindspace-close-database', { cancelable: true })),
+      );
+      await expect(dialog).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    } else await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    const initialRows = JSON.parse(
+      fixture.vaults.get('Mindspace')!.get('Trips.database.json')!,
+    ).rows;
+    expect(initialRows).toHaveLength(2);
+    for (const type of ['board', 'list', 'gallery', 'calendar', 'timeline', 'chart']) {
+      await page.getByLabel('Add view', { exact: true }).selectOption(type);
+      await saved(page);
+      await expect(
+        page
+          .getByTestId('database-view')
+          .getByRole('button', { name: type[0]!.toUpperCase() + type.slice(1), exact: true }),
+      ).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await expect(page.locator('.db-column')).toHaveCount(3);
+    await expect(
+      page
+        .locator('.db-column')
+        .filter({ hasText: 'In progress' })
+        .getByRole('button', { name: /Goa/ }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `../../docs/screenshots/databases-${mobile ? 'mobile' : 'desktop'}.png`,
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await page.getByRole('button', { name: '+ Property', exact: true }).click();
+    const property = page.getByRole('dialog', { name: 'Property settings' });
+    await property.getByLabel('Name', { exact: true }).fill('Taxed');
+    await property.getByLabel('Type', { exact: true }).selectOption('formula');
+    await property.getByLabel('Formula', { exact: true }).fill('round(prop("Total") * 1.1, 2)');
+    await property.getByRole('button', { name: 'Save property', exact: true }).click();
+    await saved(page);
+    await expect(page.locator('tbody tr').first().locator('output').last()).toHaveText('88');
+    await page.goto('/');
+    if (!mobile) await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+    await openDb(page, mobile);
+    await expect(page.getByRole('button', { name: 'Board', exact: true })).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(2);
+    expect(fixture.writes.every((w) => w.vault === 'Mindspace')).toBe(true);
+  });
+}
+test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ page }) => {
+  const f = await setup(page, false);
+  await openDb(page, false);
+  await page.getByRole('button', { name: '+ Property', exact: true }).click();
+  let property = page.getByRole('dialog', { name: 'Property settings' });
+  await property.getByLabel('Name', { exact: true }).fill('Related');
+  await property.getByLabel('Type', { exact: true }).selectOption('relation');
+  await property.getByLabel('Relation database').selectOption('Trips.database.json');
+  await property.getByRole('button', { name: 'Save property', exact: true }).click();
+  await saved(page);
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await dialog.getByLabel('Related', { exact: true }).selectOption({ label: 'Himachal' });
+  await saved(page);
+  await dialog.getByText('Save a record template', { exact: true }).click();
+  await dialog.getByLabel('Template name', { exact: true }).fill('Trip template');
+  await dialog
+    .getByLabel('Page body (Markdown)', { exact: true })
+    .fill('## Packing\n\n- [ ] Tickets');
+  await dialog.getByRole('button', { name: 'Save template', exact: true }).click();
+  await saved(page);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: '+ Property', exact: true }).click();
+  property = page.getByRole('dialog', { name: 'Property settings' });
+  await property.getByLabel('Name', { exact: true }).fill('Related total');
+  await property.getByLabel('Type', { exact: true }).selectOption('rollup');
+  await property.getByLabel('Rollup relation').selectOption({ label: 'Related' });
+  await property.getByLabel('Related property').selectOption({ label: 'Total' });
+  await property.getByLabel('Rollup calculation').selectOption('sum');
+  await property.getByRole('button', { name: 'Save property', exact: true }).click();
+  await saved(page);
+  await expect(page.locator('tbody tr').first().locator('output').last()).toHaveText('50');
+  await page.getByLabel('Record template').selectOption({ label: 'Trip template' });
+  await page.getByTestId('new-record').click();
+  dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog.getByLabel('Price', { exact: true })).toHaveValue('25');
+  await dialog.getByRole('button', { name: 'Open page', exact: true }).click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Packing');
+  const data = JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  expect(data.rows[1]!.page).toMatch(/\.md$/);
+  await openDb(page, false);
+  await page.getByText('View settings', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Filter', exact: true }).click();
+  await saved(page);
+  await page.getByLabel('Filter property').selectOption({ label: 'Price' });
+  await saved(page);
+  await page.getByLabel('Filter operator').selectOption('gt');
+  await saved(page);
+  await page.getByLabel('Filter value').fill('100');
+  await page.getByLabel('Filter value').press('Tab');
+  await saved(page);
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove filter', exact: true }).click();
+  await saved(page);
+  await page.locator('input[type=file][accept=".csv,text/csv"]').setInputFiles({
+    name: 'import.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name,Price,Quantity\nMumbai,10,4'),
+  });
+  await saved(page);
+  await expect(page.locator('tbody tr')).toHaveCount(3);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('Trip budget.csv');
+});
+test('failed save retains draft; retry and clean remote changes work', async ({ page }) => {
+  const f = await setup(page, false);
+  await openDb(page, false);
+  f.fail(true);
+  await page.getByLabel('Price', { exact: true }).fill('99');
+  await page.getByLabel('Price', { exact: true }).press('Tab');
+  await expect(page.getByRole('button', { name: 'Retry save' })).toBeVisible();
+  await expect(page.getByLabel('Price', { exact: true })).toHaveValue('99');
+  f.fail(false);
+  await page.getByRole('button', { name: 'Retry save' }).click();
+  await saved(page);
+  const db = JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  db.rows[0]!.values['price'] = 7;
+  f.external(serializeDatabase(db));
+  await expect(page.getByLabel('Price', { exact: true })).toHaveValue('7');
+});
+test('inline calculations preserve source and update in visual and reading modes', async ({
+  page,
+}) => {
+  const f = await setup(page, false);
+  await expect(page.getByTestId('visual-editor')).toContainText('Total: 50');
+  await page.locator('.page-mode-bar').getByRole('button', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('Total: {{= prop("Total") }}');
+  await page.getByRole('button', { name: 'Visual', exact: true }).click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Total: 50');
+  expect(f.writes).toHaveLength(0);
+});
+test('workspace switching isolates databases with the same paths', async ({ page }) => {
+  const f = await setup(page, false);
+  f.vaults
+    .get('Personal')!
+    .set('Trips.database.json', serializeDatabase(newDatabase('Personal database')));
+  await openDb(page, false);
+  await page.getByTestId('vault-switcher').click();
+  await page
+    .getByTestId('vault-menu')
+    .getByRole('button', { name: 'Personal', exact: true })
+    .click();
+  await expect(page.getByTestId('vault-switcher')).toContainText('Personal');
+  await expect(page.getByRole('treeitem', { name: 'Note Private.md', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('treeitem', { name: 'Note Trips.database.json', exact: true }),
+  ).toBeVisible();
+  await openDb(page, false);
+  await expect(page.getByLabel('Database name')).toHaveValue('Personal database');
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+  expect(f.vaults.get('Personal')!.size).toBe(2);
+  await page.getByTestId('vault-switcher').click();
+  await page
+    .getByTestId('vault-menu')
+    .getByRole('button', { name: 'Mindspace', exact: true })
+    .click();
+  await openDb(page, false);
+  await expect(page.getByLabel('Database name')).toHaveValue('Trip budget');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+});
+
+test('linked database edits the same records without rewriting its parent', async ({ page }) => {
+  const f = await setup(page, false);
+  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search commands' }).fill('linked database');
+  await page.getByRole('option', { name: /^Linked database/ }).click();
+  await page
+    .locator('.vault-picker')
+    .getByRole('button', { name: 'Trips.database.json', exact: true })
+    .click();
+  await expect(page.locator('.database-embed app-database-view')).toBeVisible();
+  await page.locator('.database-embed').getByLabel('Price', { exact: true }).fill('33');
+  await page.locator('.database-embed').getByLabel('Price', { exact: true }).press('Tab');
+  await saved(page);
+  await expect(page.locator('.database-embed tbody output')).toHaveText('66');
+  await expect
+    .poll(() => f.vaults.get('Mindspace')!.get('Welcome.md') || '')
+    .toContain('![[Trips.database.json]]');
+  await page.getByRole('button', { name: 'Reading view (Ctrl+E)', exact: true }).click();
+  await expect(page.locator('app-reading app-database-view')).toBeVisible();
+  await expect(page.locator('app-reading tbody output')).toHaveText('66');
+});
+test('read-only database and malformed versions cannot be edited', async ({ page }) => {
+  const { zipSync, strToU8 } = await import('fflate');
+  const db = newDatabase('Read only');
+  db.rows.push(newRow(db));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page
+    .locator('input[type="file"][accept=".zip,application/zip"]')
+    .first()
+    .setInputFiles({
+      name: 'readonly.zip',
+      mimeType: 'application/zip',
+      buffer: Buffer.from(
+        zipSync({
+          'Welcome.md': strToU8('# Read only'),
+          'Read.database.json': strToU8(serializeDatabase(db)),
+          'Invalid.database.json': strToU8('{"version":2}'),
+        }),
+      ),
+    });
+  await page.getByRole('treeitem', { name: 'Note Read.database.json', exact: true }).click();
+  await expect(page.getByTestId('new-record')).toBeDisabled();
+  await expect(page.getByLabel('Database name')).toBeDisabled();
+  await page.getByRole('treeitem', { name: 'Note Invalid.database.json', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Unsupported database format');
+  await expect(page.getByTestId('new-record')).toHaveCount(0);
+});
+
+test('mobile workspace management creates an independent workspace', async ({ page }) => {
+  const f = await setup(page, true);
+  await page.getByTestId('vault-switcher').click();
+  await page.getByRole('button', { name: 'Manage workspaces', exact: true }).click();
+  await page.getByTestId('new-vault-name').fill('Travel workspace');
+  await page.getByTestId('create-vault').click();
+  await expect(page.getByTestId('vault-switcher')).toContainText('Travel workspace');
+  await page.getByTestId('fab-new').click();
+  await page.getByRole('button', { name: 'New database', exact: true }).click();
+  await expect(page.getByLabel('Database name')).toHaveValue('Untitled database');
+  expect([...f.vaults.get('Travel workspace')!.keys()]).toHaveLength(1);
+  expect(f.vaults.get('Mindspace')!.size).toBe(2);
+});
+test('failed database drafts block switching; discarding releases the workspace', async ({
+  page,
+}) => {
+  const f = await setup(page, false);
+  await openDb(page, false);
+  f.fail(true);
+  await page.getByLabel('Price', { exact: true }).fill('101');
+  await page.getByLabel('Price', { exact: true }).press('Tab');
+  await expect(page.getByRole('button', { name: 'Retry save' })).toBeVisible();
+  await page.getByTestId('vault-switcher').click();
+  await page
+    .getByTestId('vault-menu')
+    .getByRole('button', { name: 'Personal', exact: true })
+    .click();
+  await expect(page.getByTestId('vault-switcher')).toContainText('Mindspace');
+  await expect(page.getByLabel('Price', { exact: true })).toHaveValue('101');
+  await page.getByRole('button', { name: 'Discard draft and reload', exact: true }).click();
+  await expect(page.getByLabel('Price', { exact: true })).toHaveValue('25');
+  await page.getByTestId('vault-switcher').click();
+  await page
+    .getByTestId('vault-menu')
+    .getByRole('button', { name: 'Personal', exact: true })
+    .click();
+  await expect(page.getByTestId('vault-switcher')).toContainText('Personal');
+  expect(f.writes.filter((w) => w.vault === 'Personal')).toHaveLength(0);
+});

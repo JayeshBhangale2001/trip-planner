@@ -135,3 +135,13 @@ Canvas features:
 - Deliver this upgrade in a separate PR stacked on #8. Leave both PRs unmerged for owner review and do not deploy the live Render service.
 
 - Editor touch controls follow the existing `mobile-shell` platform class, including Capacitor WebViews reporting widths above 767px. A 900px browser simulation verifies the command sheet, 48px targets and stacked columns; it is not a physical-device test.
+
+## Workspace databases and calculated fields (2026-11-17)
+
+- The follow-up authorizes structured databases, views and formulas; collaboration remains excluded. Vault means workspace. Existing multi-vault APIs/storage are reused, with mobile access to vault management and draft-safe switching.
+- This is a separate PR stacked on the visual editor PR (#9); do not merge or deploy before owner review.
+- Databases are version-1 `*.database.json` files inside the vault. Row bodies remain independent `.md` pages; database property values are canonical in JSON, not duplicated into YAML. Record/page deletion is separate to prevent accidental loss.
+- Provide table, board, list, gallery, calendar, timeline and chart views. Saved views live with the database and are shared by embeds. No cross-vault relations or collaboration. Relation links are directional and rollups ignore deleted row IDs.
+- Use one bounded, safe expression interpreter for database formula properties and inline `{{= ... }}` calculations, with named `Field:: value` and `Field:: = expression` fields. Syntax is documented rather than represented as complete Notion Formula 2.0 compatibility.
+- Metadata, formulas and rollups are read-only. Property types are fixed; removing a property retains its stored values in JSON for recovery. Named formula references require edits after renames. UTC dates avoid device timezone drift.
+- CSV is value interchange; full-fidelity backup remains the existing vault ZIP. Whole-file revisions protect writes and unresolved drafts block workspace switching. No claim of Notion-scale datasets, automation, forms, external integrations, or complete feature parity.

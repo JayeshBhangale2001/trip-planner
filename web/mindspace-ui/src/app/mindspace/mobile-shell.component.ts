@@ -1,3 +1,6 @@
+import { VaultSwitcherComponent } from './vault-switcher.component';
+import { DatabaseViewComponent } from './database-view.component';
+import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -29,7 +32,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup" data-testid="mobile-setup">
@@ -126,7 +129,9 @@ interface TreeRow {
               }
             </section>
           } @else if (path(); as current) {
-            @if (isCanvasPath(current)) {
+            @if (isDatabasePath(current)) {
+              <section class="page" data-testid="mobile-database"><app-database-view [path]="current" (openLink)="followLink($event)" /></section>
+            } @else if (isCanvasPath(current)) {
               <section class="stage-screen" data-testid="mobile-canvas">
                 <app-canvas-view [path]="current" (openLink)="followLink($event)" />
               </section>
@@ -209,6 +214,7 @@ interface TreeRow {
               <header><strong>New page</strong></header>
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
+              <button type="button" (click)="newDatabase()">New database</button>
             </form>
           </div>
         }
@@ -269,7 +275,8 @@ interface TreeRow {
         @if (vaultSheet()) {
           <div class="sheet-backdrop" (click)="vaultSheet.set(false)">
             <div class="sheet" data-testid="vault-sheet" (click)="$event.stopPropagation()">
-              <header><strong>Vaults</strong></header>
+              <header><strong>Vaults / workspaces</strong></header>
+              <app-vault-switcher [managerOnly]="true" (opened)="vaultSheet.set(false); go('home')" />
               @for (item of vault.vaults(); track item.id) {
                 <button type="button" class="sheet-row" (click)="switchVault(item.name)">{{ item.name }}</button>
               } @empty {
@@ -327,6 +334,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly config = inject(ServerConfigService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly database = viewChild(DatabaseViewComponent);
   private readonly editor = viewChild(EditorComponent);
 
   protected readonly screen = signal<Screen>('setup');
@@ -353,6 +361,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly emojis = ['📝', '💡', '⭐', '📌', '🌱', '📚'];
   protected readonly focusHeading = signal<string | undefined>(undefined);
   protected readonly isCanvasPath = isCanvasPath;
+  protected readonly isDatabasePath = isDatabasePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isImagePath = isImagePath;
 
@@ -424,7 +433,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   @HostListener('document:pointerdown', ['$event'])
   protected edgeStart(event: PointerEvent): void {
     this.edgeOrigin = 0;
-    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, .editor-dialog, .command-menu')) return;
+    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, app-database-view, .db-dialog, .editor-dialog, .command-menu')) return;
     if (!this.vault.ready() || this.drawer() || event.clientX > 24) return;
     this.edgeOrigin = event.clientX;
   }
@@ -550,7 +559,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected startEdit(event: MouseEvent): void {
     const target = event.target;
-    if (target instanceof HTMLElement && target.closest('a, input, button, label')) return;
+    if (target instanceof HTMLElement && target.closest('a, input, button, label, select, textarea, summary, app-database-view')) return;
     this.editing.set(true);
     setTimeout(() => this.editor()?.focus(), 40);
   }
@@ -644,10 +653,17 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     if (this.path() === node.path || this.path().startsWith(`${node.path}/`)) this.go('home');
   }
 
+  protected async newDatabase(): Promise<void> {
+    const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
+    await this.vault.createFile(path, serializeDatabase(newDatabase()));
+    this.newSheet.set(false);
+    if (this.vault.filePaths().includes(path)) this.openPath(path);
+  }
+
   protected async switchVault(name: string): Promise<void> {
     this.vaultSheet.set(false);
     await this.vault.openServer(name);
-    this.go('home');
+    if (this.vault.name() === name) this.go('home');
   }
 
   protected async renameTitle(event: Event): Promise<void> {
@@ -698,7 +714,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected pullStart(event: TouchEvent): void {
     this.pulling = false;
-    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, .editor-dialog, .command-menu')) return;
+    if (event.target instanceof Element && event.target.closest('.stage-screen, app-editor, app-database-view, .db-dialog, .editor-dialog, .command-menu')) return;
     const scroller = event.currentTarget;
     if (!(scroller instanceof HTMLElement) || scroller.scrollTop > 0) return;
     this.pulling = true;
@@ -776,6 +792,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   private closeTransient(): boolean {
+    if (!document.dispatchEvent(new Event('mindspace-close-database', {cancelable: true}))) return true;
+    if (this.database()?.closeTransient()) return true;
     if (this.editor()?.closeTransient()) return true;
     if (this.newSheet() || this.nodeMenu() || this.renameTarget() || this.moveTarget() || this.subpageOf() || this.deleteTarget() || this.vaultSheet() || this.pageMenu() || this.iconSheet() || this.coverSheet()) {
         this.newSheet.set(false);

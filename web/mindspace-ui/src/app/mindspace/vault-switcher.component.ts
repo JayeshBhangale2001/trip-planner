@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, input, output } from '@angular/core';
 import { Router } from '@angular/router';
 import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
@@ -17,11 +17,13 @@ import { VaultService } from './vault.service';
           <button type="button" data-testid="manage-vaults" (click)="openManage()">Manage vaults</button>
         </div>
       }
-      <button type="button" class="vault-current" data-testid="vault-switcher" (click)="toggle()">
+      @if (managerOnly()) { <button type="button" (click)="openManage()">Manage workspaces</button> }
+      @else { <button type="button" class="vault-current" data-testid="vault-switcher" (click)="toggle()">
         <app-icon name="vault" />
         <span>{{ vault.name() }}</span>
         <app-icon name="chevrons" />
       </button>
+      }
     </div>
     @if (manage()) {
       <div class="palette-backdrop" (click)="manage.set(false)"></div>
@@ -68,6 +70,8 @@ import { VaultService } from './vault.service';
   `
 })
 export class VaultSwitcherComponent {
+  readonly managerOnly = input(false);
+  readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly router = inject(Router);
   private folderPicker?: HTMLInputElement;
@@ -92,7 +96,9 @@ export class VaultSwitcherComponent {
     this.menu.set(false);
     this.manage.set(false);
     await this.vault.openServer(name);
+    if (this.vault.name() !== name) return;
     await this.router.navigate(['/v', name]);
+    this.opened.emit(name);
   }
 
   protected async rename(from: string, event: Event): Promise<void> {
@@ -173,6 +179,7 @@ export class VaultSwitcherComponent {
       await this.vault.uploadLocalFiles(prepared.kept, { folder: '', includeHidden: false, conflict: 'overwrite' });
     }
     await this.router.navigate(['/v', name]);
+    this.opened.emit(name);
     this.manage.set(false);
   }
 }

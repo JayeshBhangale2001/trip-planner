@@ -1,4 +1,6 @@
-import { Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
+import { mountDatabase } from './database-mount';
+import { isDatabasePath } from './lib/database';
+import { ApplicationRef, EnvironmentInjector, DestroyRef, Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { isImagePath } from './lib/paths';
 import { linkedPaths, renderMarkdown, slugify, toggleTask } from './lib/markdown';
@@ -17,16 +19,24 @@ export class ReadingComponent {
 
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
-  private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   protected readonly html = signal<SafeHtml>('');
   private generation = 0;
+  private mounted: (() => void)[] = [];
+  private signature = '';
+  private readonly appRef = inject(ApplicationRef);
+  private readonly environment = inject(EnvironmentInjector);
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.mounted.forEach(destroy => destroy()));
     effect(() => {
       const path = this.path();
       const text = this.vault.text(path);
       const files = this.vault.filePaths();
       const focus = this.heading();
+      const signature = JSON.stringify([path, text, focus, files, linkedPaths(text, files).filter(p => !isDatabasePath(p)).map(p => this.vault.text(p))]);
+      if (this.signature === signature) return;
+      this.signature = signature;
       const generation = ++this.generation;
       void this.paint(path, text, files, focus, generation);
     });
@@ -64,9 +74,14 @@ export class ReadingComponent {
       files,
       lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
     });
+    this.mounted.forEach(destroy => destroy()); this.mounted = [];
     this.html.set(this.sanitizer.bypassSecurityTrustHtml(html));
     setTimeout(() => {
       if (generation !== this.generation) return;
+      for (const host of this.host.nativeElement.querySelectorAll<HTMLElement>('[data-ms-database]')) {
+        const path = host.dataset['msDatabase'];
+        if (path && this.vault.filePaths().includes(path)) this.mounted.push(mountDatabase(host, path, this.environment, this.appRef, link => this.openLink.emit(link)));
+      }
       void renderMermaid(this.host.nativeElement as HTMLElement);
     }, 0);
     if (!focus) return;

@@ -1,0 +1,489 @@
+import { formula, formatFormula, type FormulaValue } from './formula';
+export type PropertyType =
+  | 'title'
+  | 'text'
+  | 'number'
+  | 'select'
+  | 'multi-select'
+  | 'status'
+  | 'date'
+  | 'checkbox'
+  | 'url'
+  | 'email'
+  | 'phone'
+  | 'files'
+  | 'relation'
+  | 'rollup'
+  | 'formula'
+  | 'created'
+  | 'updated'
+  | 'id';
+export type ViewType = 'table' | 'board' | 'list' | 'gallery' | 'calendar' | 'timeline' | 'chart';
+export interface DbProperty {
+  id: string;
+  name: string;
+  type: PropertyType;
+  options?: string[];
+  formula?: string;
+  database?: string;
+  relation?: string;
+  target?: string;
+  aggregate?: 'count' | 'sum' | 'average' | 'min' | 'max' | 'show';
+}
+export interface DbRow {
+  id: string;
+  values: Record<string, FormulaValue>;
+  page?: string;
+  templateBody?: string;
+  created: string;
+  updated: string;
+}
+export interface DbFilter {
+  property: string;
+  operator: 'contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
+  value: string;
+}
+export interface DbView {
+  id: string;
+  name: string;
+  type: ViewType;
+  filters: DbFilter[];
+  filterMode: 'and' | 'or';
+  sorts: { property: string; direction: 'asc' | 'desc' }[];
+  group?: string;
+  date?: string;
+  endDate?: string;
+  chartValue?: string;
+  hidden?: string[];
+  search?: string;
+}
+export interface DbTemplate {
+  id: string;
+  name: string;
+  values: Record<string, FormulaValue>;
+  body: string;
+}
+export interface Database {
+  version: 1;
+  name: string;
+  properties: DbProperty[];
+  rows: DbRow[];
+  views: DbView[];
+  templates: DbTemplate[];
+}
+export const PROPERTY_TYPES: PropertyType[] = [
+  'title',
+  'text',
+  'number',
+  'select',
+  'multi-select',
+  'status',
+  'date',
+  'checkbox',
+  'url',
+  'email',
+  'phone',
+  'files',
+  'relation',
+  'rollup',
+  'formula',
+  'created',
+  'updated',
+  'id',
+];
+export const VIEW_TYPES: ViewType[] = [
+  'table',
+  'board',
+  'list',
+  'gallery',
+  'calendar',
+  'timeline',
+  'chart',
+];
+export const uid = () => crypto.randomUUID();
+export const isDatabasePath = (path: string) => path.toLowerCase().endsWith('.database.json');
+export function newView(type: ViewType = 'table'): DbView {
+  return {
+    id: uid(),
+    name: type[0]!.toUpperCase() + type.slice(1),
+    type,
+    filters: [],
+    sorts: [],
+    filterMode: 'and',
+  };
+}
+export function newDatabase(name = 'Untitled database'): Database {
+  const title = { id: uid(), name: 'Name', type: 'title' as const },
+    status = {
+      id: uid(),
+      name: 'Status',
+      type: 'status' as const,
+      options: ['Not started', 'In progress', 'Done'],
+    },
+    due = { id: uid(), name: 'Date', type: 'date' as const };
+  const view = newView();
+  view.group = status.id;
+  view.date = due.id;
+  return {
+    version: 1,
+    name,
+    properties: [title, status, due],
+    rows: [],
+    views: [view],
+    templates: [],
+  };
+}
+export function parseDatabase(source: string): Database {
+  let db: Database;
+  try {
+    db = JSON.parse(source);
+  } catch {
+    throw Error(
+      'This database contains invalid JSON. Restore or edit its source file; it has not been overwritten.',
+    );
+  }
+  if (
+    !db ||
+    db.version !== 1 ||
+    typeof db.name !== 'string' ||
+    !Array.isArray(db.properties) ||
+    !Array.isArray(db.rows) ||
+    !Array.isArray(db.views) ||
+    !Array.isArray(db.templates)
+  )
+    throw Error('Unsupported database format (expected version 1).');
+  const unique = (items: { id: string }[]) =>
+    items.every(
+      (p, i) => typeof p?.id === 'string' && !!p.id && items.findIndex((t) => t.id === p.id) === i,
+    );
+  if (
+    !unique(db.properties) ||
+    !unique(db.rows) ||
+    !unique(db.views) ||
+    !unique(db.templates) ||
+    !db.views.length ||
+    db.properties.filter((p) => p.type === 'title').length !== 1
+  )
+    throw Error('Database requires unique IDs, one title property and at least one view.');
+  if (
+    db.properties.some(
+      (p) =>
+        typeof p.name !== 'string' ||
+        !PROPERTY_TYPES.includes(p.type) ||
+        (p.options !== undefined &&
+          (!Array.isArray(p.options) || p.options.some((o) => typeof o !== 'string'))),
+    )
+  )
+    throw Error('Invalid property definition.');
+  if (db.properties.some((p, i) => db.properties.findIndex((t) => t.name === p.name) !== i))
+    throw Error('Property names must be unique.');
+  const value = (v: unknown, depth = 0): boolean =>
+    depth <= 10 &&
+    (v === null ||
+      typeof v === 'string' ||
+      typeof v === 'boolean' ||
+      (typeof v === 'number' && Number.isFinite(v)) ||
+      (Array.isArray(v) && v.every((x) => value(x, depth + 1))));
+  if (
+    db.rows.some(
+      (r) =>
+        !r.values ||
+        typeof r.values !== 'object' ||
+        Array.isArray(r.values) ||
+        !Object.values(r.values).every((v) => value(v)) ||
+        typeof r.created !== 'string' ||
+        typeof r.updated !== 'string' ||
+        (r.page !== undefined && !safeVaultPath(r.page)),
+    )
+  )
+    throw Error('Invalid row data.');
+  if (
+    db.properties.some((p) =>
+      ['formula', 'database', 'relation', 'target'].some(
+        (key) =>
+          (p as unknown as Record<string, unknown>)[key] !== undefined &&
+          typeof (p as unknown as Record<string, unknown>)[key] !== 'string',
+      ),
+    )
+  )
+    throw Error('Invalid property configuration.');
+  if (
+    db.views.some((v) =>
+      ['group', 'date', 'endDate', 'chartValue', 'search'].some(
+        (key) =>
+          (v as unknown as Record<string, unknown>)[key] !== undefined &&
+          typeof (v as unknown as Record<string, unknown>)[key] !== 'string',
+      ),
+    )
+  )
+    throw Error('Invalid view configuration.');
+  const operators = ['contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
+  if (
+    db.views.some(
+      (v) =>
+        typeof v.name !== 'string' ||
+        !VIEW_TYPES.includes(v.type) ||
+        !['and', 'or'].includes(v.filterMode) ||
+        !Array.isArray(v.filters) ||
+        !Array.isArray(v.sorts) ||
+        v.filters.some(
+          (f) =>
+            typeof f.property !== 'string' ||
+            typeof f.value !== 'string' ||
+            !operators.includes(f.operator),
+        ) ||
+        v.sorts.some(
+          (s) => typeof s.property !== 'string' || !['asc', 'desc'].includes(s.direction),
+        ) ||
+        (v.hidden !== undefined &&
+          (!Array.isArray(v.hidden) || v.hidden.some((x) => typeof x !== 'string'))),
+    )
+  )
+    throw Error('Invalid saved view.');
+  if (
+    db.templates.some(
+      (t) =>
+        typeof t.name !== 'string' ||
+        typeof t.body !== 'string' ||
+        !t.values ||
+        !Object.values(t.values).every((v) => value(v)),
+    )
+  )
+    throw Error('Invalid row template.');
+  return db;
+}
+export function safeVaultPath(path: string): boolean {
+  return (
+    !!path &&
+    !/^(?:[a-z]+:|\/|\\)/i.test(path) &&
+    !path.split(/[\\/]/).some((p) => p === '..') &&
+    !/[\x00-\x1f]/.test(path)
+  );
+}
+export function serializeDatabase(db: Database): string {
+  return JSON.stringify(db, null, 2) + '\n';
+}
+export const calculated = (p: DbProperty) =>
+  ['formula', 'rollup', 'created', 'updated', 'id'].includes(p.type);
+export function newRow(db: Database, template?: DbTemplate): DbRow {
+  const now = new Date().toISOString();
+  const values: Record<string, FormulaValue> = Object.create(null);
+  for (const p of db.properties)
+    values[p.id] =
+      structuredClone(template?.values[p.id] ?? null) ??
+      (p.type === 'checkbox'
+        ? false
+        : p.type === 'number'
+          ? null
+          : ['multi-select', 'relation', 'files'].includes(p.type)
+            ? []
+            : p.type === 'status'
+              ? (p.options?.[0] ?? '')
+              : p.type === 'title'
+                ? 'Untitled'
+                : '');
+  return { id: uid(), values, created: now, updated: now };
+}
+export interface Cell {
+  value: FormulaValue;
+  error?: string;
+}
+export function databaseEvaluator(lookup: (path: string) => Database | null) {
+  const cache = new Map<string, Cell>(),
+    visiting = new Set<string>();
+  const cell = (path: string, db: Database, row: DbRow, propertyId: string, depth = 0): Cell => {
+    const key = JSON.stringify([path, row.id, propertyId]);
+    if (cache.has(key)) return cache.get(key)!;
+    if (depth > 40 || visiting.has(key))
+      return { value: null, error: 'Circular or excessively nested calculation' };
+    visiting.add(key);
+    let result: Cell;
+    try {
+      const p = db.properties.find((p) => p.id === propertyId);
+      if (!p) throw Error('Property no longer exists');
+      let value: FormulaValue;
+      if (p.type === 'created' || p.type === 'updated' || p.type === 'id') value = row[p.type];
+      else if (p.type === 'formula')
+        value = formula(p.formula ?? '', {
+          property: (name) => {
+            const target = db.properties.find((t) => t.name === name);
+            if (!target) throw Error(`Unknown property: ${name}`);
+            const res = cell(path, db, row, target.id, depth + 1);
+            if (res.error) throw Error(res.error);
+            return res.value;
+          },
+        });
+      else if (p.type === 'rollup') {
+        const relation = db.properties.find((t) => t.id === p.relation && t.type === 'relation');
+        if (!relation?.database || !safeVaultPath(relation.database))
+          throw Error('Choose a relation property');
+        const target = relation.database === path ? db : lookup(relation.database);
+        if (!target) throw Error('Related database is unavailable in this vault');
+        const ids = row.values[relation.id];
+        const related = target.rows.filter((r) => Array.isArray(ids) && ids.includes(r.id));
+        if (p.aggregate === 'count') value = related.length;
+        else {
+          if (!p.target) throw Error('Choose a related property');
+          const values = related.map((r) => {
+            const c = cell(relation.database!, target, r, p.target!, depth + 1);
+            if (c.error) throw Error(c.error);
+            return c.value;
+          });
+          if (p.aggregate === 'show') value = values;
+          else {
+            const numbers = values.filter((v) => typeof v === 'number') as number[];
+            value =
+              p.aggregate === 'min'
+                ? numbers.length
+                  ? Math.min(...numbers)
+                  : null
+                : p.aggregate === 'max'
+                  ? numbers.length
+                    ? Math.max(...numbers)
+                    : null
+                  : p.aggregate === 'average'
+                    ? numbers.length
+                      ? numbers.reduce((a, b) => a + b, 0) / numbers.length
+                      : null
+                    : numbers.reduce((a, b) => a + b, 0);
+          }
+        }
+      } else value = row.values[p.id] ?? null;
+      result = { value };
+    } catch (e) {
+      result = { value: null, error: e instanceof Error ? e.message : 'Calculation failed' };
+    }
+    visiting.delete(key);
+    cache.set(key, result);
+    return result;
+  };
+  return cell;
+}
+export function visibleRows(
+  db: Database,
+  view: DbView,
+  cell: (row: DbRow, id: string) => Cell,
+): DbRow[] {
+  const rows = db.rows.filter((row) => {
+    if (
+      view.search &&
+      !db.properties.some((p) =>
+        formatFormula(cell(row, p.id).value).toLowerCase().includes(view.search!.toLowerCase()),
+      )
+    )
+      return false;
+    const test = (f: DbFilter) => {
+      const c = cell(row, f.property);
+      if (c.error) return false;
+      const s = formatFormula(c.value),
+        v = f.value;
+      switch (f.operator) {
+        case 'contains':
+          return s.toLowerCase().includes(v.toLowerCase());
+        case 'equals':
+          return s === v;
+        case 'not-equals':
+          return s !== v;
+        case 'empty':
+          return c.value === null || s === '';
+        case 'not-empty':
+          return c.value !== null && s !== '';
+        case 'gt':
+          return typeof c.value === 'number' ? c.value > Number(v) : s > v;
+        case 'lt':
+          return typeof c.value === 'number' ? c.value < Number(v) : s < v;
+      }
+    };
+    return (
+      !view.filters.length ||
+      (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test))
+    );
+  });
+  return rows.sort((a, b) => {
+    for (const s of view.sorts) {
+      const x = cell(a, s.property).value,
+        y = cell(b, s.property).value;
+      const cmp =
+        typeof x === 'number' && typeof y === 'number'
+          ? x - y
+          : formatFormula(x).localeCompare(formatFormula(y), undefined, { numeric: true });
+      if (cmp) return s.direction === 'desc' ? -cmp : cmp;
+    }
+    return 0;
+  });
+}
+export function parseCell(p: DbProperty, text: string): FormulaValue {
+  if (p.type === 'number') {
+    if (!text.trim()) return null;
+    const n = Number(text);
+    if (!Number.isFinite(n)) throw Error('Enter a valid number');
+    return n;
+  }
+  if (p.type === 'checkbox') return /^(true|yes|1)$/i.test(text);
+  if (
+    p.type === 'date' &&
+    text &&
+    (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(text) || !Number.isFinite(Date.parse(text)))
+  )
+    throw Error('Use an ISO date (YYYY-MM-DD)');
+  if (['multi-select', 'files', 'relation'].includes(p.type))
+    return text
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  return text;
+}
+export function csvExport(
+  db: Database,
+  cell: (row: DbRow, id: string) => Cell,
+  rows = db.rows,
+): string {
+  const quote = (v: string, protect = true) =>
+    '"' + (protect && /^[=+\-@\t\r]/.test(v) ? "'" + v : v).replaceAll('"', '""') + '"';
+  return [
+    db.properties.map((p) => quote(p.name)).join(','),
+    ...rows.map((r) =>
+      db.properties
+        .map((p) => {
+          const c = cell(r, p.id);
+          return quote(
+            c.error ? `#ERROR: ${c.error}` : formatFormula(c.value),
+            typeof c.value !== 'number',
+          );
+        })
+        .join(','),
+    ),
+  ].join('\r\n');
+}
+export function parseCsv(source: string): string[][] {
+  if (source.length > 4_000_000) throw Error('CSV exceeds 4 MB');
+  const rows: string[][] = [];
+  let row: string[] = [],
+    value = '',
+    quoted = false;
+  const input = source.replace(/^\uFEFF/, '');
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i]!;
+    if (c === '"') {
+      if (quoted && input[i + 1] === '"') {
+        value += '"';
+        i++;
+      } else if (!value || quoted) quoted = !quoted;
+      else throw Error('Invalid CSV quoting');
+    } else if (!quoted && (c === ',' || c === '\n' || c === '\r')) {
+      row.push(value);
+      value = '';
+      if (c !== ',') {
+        if (c === '\r' && input[i + 1] === '\n') i++;
+        rows.push(row);
+        row = [];
+      }
+    } else value += c;
+  }
+  if (quoted) throw Error('Unclosed CSV quote');
+  if (value || row.length) {
+    row.push(value);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((v) => v !== ''));
+}
