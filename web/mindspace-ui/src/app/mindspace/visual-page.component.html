@@ -300,7 +300,7 @@
                 /></label>
               }
             } @else if (
-              kind === 'page' || kind === 'embed' || kind === 'template' || kind === 'block-ref'
+              kind === 'database-link' || kind === 'page' || kind === 'embed' || kind === 'template' || kind === 'block-ref'
             ) {
               @if (kind !== 'template') {
                 <label
@@ -380,13 +380,13 @@
                 </label>
               }
             }
-            @if (!['page', 'embed', 'template'].includes(kind)) {
+            @if (!['database-link', 'page', 'embed', 'template'].includes(kind)) {
               <button type="submit" class="primary" [disabled]="busy() || !vault.writable()">
                 {{ kind === 'raw' ? 'Save block' : busy() ? 'Uploading…' : 'Insert' }}
               </button>
             }
           </form>
-          @if (['page', 'embed', 'block-ref', 'template', 'image', 'attachment'].includes(kind)) {
+          @if (['database-link', 'page', 'embed', 'block-ref', 'template', 'image', 'attachment'].includes(kind)) {
             <label
               >Search vault<input
                 aria-label="Search vault items"

@@ -7,6 +7,8 @@ import {
   type Extensions,
   type JSONContent,
 } from '@tiptap/core';
+import { isDatabasePath } from './database';
+import { parseWikiInner, resolveLinkTarget } from './wikilinks';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
@@ -27,6 +29,7 @@ import { escapeHtml, safeEditorUrl, sanitizeRichHtml } from './rich-html';
 
 export interface PageEditorContext {
   markdownContext?: () => RenderContext;
+  mountDatabase?: (host: HTMLElement, path: string) => () => void;
   resolveUrl?: (path: string) => string | null;
   openSource?: (source: string, pos: number, inline: boolean) => void;
 }
@@ -54,7 +57,7 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
       .replace(/>(?=<(?:div|p|h[1-6]|details|figure|table|ul|ol|li|blockquote|pre)\b)/g, '>\n')
       .replace(/(?=<\/(?:div|details|figure|table|ul|ol|blockquote)>)/g, '\n');
   const inlinePattern =
-    /^(?:!?\[\[[^\]\n]+\]\]|\[\^[^\]\n]+\]|\$(?!\$)(?:\\.|[^$\n])+\$|%%[\s\S]*?%%|\^[-\w]+(?=\s|$))/;
+    /^(?:\{\{=[^\n]*?\}\}|!?\[\[[^\]\n]+\]\]|\[\^[^\]\n]+\]|\$(?!\$)(?:\\.|[^$\n])+\$|%%[\s\S]*?%%|\^[-\w]+(?=\s|$))/;
   const RawInline = Node.create({
     name: 'vaultInline',
     group: 'inline',
@@ -73,7 +76,7 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
     markdownTokenizer: {
       name: 'vaultInline',
       level: 'inline',
-      start: (src) => src.search(/!?\[\[|\[\^|\$|%%|\^[-\w]/),
+      start: (src) => src.search(/\{\{=|!?\[\[|\[\^|\$|%%|\^[-\w]/),
       tokenize(src) {
         const m = inlinePattern.exec(src);
         return m ? { type: 'vaultInline', raw: m[0], text: m[0] } : undefined;
@@ -89,13 +92,24 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
         const source = node.attrs['source'] as string;
         const rendered = renderMarkdown(source, context.markdownContext?.());
         dom.innerHTML = rendered.replace(/^<p>|<\/p>\n?$/g, '');
-        dom.title = `${source} — double-click to edit`;
+        const wiki = source.startsWith('![[') ? parseWikiInner(source.slice(3, -2), true) : null;
+        const resolved = wiki ? resolveLinkTarget(wiki.target, context.markdownContext?.().files ?? []) : null;
+        const unmount = resolved && isDatabasePath(resolved) ? context.mountDatabase?.(dom, resolved) : undefined;
+        if (unmount) dom.classList.add('database-embed');
+        dom.title = unmount ? '' : `${source} — double-click to edit`;
         dom.addEventListener('dblclick', (event) => {
+          if (unmount) return;
           event.preventDefault();
           const pos = getPos();
           if (pos !== undefined) context.openSource?.(source, pos, true);
         });
-        return { dom };
+        const refresh = () => {
+          if (source.startsWith('{{=')) dom.innerHTML = renderMarkdown(source, context.markdownContext?.()).replace(/^<p>|<\/p>\n?$/g, '');
+        };
+        const onUpdate = () => queueMicrotask(refresh);
+        this.editor.on('update', onUpdate);
+        queueMicrotask(refresh);
+        return { dom, stopEvent: () => Boolean(unmount), ignoreMutation: () => Boolean(unmount), destroy: () => { this.editor.off('update', onUpdate); unmount?.(); } };
       };
     },
   });

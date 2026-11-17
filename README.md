@@ -199,3 +199,7 @@ tests/Mindspace.Tests             vault tools, MCP, SPA fallback
 ```
 
 `dotnet build`, `dotnet test`, `npm test`, and `npm run build -- --configuration=production` are the checks that matter before a deploy.
+
+### Workspace databases
+
+Vaults act as independent workspaces. Create databases from the ribbon, mobile **+**, or `/database`; embed them using `/linked database`. Includes seven saved view layouts, typed properties, record pages/templates, relations/rollups, formulas, CSV import/export, and Markdown inline calculated fields. See [database and formula guide](docs/DATABASES.md) for syntax, storage and supported limits.

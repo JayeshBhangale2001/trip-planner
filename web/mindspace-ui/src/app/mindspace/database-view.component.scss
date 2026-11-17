@@ -1,0 +1,446 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+.database {
+  padding: 20px;
+  min-width: 0;
+  color: var(--ink);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--panel, var(--paper));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 36px;
+  padding: 6px 9px;
+  max-width: 100%;
+}
+button {
+  cursor: pointer;
+}
+button:hover {
+  background: var(--accent-soft);
+}
+:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+input:not([type='checkbox']),
+textarea {
+  width: 100%;
+  min-width: 0;
+}
+input[type='checkbox'] {
+  min-height: 20px;
+  width: 20px;
+}
+label {
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  margin: 8px 0;
+}
+header,
+.db-toolbar,
+.db-views,
+.db-controls,
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.db-header {
+  align-items: stretch;
+  flex-direction: column;
+}
+.workspace-label,
+small,
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.db-title {
+  border: 0;
+  background: transparent;
+  font-size: 28px;
+  font-weight: 700;
+}
+.db-views {
+  margin: 18px 0 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.db-controls {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.db-controls > input {
+  width: 220px;
+}
+.view-settings {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: min(700px, 100%);
+}
+.db-controls details {
+  width: 100%;
+}
+.db-controls summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+fieldset {
+  border: 1px solid var(--line);
+  margin: 10px 0;
+  min-width: 0;
+}
+fieldset label {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rule {
+  margin: 8px 0;
+}
+.rule input {
+  flex: 1;
+  width: 100px;
+}
+.rule select {
+  max-width: 180px;
+}
+.upload {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px;
+  font-size: 13px;
+}
+.upload input {
+  width: 100px;
+}
+.db-error,
+.cell-error {
+  color: var(--danger, #b94343);
+}
+.db-error {
+  padding: 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+.db-help {
+  background: var(--accent-soft);
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.db-help code {
+  overflow-wrap: anywhere;
+}
+.db-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+th,
+td {
+  border-bottom: 1px solid var(--line);
+  padding: 5px;
+  min-width: 150px;
+  vertical-align: top;
+}
+th:first-child,
+td:first-child {
+  min-width: 50px;
+}
+th small {
+  display: block;
+}
+th button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  width: 100%;
+}
+td input,
+td select {
+  border-color: transparent;
+  background: transparent;
+}
+td:focus-within {
+  background: var(--accent-soft);
+}
+output {
+  display: block;
+  padding: 7px;
+  overflow-wrap: anywhere;
+  min-width: 100px;
+}
+.cell-error {
+  font-size: 12px;
+}
+tfoot {
+  font-size: 12px;
+  color: var(--muted);
+}
+.db-board {
+  display: flex;
+  overflow-x: auto;
+  gap: 14px;
+  padding-bottom: 14px;
+  min-height: 180px;
+}
+.db-column {
+  min-width: 250px;
+  width: 280px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  padding: 10px;
+}
+h3 {
+  font-size: 14px;
+  margin: 4px 0 12px;
+}
+.record-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  gap: 9px;
+  padding: 14px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.record-card span {
+  font-size: 13px;
+}
+.record-card small {
+  margin-right: 8px;
+}
+.db-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+.db-gallery .record-card {
+  min-height: 180px;
+  justify-content: center;
+  border-top: 5px solid var(--accent);
+}
+.db-list .record-card {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.calendar-controls,
+.timeline-scale {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 10px 0;
+}
+.calendar-scroll {
+  overflow-x: auto;
+}
+.db-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(90px, 1fr));
+  min-width: 630px;
+  border: 1px solid var(--line);
+}
+.db-calendar > strong {
+  padding: 8px;
+  font-size: 12px;
+}
+.calendar-day {
+  min-height: 100px;
+  padding: 6px;
+  border: 1px solid var(--line);
+}
+.calendar-day.outside {
+  opacity: 0.5;
+}
+.calendar-day button {
+  display: block;
+  font-size: 12px;
+  width: 100%;
+  text-align: left;
+  margin: 5px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.calendar-day time {
+  font-size: 12px;
+}
+.db-timeline {
+  overflow-x: auto;
+  padding: 6px 0;
+}
+.timeline-row {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.timeline-row button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  text-align: left;
+  min-width: 48px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-row {
+  display: grid;
+  grid-template-columns: 100px 1fr 60px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  font-size: 13px;
+}
+.chart-track span {
+  display: block;
+  min-height: 25px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.chart-row output {
+  min-width: 0;
+  padding: 0;
+}
+.db-empty {
+  color: var(--muted);
+  padding: 24px;
+  text-align: center;
+}
+.db-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #0007;
+  z-index: 130;
+}
+.db-dialog {
+  position: fixed;
+  z-index: 131;
+  inset: 5vh max(4vw, calc((100vw - 760px) / 2));
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-y: auto;
+  padding: 24px;
+  box-shadow: 0 12px 80px #0005;
+}
+.db-dialog header {
+  justify-content: space-between;
+}
+.db-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.record-property {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.db-dialog select[multiple] {
+  min-height: 90px;
+}
+@media (max-width: 767px) {
+  .database {
+    padding: 12px 0;
+  }
+  .db-toolbar button,
+  input,
+  select,
+  textarea,
+  summary {
+    min-height: 44px;
+  }
+  .db-title {
+    font-size: 24px;
+  }
+  .db-dialog {
+    inset: 5vh 0 0;
+    border-radius: 12px 12px 0 0;
+    padding: 16px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  .db-toolbar {
+    gap: 6px;
+  }
+  .db-column {
+    min-width: 240px;
+  }
+  .rule {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rule select,
+  .rule input {
+    width: 100%;
+    max-width: none;
+  }
+  .db-list .record-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .db-gallery {
+    grid-template-columns: 1fr;
+  }
+}
+:host-context(.mobile-shell) {
+  button,
+  input,
+  select,
+  textarea,
+  summary {
+    min-height: 44px;
+  }
+  .db-dialog {
+    inset: 5vh 0 0;
+  }
+  .db-gallery {
+    grid-template-columns: 1fr;
+  }
+}
+.record-cover {
+  max-height: 180px;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.db-views {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.db-views > button,
+.db-views > select {
+  flex-shrink: 0;
+}
+.db-views > select {
+  width: 140px;
+}
+.db-board,
+.db-table-scroll,
+.calendar-scroll {
+  overscroll-behavior-x: contain;
+}
+.db-column h3 {
+  font-family: inherit;
+}

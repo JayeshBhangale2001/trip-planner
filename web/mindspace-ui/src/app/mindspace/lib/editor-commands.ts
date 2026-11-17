@@ -17,6 +17,10 @@ const c = (
   aliases = '',
 ): PageCommand => ({ id, label, category, detail, action, value, aliases });
 export const PAGE_COMMANDS: PageCommand[] = [
+  c('database-link', 'Linked database', 'Knowledge', 'Embed an existing database in this page', 'database-link', undefined, 'inline database view notion'),
+  c('database', 'Database', 'Knowledge', 'Create a database with views, properties and formulas', 'database', undefined, 'notion table board calendar workspace'),
+  c('inline-field', 'Custom inline fields', 'Knowledge', 'Named values and calculated fields in Markdown', 'inline-field', undefined, 'property formula calculation'),
+  c('inline-formula', 'Inline calculation', 'Knowledge', 'Display a formula result', 'inline-formula', undefined, 'computed expression'),
   c('paragraph', 'Text', 'Text', 'Plain paragraph', 'paragraph', undefined, 'normal paragraph'),
   ...[1, 2, 3, 4, 5, 6].map((n) =>
     c(`h${n}`, `Heading ${n}`, 'Text', `Level ${n} heading`, 'heading', n, `heading h${n}`),

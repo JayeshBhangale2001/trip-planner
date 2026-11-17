@@ -191,3 +191,12 @@ it('renders a block reference to its paragraph and keeps contents links in-page'
   expect(toc).toContain('class="heading-link"');
   expect(toc).not.toContain('target="_blank"');
 });
+
+it('round-trips inline formulas and database embeds as source rather than results', () => {
+  const e = open('Price:: 20\n\nTotal {{= prop("Price") * 2 }}\n\n![[Trips.database.json]]');
+  const saved = pageMarkdown(e, '');
+  expect(saved).toContain('{{= prop("Price") * 2 }}');
+  expect(saved).toContain('![[Trips.database.json]]');
+  setPageContent(e, saved);
+  expect(pageMarkdown(e, '')).toBe(saved);
+});

@@ -217,6 +217,14 @@ export class VaultService {
     for (const editor of this.editors.values()) if (editor.path() === path) await editor.flush();
   }
 
+  discardDraft(path: string): void {
+    if (this.conflict()?.path === path) this.reloadConflict();
+    this.pendingText.delete(path);
+    this.dirtyGen.set(path, 0);
+    this.dirtyTick.update(n => n + 1);
+    this.saveState.set(this.writable() ? 'saved' : 'readonly');
+  }
+
   editingText(path: string): string { return this.pendingText.get(path) ?? this.text(path); }
 
   async attachFile(file: File): Promise<string> {
@@ -253,7 +261,14 @@ export class VaultService {
     }
   }
 
-  async writeText(path: string, text: string, origin: string): Promise<void> {
+  private readonly inFlightWrites = new Set<Promise<void>>();
+  writeText(path: string, text: string, origin: string): Promise<void> {
+    const work = this.performWrite(path, text, origin);
+    this.inFlightWrites.add(work);
+    return work.finally(() => this.inFlightWrites.delete(work));
+  }
+  private async performWrite(path: string, text: string, origin: string): Promise<void> {
+    const driver = this.driver;
     if (!this.driver) return;
     if (!this.driver.writable) {
       this.saveState.set('readonly');
@@ -264,7 +279,8 @@ export class VaultService {
     this.saveState.set('saving');
     let succeeded = false;
     try {
-      await this.driver.write(path, new TextEncoder().encode(text));
+      await driver!.write(path, new TextEncoder().encode(text));
+      if (this.driver !== driver) return;
       succeeded = true;
       const next = new Map(this.texts());
       next.set(path, text);
@@ -335,6 +351,9 @@ export class VaultService {
     this.loading.set(true);
     this.error.set('');
     try {
+      for (const editor of this.editors.values()) await editor.flush();
+      await Promise.all([...this.inFlightWrites]);
+      if (this.pendingText.size || this.conflict() || [...this.dirtyGen.values()].some(n => n > 0)) throw Error('Save or resolve unsaved changes before switching workspaces.');
       await this.api.session();
       const snapshot = await this.api.snapshot(name);
       this.stopPoll();
@@ -505,6 +524,9 @@ export class VaultService {
   private async use(driver: VaultDriver): Promise<void> {
     this.revokeUrls();
     this.clearSnippets();
+    this.pendingText.clear();
+    this.dirtyGen.clear();
+    this.conflict.set(null);
     this.driver = driver;
     this.name.set(driver.name);
     this.writable.set(driver.writable);

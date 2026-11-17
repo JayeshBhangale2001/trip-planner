@@ -1,0 +1,750 @@
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  ElementRef,
+  HostListener,
+  DestroyRef,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { NgTemplateOutlet } from '@angular/common';
+import { VaultService } from './vault.service';
+import {
+  calculated,
+  csvExport,
+  databaseEvaluator,
+  isDatabasePath,
+  newRow,
+  newView,
+  parseCell,
+  parseCsv,
+  parseDatabase,
+  PROPERTY_TYPES,
+  serializeDatabase,
+  uid,
+  VIEW_TYPES,
+  visibleRows,
+  type Database,
+  type DbFilter,
+  type DbProperty,
+  type DbRow,
+  type DbView,
+  type PropertyType,
+  type ViewType,
+} from './lib/database';
+import { formula, formatFormula, type FormulaValue } from './lib/formula';
+import { dirname, joinPath, isImagePath } from './lib/paths';
+
+@Component({
+  selector: 'app-database-view',
+  imports: [NgTemplateOutlet, FormsModule],
+  templateUrl: './database-view.component.html',
+  styleUrl: './database-view.component.scss',
+})
+export class DatabaseViewComponent {
+  readonly path = input.required<string>();
+  readonly openLink = output<{ target: string; path?: string }>();
+  protected readonly vault = inject(VaultService);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  protected readonly db = signal<Database | null>(null);
+  protected readonly error = signal('');
+  protected readonly invalid = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly retry = signal(false);
+  protected readonly activeView = signal('');
+  protected readonly selectedId = signal('');
+  protected readonly propertyId = signal<string | null>(null);
+  protected readonly deleting = signal(false);
+  protected readonly help = signal(false);
+  protected readonly templateId = signal('');
+  protected readonly propertyType = signal<PropertyType>('text');
+  protected readonly rollRelation = signal('');
+  protected readonly formulaDraft = signal('');
+  protected readonly rollTargets = computed(() => {
+    const p = this.db()?.properties.find((p) => p.id === this.rollRelation());
+    return p ? (this.relatedDb(p)?.properties ?? []) : [];
+  });
+  protected readonly formulaPreview = computed(() => {
+    const source = this.formulaDraft(),
+      db = this.db(),
+      row = db?.rows[0];
+    if (!source) return 'Enter a formula to preview it.';
+    if (!db || !row) return 'Add a record to preview this formula.';
+    try {
+      return formatFormula(
+        formula(source, {
+          property: (name) => {
+            const p = db.properties.find((p) => p.name === name);
+            if (!p) throw Error(`Unknown property: ${name}`);
+            const c = this.cell(row, p.id);
+            if (c.error) throw Error(c.error);
+            return c.value;
+          },
+        }),
+      );
+    } catch (e) {
+      return `⚠ ${(e as Error).message}`;
+    }
+  });
+  protected readonly month = signal(new Date().toISOString().slice(0, 7));
+  protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
+  protected readonly viewTypes = VIEW_TYPES;
+  protected readonly computedProperty = calculated;
+  protected readonly format = formatFormula;
+  protected readonly databasePaths = computed(() => this.vault.filePaths().filter(isDatabasePath));
+  protected readonly view = computed(
+    () => this.db()?.views.find((v) => v.id === this.activeView()) ?? this.db()?.views[0],
+  );
+  protected readonly properties = computed(
+    () => this.db()?.properties.filter((p) => !this.view()?.hidden?.includes(p.id)) ?? [],
+  );
+  protected readonly evaluator = computed(() => {
+    this.db();
+    const texts = this.vault.texts();
+    return databaseEvaluator((path) => {
+      try {
+        return parseDatabase(texts.get(path) ?? '');
+      } catch {
+        return null;
+      }
+    });
+  });
+  protected readonly rows = computed(() => {
+    const db = this.db(),
+      view = this.view();
+    return db && view ? visibleRows(db, view, (r, p) => this.cell(r, p)) : [];
+  });
+  protected readonly selected = computed(() =>
+    this.db()?.rows.find((r) => r.id === this.selectedId()),
+  );
+  protected readonly property = computed(() =>
+    this.db()?.properties.find((p) => p.id === this.propertyId()),
+  );
+  protected readonly groups = computed(() => {
+    const p = this.db()?.properties.find((p) => p.id === this.view()?.group);
+    const groups = new Map<string, DbRow[]>((p?.options ?? []).map((o) => [o, []]));
+    for (const r of this.rows()) {
+      const value = p ? this.display(r, p) : 'All records';
+      const key = value;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(r);
+    }
+    if (!groups.size) groups.set('', []);
+    return [...groups].map(([name, rows]) => ({ name, rows }));
+  });
+  protected readonly calendar = computed(() => {
+    const [year, month] = this.month().split('-').map(Number);
+    const start = new Date(Date.UTC(year!, month! - 1, 1));
+    start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    return Array.from({ length: 42 }, (_, i) => {
+      const day = new Date(start);
+      day.setUTCDate(day.getUTCDate() + i);
+      const iso = day.toISOString().slice(0, 10);
+      return {
+        iso,
+        day: day.getUTCDate(),
+        outside: !iso.startsWith(this.month()),
+        rows: this.rows().filter((r) => this.date(r).slice(0, 10) === iso),
+      };
+    });
+  });
+  protected readonly undated = computed(() => this.rows().filter((r) => !this.date(r)));
+  protected readonly timeline = computed(() => {
+    const entries = this.rows().flatMap((row) => {
+      const start = Date.parse(this.date(row));
+      if (!Number.isFinite(start)) return [];
+      const rawEnd = this.view()?.endDate
+        ? Date.parse(formatFormula(this.cell(row, this.view()!.endDate!).value))
+        : start;
+      return [{ row, start, end: Number.isFinite(rawEnd) ? Math.max(start, rawEnd) : start }];
+    });
+    const min = entries.length ? Math.min(...entries.map((e) => e.start)) : Date.now(),
+      max = entries.length ? Math.max(...entries.map((e) => e.end)) + 86400000 : min + 86400000,
+      range = max - min;
+    return {
+      from: new Date(min).toISOString().slice(0, 10),
+      to: new Date(max).toISOString().slice(0, 10),
+      entries: entries.map((e) => ({
+        ...e,
+        left: (100 * (e.start - min)) / range,
+        width: Math.max(1, (100 * (e.end - e.start + 86400000)) / range),
+      })),
+    };
+  });
+  protected readonly chart = computed(() => {
+    const bars = this.groups().map((g) => ({
+      name: g.name,
+      value: this.view()?.chartValue
+        ? g.rows.reduce((sum, r) => {
+            const v = this.cell(r, this.view()!.chartValue!).value;
+            return sum + (typeof v === 'number' ? v : 0);
+          }, 0)
+        : g.rows.length,
+    }));
+    const max = Math.max(1, ...bars.map((b) => Math.abs(b.value)));
+    return bars.map((b) => ({ ...b, width: (Math.abs(b.value) / max) * 100 }));
+  });
+  private loadedPath = '';
+  private loadedVault = '';
+  private lastSource = '';
+  private pendingSave: Promise<void> = Promise.resolve();
+  private lastFailureWrite: unknown;
+  constructor() {
+    effect(() => {
+      const db = this.db();
+      const images =
+        db?.rows.flatMap((r) =>
+          db.properties
+            .filter((p) => p.type === 'files')
+            .flatMap((p) => {
+              const v = r.values[p.id];
+              return Array.isArray(v)
+                ? v.filter((x): x is string => typeof x === 'string' && isImagePath(x))
+                : [];
+            }),
+        ) ?? [];
+      for (const path of new Set(images)) void this.vault.ensureUrl(path);
+    });
+    const unregister = this.vault.registerEditor(
+      uid(),
+      () => this.path(),
+      async () => {
+        if (this.retry()) await this.persist();
+      },
+    );
+    inject(DestroyRef).onDestroy(unregister);
+    effect(() => {
+      const path = this.path(),
+        name = this.vault.name(),
+        source = this.vault.text(path);
+      if (
+        path === this.loadedPath &&
+        name === this.loadedVault &&
+        (this.saving() || this.retry())
+      ) {
+        const write = this.vault.lastWrite();
+        if (
+          this.retry() &&
+          write?.path === path &&
+          write !== this.lastFailureWrite &&
+          ['server', 'conflict'].includes(write.origin)
+        ) {
+          this.retry.set(false);
+          this.lastSource = '';
+        } else return;
+      }
+      if (path === this.loadedPath && name === this.loadedVault && source === this.lastSource)
+        return;
+      const changed = path !== this.loadedPath || name !== this.loadedVault;
+      this.loadedPath = path;
+      this.loadedVault = name;
+      this.lastSource = source;
+      this.error.set('');
+      this.invalid.set(false);
+      if (changed) {
+        this.selectedId.set('');
+        this.propertyId.set(null);
+        this.retry.set(false);
+        this.activeView.set('');
+      }
+      try {
+        this.db.set(parseDatabase(source));
+      } catch (e) {
+        this.db.set(null);
+        this.invalid.set(true);
+        this.error.set((e as Error).message);
+      }
+    });
+  }
+  protected cell(row: DbRow, property: string) {
+    const db = this.db();
+    return db ? this.evaluator()(this.path(), db, row, property) : { value: null };
+  }
+  protected cover(row: DbRow): string {
+    for (const p of this.db()?.properties ?? []) {
+      if (p.type !== 'files') continue;
+      const v = row.values[p.id];
+      if (Array.isArray(v))
+        for (const path of v)
+          if (typeof path === 'string' && isImagePath(path) && this.vault.urls()[path])
+            return this.vault.urls()[path]!;
+    }
+    return '';
+  }
+  protected title(row: DbRow): string {
+    const p = this.db()?.properties.find((p) => p.type === 'title');
+    return p ? formatFormula(row.values[p.id] ?? '') || 'Untitled' : 'Untitled';
+  }
+  protected display(row: DbRow, p: DbProperty): string {
+    if (p.type === 'relation' && p.database) {
+      const target = this.relatedDb(p);
+      const ids = row.values[p.id];
+      return (
+        target?.rows
+          .filter((r) => Array.isArray(ids) && ids.includes(r.id))
+          .map((r) => this.relatedTitle(target, r))
+          .join(', ') ?? ''
+      );
+    }
+    return formatFormula(this.cell(row, p.id).value);
+  }
+  protected relatedDb(p: DbProperty): Database | null {
+    if (p.database === this.path()) return this.db();
+    try {
+      return parseDatabase(this.vault.text(p.database ?? ''));
+    } catch {
+      return null;
+    }
+  }
+  protected relatedTitle(db: Database, r: DbRow): string {
+    return (
+      formatFormula(r.values[db.properties.find((p) => p.type === 'title')?.id ?? ''] ?? '') ||
+      'Untitled'
+    );
+  }
+  protected hasRelation(row: DbRow, p: DbProperty, id: string): boolean {
+    const ids = row.values[p.id];
+    return Array.isArray(ids) && ids.includes(id);
+  }
+  protected date(row: DbRow): string {
+    const v = this.view()?.date ? formatFormula(this.cell(row, this.view()!.date!).value) : '';
+    return Number.isFinite(Date.parse(v)) ? v : '';
+  }
+  protected text(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+  protected checked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+  protected blocked(): boolean {
+    return !this.vault.writable() || this.saving() || this.retry();
+  }
+  private async change(edit: (db: Database) => void): Promise<void> {
+    if (this.blocked() || !this.db()) return;
+    try {
+      const next = structuredClone(this.db()!);
+      edit(next);
+      parseDatabase(serializeDatabase(next));
+      this.db.set(next);
+      await this.persist();
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected async persist(): Promise<void> {
+    const db = this.db();
+    if (!db || !this.vault.writable() || this.saving()) return;
+    const path = this.loadedPath,
+      vault = this.loadedVault,
+      source = serializeDatabase(db);
+    this.vault.touchDirty(path);
+    this.saving.set(true);
+    this.error.set('');
+    this.pendingSave = this.vault.writeText(path, source, 'database');
+    await this.pendingSave;
+    if (path !== this.loadedPath || vault !== this.vault.name()) {
+      this.saving.set(false);
+      return;
+    }
+    const ok = this.vault.text(path) === source;
+    if (ok) this.lastSource = source;
+    if (!ok) this.lastFailureWrite = this.vault.lastWrite();
+    this.retry.set(!ok);
+    this.saving.set(false);
+    if (!ok)
+      this.error.set(
+        'Could not save this database. Your draft is retained. Retry, or resolve the vault conflict before continuing.',
+      );
+  }
+  protected async reload(): Promise<void> {
+    this.vault.discardDraft(this.path());
+    this.retry.set(false);
+    this.lastSource = '';
+    this.db.set(null);
+    const text = this.vault.text(this.path());
+    try {
+      this.db.set(parseDatabase(text));
+      this.error.set('');
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected rename(event: Event): void {
+    const value = this.text(event).trim();
+    if (value)
+      void this.change((db) => {
+        db.name = value;
+      });
+  }
+  protected setCell(row: DbRow, p: DbProperty, event: Event): void {
+    if (calculated(p)) return;
+    try {
+      let value: FormulaValue =
+        p.type === 'checkbox'
+          ? this.checked(event)
+          : p.type === 'relation' || p.type === 'multi-select'
+            ? [...(event.target as HTMLSelectElement).selectedOptions].map((o) => o.value)
+            : parseCell(p, this.text(event));
+      void this.change((db) => {
+        const r = db.rows.find((r) => r.id === row.id)!;
+        r.values[p.id] = value;
+        r.updated = new Date().toISOString();
+      });
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected async addRow(): Promise<void> {
+    let id = '';
+    await this.change((db) => {
+      const template = db.templates.find((t) => t.id === this.templateId());
+      const row = newRow(db, template);
+      id = row.id;
+      if (template) row.templateBody = template.body;
+      db.rows.push(row);
+    });
+    if (id) this.openRow(id);
+  }
+  protected openRow(id: string): void {
+    this.selectedId.set(id);
+    this.deleting.set(false);
+    setTimeout(() =>
+      this.host.nativeElement.querySelector<HTMLElement>('[role="dialog"] button')?.focus(),
+    );
+  }
+  protected closeRow(): void {
+    this.selectedId.set('');
+    this.deleting.set(false);
+  }
+  protected duplicateRow(): void {
+    const row = this.selected();
+    if (row)
+      void this.change((db) => {
+        const copy = structuredClone(row);
+        copy.id = uid();
+        delete copy.page;
+        copy.created = copy.updated = new Date().toISOString();
+        db.rows.push(copy);
+      });
+  }
+  protected deleteRow(): void {
+    const id = this.selectedId();
+    void this.change((db) => {
+      db.rows = db.rows.filter((r) => r.id !== id);
+    });
+    this.closeRow();
+  }
+  protected async openPage(): Promise<void> {
+    const row = this.selected();
+    if (!row) return;
+    if (row.page && this.vault.filePaths().includes(row.page)) {
+      this.openLink.emit({ target: row.page, path: row.page });
+      this.closeRow();
+      return;
+    }
+    if (this.blocked()) return;
+    const parent = joinPath(
+      dirname(this.path()),
+      this.path()
+        .split('/')
+        .at(-1)!
+        .replace(/\.database\.json$/i, '') + ' records',
+    );
+    const page = joinPath(parent, `${row.id}.md`),
+      template = this.db()?.templates.find((t) => t.id === this.templateId());
+    await this.vault.createFile(
+      page,
+      `# ${this.title(row).replace(/[\r\n]/g, ' ')}\n\n${row.templateBody ?? ''}\n\n[[${this.path()}|Back to database]]\n`,
+    );
+    if (!this.vault.filePaths().includes(page)) {
+      this.error.set('Could not create the record page.');
+      return;
+    }
+    await this.change((db) => {
+      const r = db.rows.find((r) => r.id === row.id);
+      if (r) r.page = page;
+    });
+    if (!this.retry()) {
+      this.openLink.emit({ target: page, path: page });
+      this.closeRow();
+    }
+  }
+  protected async saveTemplate(event: Event): Promise<void> {
+    event.preventDefault();
+    const data = new FormData(event.target as HTMLFormElement),
+      name = String(data.get('name') ?? '').trim();
+    if (!name) return;
+    await this.change((db) => {
+      db.templates.push({
+        id: uid(),
+        name,
+        values: structuredClone(this.selected()?.values ?? {}),
+        body: String(data.get('body') ?? ''),
+      });
+    });
+  }
+  protected deleteTemplate(id: string): void {
+    void this.change((db) => {
+      db.templates = db.templates.filter((t) => t.id !== id);
+    });
+  }
+  protected async addView(event: Event): Promise<void> {
+    const type = this.text(event) as ViewType;
+    if (!VIEW_TYPES.includes(type)) return;
+    let id = '';
+    await this.change((db) => {
+      const v = newView(type);
+      v.group = db.properties.find((p) => p.type === 'status' || p.type === 'select')?.id;
+      v.date = db.properties.find((p) => p.type === 'date')?.id;
+      db.views.push(v);
+      id = v.id;
+    });
+    if (id) this.activeView.set(id);
+    (event.target as HTMLSelectElement).value = '';
+  }
+  protected editView(key: string, value: unknown): void {
+    const id = this.view()?.id;
+    void this.change((db) => {
+      const v = db.views.find((v) => v.id === id);
+      if (v) Object.assign(v, { [key]: value });
+    });
+  }
+  protected removeView(): void {
+    const id = this.view()?.id;
+    void this.change((db) => {
+      if (db.views.length > 1) db.views = db.views.filter((v) => v.id !== id);
+    });
+  }
+  protected addFilter(): void {
+    const filters = [
+      ...(this.view()?.filters ?? []),
+      { property: this.db()!.properties[0]!.id, operator: 'contains' as const, value: '' },
+    ];
+    this.editView('filters', filters);
+  }
+  protected filter(index: number, key: string, event: Event): void {
+    const filters = structuredClone(this.view()!.filters);
+    Object.assign(filters[index]!, { [key]: this.text(event) });
+    this.editView('filters', filters);
+  }
+  protected removeFilter(index: number): void {
+    this.editView(
+      'filters',
+      this.view()!.filters.filter((_, i) => i !== index),
+    );
+  }
+  protected addSort(): void {
+    this.editView('sorts', [
+      ...this.view()!.sorts,
+      { property: this.db()!.properties[0]!.id, direction: 'asc' },
+    ]);
+  }
+  protected sort(index: number, key: string, event: Event): void {
+    const sorts = structuredClone(this.view()!.sorts);
+    Object.assign(sorts[index]!, { [key]: this.text(event) });
+    this.editView('sorts', sorts);
+  }
+  protected removeSort(index: number): void {
+    this.editView(
+      'sorts',
+      this.view()!.sorts.filter((_, i) => i !== index),
+    );
+  }
+  protected hide(p: DbProperty, event: Event): void {
+    const hidden = new Set(this.view()?.hidden ?? []);
+    this.checked(event) ? hidden.delete(p.id) : hidden.add(p.id);
+    this.editView('hidden', [...hidden]);
+  }
+  protected editProperty(id: string | null): void {
+    this.propertyId.set(id);
+    const p = this.property();
+    this.propertyType.set(p?.type ?? 'text');
+    this.rollRelation.set(p?.relation ?? '');
+    this.formulaDraft.set(p?.formula ?? '');
+    setTimeout(() =>
+      this.host.nativeElement
+        .querySelector<HTMLElement>('[aria-label="Property settings"] input')
+        ?.focus(),
+    );
+  }
+  protected saveProperty(event: Event): void {
+    event.preventDefault();
+    const data = new FormData(event.target as HTMLFormElement),
+      id = this.propertyId();
+    void this.change((db) => {
+      const existing = db.properties.find((p) => p.id === id);
+      const name = String(data.get('name') ?? '').trim();
+      if (!name) throw Error('A property name is required');
+      if (db.properties.some((p) => p.name === name && p.id !== id))
+        throw Error('Property names must be unique');
+      const p: DbProperty = {
+        ...existing,
+        id: id || uid(),
+        name,
+        type: existing?.type ?? (data.get('type') as PropertyType),
+        options: String(data.get('options') ?? '')
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+        formula: String(data.get('formula') ?? ''),
+        database: String(data.get('database') ?? ''),
+        relation: String(data.get('relation') ?? ''),
+        target: String(data.get('target') ?? ''),
+        aggregate: String(data.get('aggregate') ?? 'count') as DbProperty['aggregate'],
+      };
+      if (existing) Object.assign(existing, p);
+      else db.properties.push(p);
+    }).then(() => {
+      if (!this.retry() && !this.error()) this.propertyId.set(null);
+    });
+  }
+  protected removeProperty(): void {
+    const id = this.propertyId();
+    void this.change((db) => {
+      if (db.properties.find((p) => p.id === id)?.type === 'title')
+        throw Error('The title property is required');
+      db.properties = db.properties.filter((p) => p.id !== id);
+    });
+    this.propertyId.set(null);
+  }
+  protected moveProperty(direction: number): void {
+    const id = this.propertyId();
+    void this.change((db) => {
+      const i = db.properties.findIndex((p) => p.id === id),
+        j = i + direction;
+      if (i >= 0 && j >= 0 && j < db.properties.length)
+        [db.properties[i], db.properties[j]] = [db.properties[j]!, db.properties[i]!];
+    });
+  }
+  protected shiftMonth(amount: number): void {
+    const d = new Date(this.month() + '-01T00:00:00Z');
+    d.setUTCMonth(d.getUTCMonth() + amount);
+    this.month.set(d.toISOString().slice(0, 7));
+  }
+  protected drag(event: DragEvent, row: DbRow): void {
+    if (this.blocked()) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer?.setData(
+      'application/x-mindspace-row',
+      JSON.stringify({ path: this.path(), id: row.id }),
+    );
+  }
+  protected drop(event: DragEvent, group: string): void {
+    event.preventDefault();
+    if (this.blocked()) return;
+    const p = this.db()?.properties.find((p) => p.id === this.view()?.group);
+    if (!p || !['status', 'select', 'text'].includes(p.type)) return;
+    try {
+      const payload = JSON.parse(event.dataTransfer?.getData('application/x-mindspace-row') ?? '');
+      if (payload.path !== this.path()) return;
+      void this.change((db) => {
+        const row = db.rows.find((r) => r.id === payload.id);
+        if (row) {
+          row.values[p.id] = group;
+          row.updated = new Date().toISOString();
+        }
+      });
+    } catch {
+      /* ignore external drags */
+    }
+  }
+  protected summary(p: DbProperty): string {
+    const values = this.rows()
+      .map((r) => this.cell(r, p.id).value)
+      .filter((v) => typeof v === 'number') as number[];
+    return values.length
+      ? `Σ ${formatFormula(values.reduce((a, b) => a + b, 0))}`
+      : `${this.rows().filter((r) => this.display(r, p)).length} filled`;
+  }
+  protected exportCsv(): void {
+    const db = this.db();
+    if (!db) return;
+    const blob = new Blob([csvExport(db, (r, p) => this.cell(r, p), this.rows())], {
+      type: 'text/csv;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob),
+      a = document.createElement('a');
+    a.href = url;
+    a.download = db.name + '.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  protected async importCsv(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement,
+      file = input.files?.[0];
+    input.value = '';
+    if (!file || !this.vault.writable() || this.retry()) return;
+    const path = this.loadedPath,
+      workspace = this.loadedVault;
+    try {
+      if (file.size > 4_000_000) throw Error('CSV exceeds 4 MB');
+      const rows = parseCsv(await file.text()),
+        headers = rows.shift();
+      await this.pendingSave;
+      if (path !== this.loadedPath || workspace !== this.vault.name()) return;
+      if (this.blocked()) throw Error('Resolve the pending save before importing CSV.');
+      if (!headers?.length) throw Error('CSV is empty');
+      await this.change((db) => {
+        const mapping = headers.map((name) => {
+          let p = db.properties.find((p) => p.name === name);
+          if (!p) {
+            p = { id: uid(), name, type: 'text' };
+            db.properties.push(p);
+          }
+          return p;
+        });
+        for (const values of rows) {
+          const row = newRow(db);
+          mapping.forEach((p, i) => {
+            if (!calculated(p)) row.values[p.id] = parseCell(p, values[i] ?? '');
+          });
+          db.rows.push(row);
+        }
+      });
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  @HostListener('keydown', ['$event']) protected keys(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      this.selectedId.set('');
+      this.propertyId.set(null);
+    }
+    if (event.key !== 'Tab') return;
+    const dialog = this.host.nativeElement.querySelector<HTMLElement>('[role="dialog"]');
+    if (!dialog) return;
+    const items = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)',
+      ),
+    ];
+    const first = items[0],
+      last = items.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
+  @HostListener('document:mindspace-close-database', ['$event'])
+  protected dismissFromBack(event: Event): void {
+    if (!event.defaultPrevented && this.closeTransient()) event.preventDefault();
+  }
+
+  closeTransient(): boolean {
+    if (this.selectedId() || this.propertyId() !== null) {
+      this.selectedId.set('');
+      this.propertyId.set(null);
+      return true;
+    }
+    return false;
+  }
+}

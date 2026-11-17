@@ -85,7 +85,11 @@ export async function listRecentVaults(): Promise<RecentVault[]> {
 
 export async function rememberVault(handle: FileSystemDirectoryHandle): Promise<void> {
   const db = await openDb();
-  const row: RecentVault = { id: handle.name, name: handle.name, openedAt: Date.now(), handle };
+  let id: string = crypto.randomUUID();
+  for (const recent of await listRecentVaults()) {
+    try { if (await recent.handle.isSameEntry(handle)) { id = recent.id; break; } } catch { /* revoked folder permissions */ }
+  }
+  const row: RecentVault = { id, name: handle.name, openedAt: Date.now(), handle };
   await new Promise<void>((resolve, reject) => {
     const request = db.transaction(STORE, 'readwrite').objectStore(STORE).put(row);
     request.onsuccess = () => resolve();

@@ -1,3 +1,5 @@
+import { DatabaseViewComponent } from './database-view.component';
+import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
 import { Component, HostListener, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -70,7 +72,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
@@ -117,6 +119,7 @@ interface ToastNote {
           <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
           <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
           <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+          <button type="button" title="New database" (click)="newDatabase()">DB+</button>
           <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
           <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
           <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
@@ -181,7 +184,9 @@ interface ToastNote {
                   <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                 </div>
                 @if (fileTab(pane); as file) {
-                  @if (isCanvasPath(file.path)) {
+                  @if (isDatabasePath(file.path)) {
+                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" (openLink)="openTarget($event)" /></div>
+                  } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
                       <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
                     </div>
@@ -425,6 +430,7 @@ export class WorkspaceComponent {
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly isImagePath = isImagePath;
+  protected readonly isDatabasePath = isDatabasePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isCanvasPath = isCanvasPath;
   protected readonly stem = stem;
@@ -513,6 +519,7 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
+    { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
     { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
     { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
@@ -1145,6 +1152,13 @@ export class WorkspaceComponent {
       await this.vault.createFile(path, filled);
     }
     this.openFile(path);
+    this.palette.set(null);
+  }
+
+  protected async newDatabase(): Promise<void> {
+    const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
+    await this.vault.createFile(path, serializeDatabase(newDatabase()));
+    if (this.vault.filePaths().includes(path)) this.openFile(path);
     this.palette.set(null);
   }
 
