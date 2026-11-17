@@ -446,6 +446,7 @@ function safeUrl(href: string): string {
 function renderRichFragment(source: string, ctx: RenderContext): string {
   if ((ctx.richDepth ?? 0) > 12) return escapeHtml(source);
   const template = document.createElement('template'); template.innerHTML = sanitizeRichHtml(source);
+  for (const heading of template.content.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) heading.id = slugify(heading.textContent ?? '');
   for (const element of template.content.querySelectorAll<HTMLElement>('[data-ms-inline], [data-ms-block]')) {
     const raw = element.getAttribute('data-ms-inline') ?? element.getAttribute('data-ms-block') ?? '';
     element.innerHTML = renderMarkdown(raw, { ...ctx, richDepth: (ctx.richDepth ?? 0) + 1 });

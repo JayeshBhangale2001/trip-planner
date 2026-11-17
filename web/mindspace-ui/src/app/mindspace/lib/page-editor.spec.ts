@@ -153,6 +153,7 @@ it('renders and indexes styled headings, rich links, toggles and attachment URLs
     lookup: (path) => (path.endsWith('.png') ? { url: 'blob:test' } : { text: '# Other' }),
   });
   expect(html).toContain('<h2');
+    expect(html).toContain('id="section"');
   expect(html).toContain('class="internal-link"');
   expect(html).toContain('<details');
   expect(html).toContain('src="blob:test"');
