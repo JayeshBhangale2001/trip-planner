@@ -706,3 +706,9 @@ app-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .statusbar span:nth-child(2) { display: none; }
   .canvas-dock { left: 8px; right: 8px; max-width: none; }
 }
+
+.canvas-viewport.is-panning, .canvas-viewport.is-panning * { cursor: grabbing !important; }
+.canvas-viewport.pan-anywhere, .canvas-viewport.pan-anywhere * { cursor: grab; }
+.graph-query-help { margin: .35rem 0; font-size: .85rem; }
+.graph-query-help-text { padding: .65rem; border: 1px solid var(--line); border-radius: 8px; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.graph-query-error { color: var(--text); border-left: 3px solid #e6a23c; padding: .3rem .5rem; font-size: .85rem; }

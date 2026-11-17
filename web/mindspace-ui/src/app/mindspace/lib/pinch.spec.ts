@@ -14,3 +14,12 @@ describe('pinch zoom', () => {
     expect(next.zoom).toBe(3);
   });
 });
+
+describe('pinch anchor while translating', () => {
+  it.each([0.05, 0.5, 1, 2])('preserves the world point under the moving midpoint at zoom %s', zoom => {
+    const start = { distance: 100, zoom, panX: -120, panY: 40, cx: 180, cy: 240 };
+    const next = applyPinch(start, 120, { x: 200, y: 265 }, 0.05, 2.8);
+    expect((200 - next.panX) / next.zoom).toBeCloseTo((180 - start.panX) / zoom);
+    expect((265 - next.panY) / next.zoom).toBeCloseTo((240 - start.panY) / zoom);
+  });
+});

@@ -1,3 +1,4 @@
+import { compileGraphQuery, type QueryDocument } from './graph-query';
 import { canvasPlainText, parseCanvas } from './canvas';
 import { parseFrontmatter, type FrontmatterValue } from './frontmatter';
 import { extractTags } from './markdown';
@@ -11,6 +12,7 @@ export interface GraphNode {
   unresolved: boolean;
   kind: 'note' | 'tag' | 'attachment' | 'unresolved';
   tags: string[];
+  content?: string;
   /** Incident links in the full vault graph, before filters. */
   degree: number;
   /** Creation time in epoch millis. Zero when the note has no date. */
@@ -121,6 +123,7 @@ export function buildGraph(texts: ReadonlyMap<string, string>, files: readonly s
     const node = nodes.get(id);
     if (node) {
       node.tags = tags;
+      node.content = path.endsWith('.md') ? parseFrontmatter(source).body : source;
       node.created = stamp.time;
       node.dated = stamp.dated;
     }
@@ -255,22 +258,18 @@ export function projectGraph(model: GraphModel, options: ProjectOptions, scope: 
   return { nodes, links: scoped.links };
 }
 
-export function matchesQuery(node: Pick<GraphNode, 'label' | 'path' | 'tags'>, query: string): boolean {
-  const trimmed = query.trim();
-  if (!trimmed) return true;
-  const groups = orGroups(tokenize(trimmed));
-  if (!groups.length) return false;
-  return groups.some((group) => group.every((token) => matchesClause(node, token)));
+export function matchesQuery(node: QueryDocument, query: string): boolean {
+  return compileGraphQuery(query).matches(node);
 }
 
 /** An empty group query colors nothing, so a new row does not paint the whole graph. */
-export function matchesGroup(node: Pick<GraphNode, 'label' | 'path' | 'tags'>, query: string): boolean {
+export function matchesGroup(node: QueryDocument, query: string): boolean {
   if (!query.trim()) return false;
   return matchesQuery(node, query);
 }
 
 export function nodeColor(
-  node: Pick<GraphNode, 'label' | 'path' | 'tags' | 'kind' | 'unresolved'>,
+  node: QueryDocument & Pick<GraphNode, 'kind' | 'unresolved'>,
   groups: ReadonlyArray<{ query: string; color: string }>,
   theme: Pick<GraphThemeColors, 'node' | 'tag' | 'attachment' | 'unresolved'>
 ): string {
@@ -396,96 +395,6 @@ function pushLink(links: GraphLink[], seen: Set<string>, source: string, target:
   if (seen.has(key)) return;
   seen.add(key);
   links.push({ source, target });
-}
-
-function tokenize(query: string): string[] {
-  const tokens: string[] = [];
-  let index = 0;
-  const quote = (): string => {
-    let value = '';
-    index += 1;
-    while (index < query.length && query[index] !== '"') {
-      value += query[index];
-      index += 1;
-    }
-    if (query[index] === '"') index += 1;
-    return value;
-  };
-  while (index < query.length) {
-    while (index < query.length && /\s/.test(query[index] ?? '')) index += 1;
-    if (index >= query.length) break;
-    let negated = false;
-    if (query[index] === '-' && query[index + 1] && !/\s/.test(query[index + 1] ?? '')) {
-      negated = true;
-      index += 1;
-    }
-    let token = '';
-    if (query[index] === '"') {
-      token = quote();
-    } else {
-      while (index < query.length && !/\s/.test(query[index] ?? '')) {
-        if (query[index] === '"') {
-          token += quote();
-          break;
-        }
-        token += query[index];
-        index += 1;
-      }
-    }
-    if (token) tokens.push(negated ? `-${token}` : token);
-  }
-  return tokens;
-}
-
-function orGroups(tokens: string[]): string[][] {
-  const groups: string[][] = [];
-  let current: string[] = [];
-  for (const token of tokens) {
-    if (token === 'OR') {
-      if (current.length) groups.push(current);
-      current = [];
-      continue;
-    }
-    current.push(token);
-  }
-  if (current.length) groups.push(current);
-  return groups;
-}
-
-function matchesClause(node: Pick<GraphNode, 'label' | 'path' | 'tags'>, token: string): boolean {
-  const negated = token.startsWith('-') && token.length > 1;
-  const body = negated ? token.slice(1) : token;
-  const matched = matchesToken(node, body);
-  return negated ? !matched : matched;
-}
-
-function matchesToken(node: Pick<GraphNode, 'label' | 'path' | 'tags'>, token: string): boolean {
-  const colon = token.indexOf(':');
-  if (colon > 0) {
-    const key = token.slice(0, colon).toLowerCase();
-    const value = token.slice(colon + 1).toLowerCase();
-    if (key === 'path') return Boolean(value) && (node.path ?? '').toLowerCase().includes(value);
-    if (key === 'file') return Boolean(value) && fileName(node).toLowerCase().includes(value);
-    if (key === 'tag') return Boolean(value) && tagMatches(node.tags, value);
-  }
-  const needle = token.toLowerCase();
-  return node.label.toLowerCase().includes(needle)
-    || (node.path ?? '').toLowerCase().includes(needle)
-    || node.tags.some((tag) => tag.toLowerCase().includes(needle.replace(/^#/, '')));
-}
-
-function tagMatches(tags: readonly string[], value: string): boolean {
-  const wanted = value.replace(/^#/, '').toLowerCase();
-  return tags.some((tag) => {
-    const name = tag.toLowerCase();
-    return name === wanted || name.startsWith(`${wanted}/`);
-  });
-}
-
-function fileName(node: Pick<GraphNode, 'label' | 'path'>): string {
-  if (!node.path) return node.label;
-  const slash = node.path.lastIndexOf('/');
-  return slash >= 0 ? node.path.slice(slash + 1) : node.path;
 }
 
 function isAttachmentFile(path: string): boolean {

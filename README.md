@@ -15,6 +15,20 @@ One ASP.NET Core process serves the REST API, the MCP endpoint, and the Angular 
 
 Judgement calls are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
 
+## Graph filters and canvas navigation
+
+Global and local graphs share saved per-vault filters and color Groups. Spaces mean AND, `OR` (any case) means either side, parentheses group terms, and a leading `-` excludes a term or group. AND binds before OR. Use quotes for phrases. For example:
+
+```text
+(tag:#trip OR tag:#work) path:Notes -draft
+```
+
+`tag:travel` includes nested tags such as `travel/himachal`. `path:"My Folder"` searches paths, `file:name` searches filenames, and `content:` / `line:` search body text. Bare words search filenames or body. Matching ignores case. The Filters panel includes syntax help, a matching-node count and hints for invalid queries. Groups use the same queries; the first matching row supplies the node color.
+
+Drag empty canvas background to pan. On desktop, Shift+drag selects a box; Space+drag or middle-mouse drag pans over cards. Wheel/trackpad scroll pans, and Ctrl/Cmd+wheel zooms around the pointer. On touch screens, drag empty space with one finger or pinch with two fingers to zoom around their midpoint. In mobile Edit mode, dragging a card moves it and tapping opens its sheet. Panning preserves selection.
+
+[Desktop graph](docs/screenshots/graph-desktop.png) · [Mobile graph](docs/screenshots/graph-mobile.png) · [Desktop canvas](docs/screenshots/canvas-desktop.png) · [Mobile canvas](docs/screenshots/canvas-mobile.png)
+
 ## Local run
 
 Docker Compose starts Postgres 17 and the app.
