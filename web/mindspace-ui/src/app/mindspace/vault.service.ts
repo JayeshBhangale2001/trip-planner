@@ -49,6 +49,7 @@ export class VaultService {
   private readonly api = new VaultApi(this.auth);
   readonly dirtyTick = signal(0);
   private readonly dirtyGen = new Map<string, number>();
+  private readonly attachmentPaths = new Set<string>();
   private readonly pendingText = new Map<string, string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
@@ -196,6 +197,7 @@ export class VaultService {
     this.dirtyGen.clear();
     this.revokeUrls();
     this.clearSnippets();
+    this.pendingText.clear();
     this.driver = null;
     this.files.set([]);
     this.texts.set(new Map());
@@ -205,6 +207,36 @@ export class VaultService {
     this.writable.set(false);
     this.saveState.set('idle');
     this.notice.set('');
+  }
+
+  private readonly editors = new Map<string, { path: () => string; flush: () => Promise<void> }>();
+  registerEditor(id: string, path: () => string, flush: () => Promise<void>): () => void {
+    this.editors.set(id, { path, flush }); return () => { this.editors.delete(id); };
+  }
+  async flushEditors(path: string): Promise<void> {
+    for (const editor of this.editors.values()) if (editor.path() === path) await editor.flush();
+  }
+
+  editingText(path: string): string { return this.pendingText.get(path) ?? this.text(path); }
+
+  async attachFile(file: File): Promise<string> {
+    const driver = this.driver;
+    if (!driver?.writable) throw new Error('This vault is read-only.');
+    if (file.size > 4_000_000) throw new Error('Attachments are limited to 4 MB. Link larger media by URL.');
+    const name = file.name.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_') || 'attachment';
+    const dot = name.lastIndexOf('.');
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const extension = dot > 0 ? name.slice(dot) : '';
+    let path = `Attachments/${name}`, count = 1;
+    while (this.filePaths().includes(path) || this.attachmentPaths.has(path)) path = `Attachments/${base} (${count++})${extension}`;
+    this.attachmentPaths.add(path);
+    try {
+      await driver.write(path, new Uint8Array(await file.arrayBuffer()));
+      if (this.driver !== driver) throw new Error('Vault changed during upload.');
+      await this.refreshList();
+      await this.ensureUrl(path);
+      return path;
+    } finally { this.attachmentPaths.delete(path); }
   }
 
   async ensureUrl(path: string): Promise<string | null> {
@@ -230,8 +262,10 @@ export class VaultService {
     const generation = this.dirtyGen.get(path) ?? 0;
     this.pendingText.set(path, text);
     this.saveState.set('saving');
+    let succeeded = false;
     try {
       await this.driver.write(path, new TextEncoder().encode(text));
+      succeeded = true;
       const next = new Map(this.texts());
       next.set(path, text);
       this.texts.set(next);
@@ -250,7 +284,7 @@ export class VaultService {
       this.saveState.set('error');
       this.error.set(messageOf(err, 'Could not save.'));
     } finally {
-      if (this.pendingText.get(path) === text) this.pendingText.delete(path);
+      if (succeeded && this.pendingText.get(path) === text) this.pendingText.delete(path);
     }
   }
 
@@ -370,6 +404,7 @@ export class VaultService {
   reloadConflict(): void {
     const conflict = this.conflict();
     if (!conflict) return;
+    this.pendingText.delete(conflict.path);
     const next = new Map(this.texts());
     next.set(conflict.path, conflict.serverText);
     this.texts.set(next);

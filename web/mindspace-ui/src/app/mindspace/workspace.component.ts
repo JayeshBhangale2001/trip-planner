@@ -226,7 +226,7 @@ interface ToastNote {
                           } @else if (file.mode === 'read') {
                             <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
                           } @else {
-                            <app-editor [path]="file.path" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
+                            <app-editor [path]="file.path" [heading]="file.heading" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
                           }
                         </div>
                         @if (file.mind && isMarkdownPath(file.path)) {
@@ -843,6 +843,7 @@ export class WorkspaceComponent {
       this.openFile(link.path, link.heading, Boolean(link.newTab));
       return;
     }
+    if (!link.target && link.heading && this.activePath()) { this.openFile(this.activePath()!, link.heading); return; }
     if (!link.target || isImagePath(link.target)) return;
     if (!this.vault.writable()) {
       this.vault.error.set(`No note named “${link.target}”. This vault cannot create files.`);

@@ -1,3 +1,4 @@
+import { sanitizeRichHtml, safeEditorUrl, pageHeading } from './rich-html';
 import hljs from 'highlight.js/lib/core';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
@@ -32,6 +33,8 @@ export interface RenderContext {
   lookup?: (path: string) => RenderLookup | null;
   stack?: string[];
   footnotes?: Array<{ id: string; body: string }>;
+  richDepth?: number;
+  contents?: Heading[];
 }
 
 hljs.registerLanguage('javascript', javascript);
@@ -60,6 +63,7 @@ marked.use({
     },
     link(this: RendererThis, token: Tokens.Link) {
       const inner = this.parser.parseInline(token.tokens);
+      if (token.href.startsWith('#')) return `<a class="heading-link" href="${escapeHtml(token.href)}">${inner}</a>`;
       const href = safeUrl(token.href);
       const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
       return `<a class="external-link" href="${escapeHtml(href)}"${title} target="_blank" rel="noopener noreferrer">${inner}</a>`;
@@ -85,12 +89,14 @@ const WIKI_PATTERN = /(!?)\[\[([^\[\]\n]+?)\]\]/g;
 const CALLOUT_START = /^>\s*\[!([A-Za-z0-9-]+)\]([+-])?(?:[ \t]+(.*?))?[ \t]*$/;
 
 export function renderMarkdown(source: string, ctx: RenderContext = {}): string {
-  const { body } = splitFrontmatter(source);
+  const { body: originalBody } = splitFrontmatter(source);
+  const headings = originalBody.includes('<!--mindspace:toc-->') ? ctx.contents ?? extractHeadings(originalBody) : [];
+  const body = originalBody.replaceAll('<!--mindspace:toc-->', headings.map(h => `${'  '.repeat(Math.max(0, h.level - 1))}- [${h.text}](#${h.id})`).join('\n'));
   const masked = maskCode(body);
   const plain = omitComments(masked.text);
   const notes = extractFootnotes(plain);
   const restored = unmaskCode(notes.text, masked.blocks);
-  let html = renderBlocks(restored, { ...ctx, footnotes: notes.notes }, true);
+  let html = renderBlocks(restored, { ...ctx, contents: ctx.contents ?? extractHeadings(originalBody), footnotes: notes.notes }, true);
   if (notes.notes.length) html += footnoteSection(notes.notes);
   return html;
 }
@@ -111,14 +117,14 @@ export function extractHeadings(markdown: string): Heading[] {
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? '';
     const hidden = ranges.some(([start, end]) => offset >= start && offset < end);
-    const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line);
+    const match = pageHeading(line);
     if (!hidden && match) {
-      const text = plainInline(match[2] ?? '');
+      const text = plainInline(match.raw);
       let id = slugify(text);
       const seen = used.get(id) ?? 0;
       used.set(id, seen + 1);
       if (seen > 0) id = `${id}-${seen}`;
-      headings.push({ level: (match[1] ?? '#').length, text, id, line: index + 1 });
+      headings.push({ level: match.level, text, id, line: index + 1 });
     }
     offset += line.length + 1;
   }
@@ -154,6 +160,10 @@ export function linkedPaths(markdown: string, files: readonly string[]): string[
     if (!link.target) continue;
     const resolved = resolveLinkTarget(link.target, files);
     if (resolved) paths.add(resolved);
+  }
+  for (const match of markdown.matchAll(/(?:src|data-vault-media)="([^"]+)"|!\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))/g)) {
+    const path = match[1] ?? match[2] ?? match[3];
+    const resolved = resolveLinkTarget(path, files); if (resolved) paths.add(resolved);
   }
   return [...paths];
 }
@@ -194,7 +204,15 @@ function renderBlocks(body: string, ctx: RenderContext, decorate: boolean): stri
     blocks.push(html);
     return token;
   };
-  const masked = maskCode(body);
+  let prepared = body;
+  // Protect complete rich fragments before wikilink replacement can touch HTML attributes.
+  if (typeof document !== 'undefined') {
+    for (const token of marked.lexer(body)) {
+      if (token.type === 'html' && /^<(?:p|h[1-6]|div|details|figure|table|ul|ol|blockquote)\b/i.test(token.raw)) prepared = prepared.replace(token.raw, stash(renderRichFragment(token.raw, ctx)));
+    }
+    prepared = prepared.replace(/<(u|sub|sup|span|mark)\b[^>]*>[\s\S]*?<\/\1>/gi, raw => stash(renderRichFragment(raw, ctx)));
+  }
+  const masked = maskCode(prepared);
   let text = transformCallouts(masked.text, (type, fold, title, inner) => {
     const restored = unmaskCode(inner, masked.blocks);
     const innerHtml = renderBlocks(restored, ctx, false);
@@ -205,6 +223,7 @@ function renderBlocks(body: string, ctx: RenderContext, decorate: boolean): stri
   text = text.replace(/(?<!\$)\$(?!\$)((?:\\.|[^\s$])(?:(?:\\.|[^$\n])*?(?:\\.|[^\s$]))?)\$/g, (_raw, tex: string) => stash(mathHtml(tex, false)));
   text = text.replace(/==([^=\n]+?)==/g, (_raw, inner: string) => stash(`<mark>${escapeHtml(inner)}</mark>`));
   text = replaceFootnotes(text, ctx, stash);
+  text = text.replace(/(?:[ \t]+|^)\^([A-Za-z0-9-]+)(?=\n|$)/gm, (_raw, id: string) => stash(`<span class="block-anchor" id="block-${escapeHtml(id)}">^${escapeHtml(id)}</span>`));
   text = text.replace(WIKI_PATTERN, (raw, bang: string, inner: string) => {
     const link = parseWikiInner(inner, Boolean(bang));
     if (!link) return raw;
@@ -255,7 +274,7 @@ function anchorHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext
     `class="internal-link${unresolved ? ' is-unresolved' : ''}"`,
     `data-href="${escapeHtml(link.target)}"`,
     resolved ? `data-path="${escapeHtml(resolved)}"` : '',
-    link.heading ? `data-heading="${escapeHtml(link.heading)}"` : '',
+    link.heading || link.block ? `data-heading="${escapeHtml(link.block ? '^' + link.block : link.heading!)}"` : '',
     'href="#"'
   ].filter(Boolean);
   return `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>`;
@@ -281,6 +300,7 @@ function embedHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext)
   if (note == null) return missingMedia(stem(resolved), resolved);
   let body = splitFrontmatter(note).body;
   if (link.heading) body = sliceHeading(body, link.heading);
+  if (link.block) body = sliceBlock(body, link.block);
   const html = renderBlocks(body, { ...ctx, stack: [...stack, resolved] }, false);
   const title = anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx);
   return `<div class="markdown-embed" data-path="${escapeHtml(resolved)}"><div class="markdown-embed-title">${title}</div><div class="markdown-embed-content">${html}</div></div>`;
@@ -292,29 +312,19 @@ function missingMedia(name: string, path?: string): string {
 }
 
 function sliceHeading(body: string, heading: string): string {
-  const wanted = slugify(heading);
-  const lines = body.split(/\r?\n/);
-  let start = -1;
-  let level = 6;
-  for (let i = 0; i < lines.length; i++) {
-    const match = /^(#{1,6})[ \t]+(.+?)\s*$/.exec(lines[i] ?? '');
-    if (!match) continue;
-    if (slugify(match[2] ?? '') === wanted) {
-      start = i + 1;
-      level = (match[1] ?? '#').length;
-      break;
-    }
-  }
+  const wanted = slugify(heading), lines = body.split(/\r?\n/); let start = -1, level = 6;
+  for (let i = 0; i < lines.length; i++) { const match = pageHeading(lines[i]); if (match && slugify(match.raw) === wanted) { start = i + 1; level = match.level; break; } }
   if (start < 0) return body;
   let end = lines.length;
-  for (let i = start; i < lines.length; i++) {
-    const match = /^(#{1,6})[ \t]+/.exec(lines[i] ?? '');
-    if (match && (match[1] ?? '').length <= level) {
-      end = i;
-      break;
-    }
-  }
+  for (let i = start; i < lines.length; i++) { const match = pageHeading(lines[i]); if (match && match.level <= level) { end = i; break; } }
   return lines.slice(start, end).join('\n');
+}
+function sliceBlock(body: string, id: string): string {
+  const lines = body.split(/\r?\n/), suffix = `^${id}`;
+  const at = lines.findIndex(line => line.trimEnd().endsWith(suffix));
+  if (at < 0) return `Block ${id} was not found.`;
+  let start = at; while (start > 0 && lines[start - 1].trim()) start--;
+  return lines.slice(start, at + 1).join('\n').replace(suffix, '');
 }
 
 function decorateTasks(html: string): string {
@@ -431,4 +441,32 @@ function safeUrl(href: string): string {
   if (/^(https?:|mailto:)/i.test(value)) return value;
   if (value.startsWith('#') || value.startsWith('/')) return value;
   return '#';
+}
+
+function renderRichFragment(source: string, ctx: RenderContext): string {
+  if ((ctx.richDepth ?? 0) > 12) return escapeHtml(source);
+  const template = document.createElement('template'); template.innerHTML = sanitizeRichHtml(source);
+  for (const element of template.content.querySelectorAll<HTMLElement>('[data-ms-inline], [data-ms-block]')) {
+    const raw = element.getAttribute('data-ms-inline') ?? element.getAttribute('data-ms-block') ?? '';
+    element.innerHTML = renderMarkdown(raw, { ...ctx, richDepth: (ctx.richDepth ?? 0) + 1 });
+  }
+  for (const image of template.content.querySelectorAll<HTMLImageElement>('img')) {
+    const path = image.getAttribute('src') ?? '';
+    const resolved = resolveLinkTarget(path, ctx.files ?? []);
+    const url = resolved ? ctx.lookup?.(resolved)?.url : safeEditorUrl(path) ? path : '';
+    if (url) image.src = url; else image.removeAttribute('src');
+  }
+  for (const media of template.content.querySelectorAll<HTMLElement>('[data-vault-media]')) {
+    const path = media.getAttribute('data-vault-media') ?? '';
+    const resolved = resolveLinkTarget(path, ctx.files ?? []);
+    const url = resolved ? ctx.lookup?.(resolved)?.url : /^https?:/i.test(path) && safeEditorUrl(path) ? path : null;
+    media.replaceChildren();
+    if (url) {
+      const kind = media.getAttribute('data-media-kind');
+      if (kind === 'audio' || kind === 'video') { const player = document.createElement(kind); player.src = url; player.controls = true; player.style.maxWidth = '100%'; media.append(player); }
+      if (kind === 'pdf' && url.startsWith('blob:')) { const frame = document.createElement('iframe'); frame.src = url; frame.title = basename(path); frame.setAttribute('sandbox', ''); frame.style.width = '100%'; frame.style.height = '400px'; media.append(frame); }
+      const link = document.createElement('a'); link.href = url; link.textContent = basename(path); link.target = '_blank'; link.rel = 'noopener noreferrer'; media.append(link);
+    } else media.textContent = `Attachment unavailable: ${basename(path)}`;
+  }
+  return template.innerHTML;
 }

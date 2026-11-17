@@ -29,6 +29,12 @@ Drag empty canvas background to pan. On desktop, Shift+drag selects a box; Space
 
 [Desktop graph](docs/screenshots/graph-desktop.png) · [Mobile graph](docs/screenshots/graph-mobile.png) · [Desktop canvas](docs/screenshots/canvas-desktop.png) · [Mobile canvas](docs/screenshots/canvas-mobile.png)
 
+## Visual page editor
+
+Notes open as visual blocks on desktop and in the Android app. Type `/` or choose **+ Insert** to search 61 commands: headings, lists/tasks, tables, callouts/toggles, media, page links and embeds, templates, math, diagrams, columns, styling and more. Selection formatting and Block actions work with mouse, keyboard and touch. Source mode keeps raw Markdown accessible.
+
+Notes remain `.md`; rich formatting uses restricted HTML. [Editor controls, compatibility and Android verification](docs/EDITOR.md) · [Desktop screenshot](docs/screenshots/visual-desktop.png) · [Mobile screenshot](docs/screenshots/visual-mobile.png).
+
 ## Local run
 
 Docker Compose starts Postgres 17 and the app.

@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { IconComponent } from './icon.component';
-import { applyFrontmatter, frontmatterTags, parseFrontmatter, parsePropertyInput, type FrontmatterValue } from './lib/frontmatter';
+import { patchFrontmatterProperty, frontmatterTags, parseFrontmatter, parsePropertyInput, type FrontmatterValue } from './lib/frontmatter';
 import { isMarkdownPath } from './lib/paths';
 import { VaultService } from './vault.service';
 
@@ -60,19 +60,19 @@ export class PropertiesComponent {
     }));
   });
 
-  protected commit(key: string, raw: string, list: boolean): void {
-    const parsed = parseFrontmatter(this.vault.text(this.path()));
-    parsed.data[key] = parsePropertyInput(raw, list || key === 'tags' || key === 'tag');
-    void this.vault.writeText(this.path(), applyFrontmatter(this.vault.text(this.path()), parsed.data), 'properties');
+  protected async commit(key: string, raw: string, list: boolean): Promise<void> {
+    await this.vault.flushEditors(this.path());
+    if (this.vault.conflict()?.path === this.path() || this.vault.saveState() === 'error') return;
+    void this.vault.writeText(this.path(), patchFrontmatterProperty(this.vault.text(this.path()), key, parsePropertyInput(raw, list || key === 'tags' || key === 'tag')), 'properties');
   }
 
-  protected remove(key: string): void {
-    const parsed = parseFrontmatter(this.vault.text(this.path()));
-    delete parsed.data[key];
-    void this.vault.writeText(this.path(), applyFrontmatter(this.vault.text(this.path()), parsed.data), 'properties');
+  protected async remove(key: string): Promise<void> {
+    await this.vault.flushEditors(this.path());
+    if (this.vault.conflict()?.path === this.path() || this.vault.saveState() === 'error') return;
+    void this.vault.writeText(this.path(), patchFrontmatterProperty(this.vault.text(this.path()), key), 'properties');
   }
 
-  protected add(event: Event): void {
+  protected async add(event: Event): Promise<void> {
     event.preventDefault();
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
@@ -80,9 +80,9 @@ export class PropertiesComponent {
     const key = String(data.get('key') ?? '').trim();
     const value = String(data.get('value') ?? '');
     if (!/^[A-Za-z0-9_-]+$/.test(key)) return;
-    const parsed = parseFrontmatter(this.vault.text(this.path()));
-    parsed.data[key] = parsePropertyInput(value, key === 'tags' || key === 'tag');
-    void this.vault.writeText(this.path(), applyFrontmatter(this.vault.text(this.path()), parsed.data), 'properties');
+    await this.vault.flushEditors(this.path());
+    if (this.vault.conflict()?.path === this.path() || this.vault.saveState() === 'error') return;
+    void this.vault.writeText(this.path(), patchFrontmatterProperty(this.vault.text(this.path()), key, parsePropertyInput(value, key === 'tags' || key === 'tag')), 'properties');
     this.adding.set(false);
   }
 

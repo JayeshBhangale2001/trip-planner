@@ -170,7 +170,10 @@ test('touch canvas pans, pinches about viewport centre and moves cards at 360x80
   const pos = { x: box!.x + 20, y: box!.y + 12, id: 1 };
   const style = await card.getAttribute('style');
   await touch('touchStart', [pos]);
-  await touch('touchMove', [{ ...pos, x: pos.x + 45, y: pos.y + 40 }]);
+  for (let step = 1; step <= 5; step++) {
+    await touch('touchMove', [{ ...pos, x: pos.x + 9 * step, y: pos.y + 8 * step }]);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  }
   await touch('touchEnd', []);
   await expect(card).not.toHaveAttribute('style', style!);
   await expect(page.locator('.canvas-node.is-selected')).toHaveCount(1);

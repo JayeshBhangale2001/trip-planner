@@ -120,3 +120,16 @@ Canvas features:
 
 - PNG/JPG (including uppercase extensions and filenames containing spaces) and the other recognized image formats open in a shared image viewer on desktop and mobile. They are never loaded into the Markdown editor. Markdown and canvas keep their existing renderers.
 - Image bytes use the existing vault driver and object URLs, so server authentication and local/zip vault access remain the same. Loading, successful decoding, read failures and damaged-image errors have explicit UI states; failed reads offer Retry. Previews fit the available width without stretching small images.
+
+## Visual page editor (November 2026)
+
+- The owner selected a complete page editor, Notion-style visual blocks, `.md` as canonical storage, and rich formatting stored as safe HTML where Markdown has no equivalent. Databases, real-time collaboration and sharing permissions are outside scope.
+- The implementation uses open-source Tiptap/ProseMirror with matched locked versions. CodeMirror remains Source mode. A single 61-command catalog drives the visual editor on desktop and Capacitor; Source completion derives its applicable snippets from that catalog.
+- The page-editor facade keeps existing callers (including embedded canvas notes) working. Visual and source editors register flush callbacks with the vault so property writes and mode switches save the active body first. Failed saves retain a session draft, not a durable offline store.
+- Standard blocks use Markdown. Restricted HTML represents underline, typography/color/alignment, toggles and columns. Other readers may stack columns or render note-link syntax inside HTML differently. Existing files are not migrated or rewritten just by opening them.
+- Existing callouts, Obsidian links/embeds, math, Mermaid, code fences, comments, footnotes and YAML are preserved through visual edits. Simple property updates patch only that key, preserving unrelated nested YAML. Unsupported/plugin blocks remain source content, not executable extensions.
+- Tables intentionally have no merge-cell UI. New tables use GFM rows/columns and can be navigated, resized and reordered. Images have a width and caption; media uses the existing vault storage and 4 MB limit. Larger media uses a URL or file link.
+- Slash insertion starts at a block boundary and is disabled in code. Search uses labels, descriptions and aliases. Menus support keyboard/touch; mobile uses a sheet above the keyboard. Modal dialogs retain the insertion bookmark and trap Tab focus.
+- Android Markdown export and printing use an app-local Capacitor plugin, the native share sheet and Android print framework. No extra backend endpoint, database migration, or third-party hosted editor is required.
+- Validation includes unit tests, desktop/mobile browser interactions, production build and actual APK compilation. Native device interactions are not claimed as tested: this workspace has no KVM and could not boot the software emulator within its disk budget. Keyboard/IME, Back, picker, sharing and printing need a physical-device smoke test; see docs/EDITOR.md.
+- Deliver this upgrade in a separate PR stacked on #8. Leave both PRs unmerged for owner review and do not deploy the live Render service.

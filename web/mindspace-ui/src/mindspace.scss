@@ -712,3 +712,46 @@ app-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .graph-query-help { margin: .35rem 0; font-size: .85rem; }
 .graph-query-help-text { padding: .65rem; border: 1px solid var(--line); border-radius: 8px; font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
 .graph-query-error { color: var(--text); border-left: 3px solid #e6a23c; padding: .3rem .5rem; font-size: .85rem; }
+
+.visual-document { outline:none; font-size:17px; line-height:1.65; overflow-wrap:anywhere; min-height:180px; }
+.visual-document p { margin:.45em 0; }
+.visual-document h1,.visual-document h2,.visual-document h3,.visual-document h4,.visual-document h5,.visual-document h6 { line-height:1.25; margin:1.2em 0 .5em; }
+.visual-document p.is-editor-empty:first-child::before { color:var(--muted); content:attr(data-placeholder); float:left; height:0; pointer-events:none; }
+.visual-document table { border-collapse:collapse; table-layout:fixed; width:100%; min-width:260px; }
+.visual-document .tableWrapper { overflow-x:auto; margin:1rem 0; }
+.visual-document td,.visual-document th { border:1px solid var(--line); padding:.5rem; vertical-align:top; position:relative; min-width:70px; }
+.visual-document th { background:var(--accent-soft); }
+.visual-document .selectedCell { background:var(--accent-soft); }
+.visual-document .column-resize-handle { position:absolute; right:-2px; top:0; bottom:0; width:4px; background:var(--accent); pointer-events:none; }
+.visual-document pre { padding:1rem; border:1px solid var(--line); border-radius:8px; background:var(--card); overflow:auto; white-space:pre; }
+.visual-document ul[data-type="taskList"] { list-style:none; padding-left:.3rem; }
+.visual-document li[data-type="taskItem"] { display:flex; align-items:flex-start; gap:.7rem; }
+.visual-document li[data-type="taskItem"] > label { padding-top:.5rem; }
+.visual-document li[data-type="taskItem"] > div { flex:1; min-width:0; }
+.visual-document blockquote,.page-callout,[data-mindspace-callout] { border-left:3px solid var(--accent); padding:.5rem 1rem; background:var(--accent-soft); border-radius:6px; }
+[data-mindspace-callout]::before { content:attr(data-mindspace-title); font-weight:700; }
+.visual-document figure { margin:1rem 0; }
+.visual-document img { max-width:100%; height:auto; border-radius:7px; }
+.visual-document figcaption { color:var(--muted); font-size:.85rem; }
+.visual-document .vault-inline { border-radius:4px; }
+.visual-document .vault-inline .markdown-embed { max-height:400px; overflow:auto; }
+.visual-document .vault-special-block { border:1px solid var(--line); border-radius:8px; margin:1rem 0; padding:.7rem; }
+.visual-document .vault-special-block > button { float:right; position:relative; z-index:1; }
+.visual-document .vault-special-block pre { white-space:pre-wrap; }
+.visual-document .page-media { border:1px solid var(--line); padding:.75rem; border-radius:8px; display:grid; gap:.5rem; }
+.visual-document .page-media video,.visual-document .page-media audio,.visual-document .page-media iframe { width:100%; max-height:450px; }
+.visual-document .page-media iframe { height:400px; border:0; }
+[data-mindspace-columns] { display:grid; gap:1rem; grid-template-columns:repeat(2,minmax(0,1fr)); margin:1rem 0; }
+[data-mindspace-columns="3"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+[data-mindspace-column] { min-width:0; border:1px dashed var(--line); border-radius:7px; padding:.7rem; }
+.visual-document details,.markdown-rendered details { padding:.6rem; border:1px solid var(--line); border-radius:8px; margin:.7rem 0; }
+.visual-document summary,.markdown-rendered summary { cursor:pointer; font-weight:650; }
+.visual-document [data-page-toc] { display:grid; gap:.3rem; }
+.visual-document .ProseMirror-selectednode { outline:2px solid var(--accent); outline-offset:2px; }
+@media(max-width:767px) { [data-mindspace-columns] { grid-template-columns:1fr; } .visual-document { font-size:17px; } }
+@media print {
+  body * { visibility:hidden !important; }
+  .printing-page,.printing-page * { visibility:visible !important; }
+  .printing-page { position:absolute; left:0; top:0; width:100%; color:#000; background:#fff; }
+  .printing-page .page-tools,.printing-page .selection-tools,.printing-page .page-stats,.printing-page .page-mode-bar { display:none; }
+}

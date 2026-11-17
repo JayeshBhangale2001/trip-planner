@@ -148,3 +148,19 @@ function quoteString(value: string): string {
   }
   return value;
 }
+
+/** Change one simple property without rewriting unrelated/nested YAML or the note body. */
+export function patchFrontmatterProperty(text: string, key: string, value?: FrontmatterValue): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(key)) return text;
+  const { yaml, body } = splitFrontmatter(text);
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = yaml === null ? [] : yaml.split(/\r?\n/);
+  const at = lines.findIndex(line => new RegExp(`^${key}:`).test(line));
+  const replacement = value === undefined ? [] : [serializeFrontmatter({[key]:value})].filter(Boolean);
+  if (at >= 0) {
+    let end = at + 1;
+    while (end < lines.length && (lines[end] === '' || /^[ \t]/.test(lines[end]))) end++;
+    lines.splice(at, end - at, ...replacement);
+  } else lines.push(...replacement);
+  return `---${newline}${lines.join(newline)}${newline}---${newline}${body}`;
+}
