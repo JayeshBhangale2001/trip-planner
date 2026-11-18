@@ -31,6 +31,35 @@ async function openFixture(page: Page, mobile = false): Promise<void> {
   await page.getByTestId(mobile ? 'try-welcome' : 'open-demo').click();
 }
 
+async function openServerFixture(page: Page): Promise<Map<string, string>> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const files = new Map(Object.entries(notes));
+  let revision = 1;
+  await page.route('**/api/**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const vault = { id: 'test', name: 'Mindspace', revision };
+    if (url.pathname === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
+    if (url.pathname === '/api/vaults') return route.fulfill({ json: [{ ...vault, files: files.size }] });
+    if (url.pathname === '/api/vault/snapshot') {
+      return route.fulfill({ json: { ...vault, files: [...files].map(([path, text]) => ({
+        path, text, revision, kind: 'file', size: text.length, updatedAt: '2026-01-01T00:00:00Z'
+      })) } });
+    }
+    if (url.pathname === '/api/vault/file' && request.method() === 'PUT') {
+      const path = url.searchParams.get('path')!;
+      files.set(path, request.postData() ?? '');
+      return route.fulfill({ json: { path, revision: ++revision } });
+    }
+    if (url.pathname === '/api/vault/changes') return route.fulfill({ json: { revision, reset: false, files: [] } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/');
+  await page.getByPlaceholder('Server token').fill('test-token');
+  await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+  return files;
+}
+
 async function pickNote(graph: Locator, name: string): Promise<void> {
   await graph.getByRole('button', { name: 'Find note' }).click();
   const search = graph.getByRole('searchbox', { name: 'Find a graph note' });
@@ -67,6 +96,13 @@ test('graph preserves the root and reuses the adjacent pane', async ({ page }) =
   await expect(page.getByRole('tab').filter({ hasText: /^Alpha/ })).toBeVisible();
   await selection.getByRole('button', { name: 'Focus here' }).click();
   await expect(selection).toContainText('Level 0');
+  await selection.getByRole('button', { name: 'Center', exact: true }).click();
+  const surface = graph.getByTestId('graph-canvas');
+  await surface.press('Escape');
+  await expect(selection).toHaveCount(0);
+  const bounds = (await surface.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await expect(selection).toContainText('Camp');
   await graph.getByLabel('Graph color mode').selectOption('groups');
   await expect(graph.getByLabel('Link distance from focus')).toHaveCount(0);
   await graph.getByTestId('graph-canvas').press('Escape');
@@ -92,12 +128,12 @@ test('phone graph offers a scrollable note preview before opening the page', asy
 });
 
 test('canvas connectors offer a forgiving target and editable labels at either zoom', async ({ page }) => {
-  await openFixture(page);
+  const files = await openServerFixture(page);
   await page.locator('app-explorer').getByText('Board', { exact: true }).click();
   const canvas = page.getByTestId('canvas-view');
   const path = canvas.locator('path[data-edge="route"]');
   const toolbar = canvas.getByTestId('canvas-connector-tools');
-  await expect(path).toBeVisible();
+  await expect(path).toHaveAttribute('d', /.+/);
 
   for (const zoom of [100, 50]) {
     if (zoom === 50) {
@@ -111,7 +147,19 @@ test('canvas connectors offer a forgiving target and editable labels at either z
     const view = (await canvas.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(view.x);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(view.x + view.width);
+    expect(bounds.y).toBeGreaterThanOrEqual(view.y);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(view.y + view.height);
   }
+
+  const crossing = canvas.locator('path[data-edge="crossing"]');
+  const other = await edgePoint(crossing, 0.82);
+  await page.mouse.click(other.x + 7, other.y);
+  await expect(crossing).toHaveClass(/is-selected/);
+  await canvas.locator('.canvas-viewport').press('Escape');
+  await expect(toolbar).toHaveCount(0);
+  const route = await edgePoint(path, 0.24);
+  await page.mouse.click(route.x, route.y);
+  await expect(path).toHaveClass(/is-selected/);
 
   for (const mode of ['none', 'start', 'end', 'both']) {
     await toolbar.getByLabel('Connector arrows').selectOption(mode);
@@ -140,6 +188,22 @@ test('canvas connectors offer a forgiving target and editable labels at either z
   await label.press('Enter');
   await expect(canvas.locator('.canvas-path-label')).toHaveCount(0);
   await canvas.getByTitle('Undo (Ctrl+Z)', { exact: true }).click();
+  await expect(canvas.locator('.canvas-path-label')).toContainText('🚗 Mountain road');
+  await expect.poll(() => files.get('Board.canvas')).toContain('🚗 Mountain road');
+
+  const viewport = (await canvas.locator('.canvas-viewport').boundingBox())!;
+  const from = await edgePoint(path, 0.24);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(viewport.x + 10, viewport.y + 16, { steps: 6 });
+  await page.mouse.up({ button: 'middle' });
+  const tools = (await toolbar.boundingBox())!;
+  expect(tools.x).toBeGreaterThanOrEqual(viewport.x);
+  expect(tools.y).toBeGreaterThanOrEqual(viewport.y);
+  expect(tools.x + tools.width).toBeLessThanOrEqual(viewport.x + viewport.width);
+  expect(tools.y + tools.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+
+  await page.goto('/');
   await expect(canvas.locator('.canvas-path-label')).toContainText('🚗 Mountain road');
 });
 

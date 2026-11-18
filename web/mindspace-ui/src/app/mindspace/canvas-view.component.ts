@@ -30,6 +30,7 @@ import {
   distributeNodes,
   edgePath,
   expandMoving,
+  polylineMidpoint,
   presentationOrder,
   intersects,
   nearestSide,
@@ -112,7 +113,7 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
               }
               @for (edge of drawnEdges(); track edge.id) {
                 <path class="canvas-display-path" [attr.data-edge]="edge.id" [attr.d]="edge.d" [attr.stroke]="edge.color" [attr.marker-start]="edge.markerStart" [attr.marker-end]="edge.markerEnd" [class.is-selected]="edge.id === selectedEdge()" />
-                <path class="canvas-edge-hit" [attr.d]="edge.d" (pointerdown)="selectEdge(edge.id, $event)" (dblclick)="editEdge(edge.id, $event)" />
+                <path class="canvas-edge-hit" [attr.d]="edge.d" [attr.stroke-width]="18 / zoom()" (pointerdown)="selectEdge(edge.id, $event)" (dblclick)="editEdge(edge.id, $event)" />
                 @if (edge.label && edgeLabelEdit()?.id !== edge.id) {
                   <g class="canvas-path-label" (pointerdown)="selectEdge(edge.id, $event)" (dblclick)="editEdge(edge.id, $event)">
                     <rect [attr.x]="edge.labelX - labelWidth(edge.label) / 2" [attr.y]="edge.labelY - 14" [attr.width]="labelWidth(edge.label)" height="28" rx="14" [attr.fill]="edge.color" />
@@ -529,7 +530,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
         ? this.doc().nodes.filter((node) => node.id !== edge.fromNode && node.id !== edge.toNode && node.type !== 'group')
         : [];
       const d = edgePath(start, end, fromSide, toSide, style, obstacles);
-      const mid = style === 'curve' ? cubicMid(start, end, fromSide, toSide) : midpoint(d);
+      const mid = style === 'curve' ? cubicMid(start, end, fromSide, toSide) : polylineMidpoint(d);
       return [{
         id: edge.id,
         d,
@@ -1461,6 +1462,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       this.popover.set(null);
       this.searchOpen.set(false);
       this.finishCardEdit();
+      this.selectedEdge.set(null);
       return;
     }
     if (typing) return;
@@ -1870,13 +1872,6 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       y: ((clientY - (rect?.top ?? 0) - this.panY()) / zoom)
     };
   }
-}
-
-function midpoint(path: string): Point {
-  const nums = [...path.matchAll(/-?\d+(?:\.\d+)?/g)].map((match) => Number(match[0]));
-  if (nums.length < 2) return { x: 0, y: 0 };
-  const index = Math.max(0, Math.floor(nums.length / 4) * 2);
-  return { x: nums[index] ?? nums[0] ?? 0, y: nums[index + 1] ?? nums[1] ?? 0 };
 }
 
 function chooseSide(from: Rect, to: Rect): CanvasSide {

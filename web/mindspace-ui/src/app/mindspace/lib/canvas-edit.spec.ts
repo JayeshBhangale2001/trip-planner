@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasFile } from './canvas';
-import { alignNodes, applyDrag, childIds, cloneSelection, expandMoving, presentationOrder, routeAround } from './canvas-edit';
+import { alignNodes, applyDrag, childIds, cloneSelection, expandMoving, polylineMidpoint, presentationOrder, routeAround } from './canvas-edit';
 
 const board: CanvasFile = {
   nodes: [
@@ -48,4 +48,9 @@ describe('canvas editing', () => {
     const points = routeAround({ x: 0, y: 50 }, { x: 220, y: 50 }, [{ x: 80, y: 10, width: 50, height: 80 }]);
     expect(points.some((point) => point.y < 10 || point.y > 90)).toBe(true);
   });
+});
+
+it('anchors connector controls halfway along straight and stepped paths', () => {
+  expect(polylineMidpoint('M 10 20 L 110 20')).toEqual({ x: 60, y: 20 });
+  expect(polylineMidpoint('M 0 0 L 10 0 L 10 0 L 10 30')).toEqual({ x: 10, y: 10 });
 });

@@ -552,8 +552,6 @@ app-workspace { display: block; height: 100%; min-height: 0; }
 .canvas-edge-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 18px;
-  vector-effect: non-scaling-stroke;
   pointer-events: stroke;
   cursor: pointer;
 }
