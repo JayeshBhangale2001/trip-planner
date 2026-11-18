@@ -224,24 +224,22 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     });
     effect(() => {
       const focus = this.bridge.focusRequest();
-      untracked(() => {
-        if (!this.engine || !focus || focus.path !== this.path() || focus.nonce === this.lastFocus)
-          return;
-        this.lastFocus = focus.nonce;
-        const line = focus.line;
-        let pos = 1;
-        const bodyLine = Math.max(1, line - this.prefix.split('\n').length + (this.prefix ? 1 : 0));
-        const heading = extractHeadings(this.engine.getMarkdown())
-          .filter((h) => h.line <= bodyLine)
-          .at(-1);
-        if (heading)
-          this.engine.state.doc.descendants((node, offset) => {
-            if (node.type.name === 'heading' && node.textContent === heading.text) pos = offset + 1;
-          });
-        this.engine.commands.setTextSelection(pos);
-        this.engine.commands.scrollIntoView();
-      });
+      untracked(() => this.applyMindFocus(focus));
     });
+  }
+  private applyMindFocus(focus: ReturnType<MindMapBridge['focusRequest']>): void {
+    const editor = this.engine;
+    if (!editor || !focus || focus.path !== this.path() || focus.nonce === this.lastFocus) return;
+    this.lastFocus = focus.nonce;
+    let pos = 1;
+    const bodyLine = Math.max(1, focus.line - this.prefix.split('\n').length + (this.prefix ? 1 : 0));
+    const heading = extractHeadings(editor.getMarkdown()).filter((item) => item.line <= bodyLine).at(-1);
+    if (heading)
+      editor.state.doc.descendants((node, offset) => {
+        if (node.type.name === 'heading' && node.textContent === heading.text) pos = offset + 1;
+      });
+    editor.commands.setTextSelection(pos);
+    editor.commands.scrollIntoView();
   }
   ngAfterViewInit(): void {
     this.engine = new Editor({
@@ -339,6 +337,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.sync();
     this.publish();
     if (this.heading()) this.navigateHeading(this.heading()!);
+    this.applyMindFocus(this.bridge.focusRequest());
   }
   private readonly captureAnchor = (event: MouseEvent): void => {
     if (
