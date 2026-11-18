@@ -316,10 +316,12 @@ app-workspace { display: block; height: 100%; min-height: 0; }
 .settings-panel { top: 8vh; }
 .hover-preview {
   position: fixed;
-  z-index: 40;
   width: min(380px, calc(100vw - 16px));
-  max-height: 240px;
+  max-height: min(240px, calc(100dvh - 16px));
+  box-sizing: border-box;
   overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 72;
   background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -760,3 +762,62 @@ html.mobile-shell [data-mindspace-columns] { grid-template-columns: 1fr; }
 .database-embed { display: block; border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; white-space: normal; }
 .database-embed .database { font-size: 14px; }
 [data-ms-calculation] { background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 1px 5px; }
+
+.right-panel-divider { position: relative; }
+.right-panel-close {
+  position: absolute;
+  z-index: 8;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.right-panel-divider:hover .right-panel-close,
+.right-panel-close:focus-visible { opacity: 1; pointer-events: auto; }
+
+.mind-note-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 28%);
+}
+.mind-note-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  height: min(720px, 82dvh);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.mind-note-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.mind-note-dialog > app-reading {
+  flex: 1;
+  height: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mind-note-dialog .reading { height: auto; }
