@@ -232,6 +232,30 @@ export class MindMapComponent implements OnDestroy {
       });
     });
     effect(() => {
+      const request = this.bridge.focusRequest();
+      const path = this.path();
+      const svg = this.svgEl()?.nativeElement;
+      if (!request || request.path !== path || !svg) return;
+      const node = nodeAtLine(this.tree(), request.line);
+      if (!node) return;
+      this.selected.set(node.id);
+      queueMicrotask(() => this.centreOn(node.id, false, true));
+    });
+    effect((onCleanup) => {
+      const svg = this.svgEl()?.nativeElement;
+      if (!svg) return;
+      let width = svg.clientWidth;
+      let height = svg.clientHeight;
+      const observer = new ResizeObserver(() => {
+        if (width === svg.clientWidth && height === svg.clientHeight) return;
+        width = svg.clientWidth;
+        height = svg.clientHeight;
+        this.centreOn(this.selected(), false, true);
+      });
+      observer.observe(svg);
+      onCleanup(() => observer.disconnect());
+    });
+    effect(() => {
       const cursor = this.bridge.cursor();
       const built = this.tree();
       const path = this.path();
@@ -632,7 +656,7 @@ export class MindMapComponent implements OnDestroy {
     const node = findMindNode(this.tree(), id);
     if (!node) return;
     this.selected.set(id);
-    this.centreOn(id, false);
+    this.centreOn(id, false, true);
     const action = activationForClick(node, { split, linkIndex });
     if (action.type === 'external' && action.href) {
       window.open(action.href, '_blank', 'noopener,noreferrer');
@@ -794,11 +818,15 @@ export class MindMapComponent implements OnDestroy {
     return this.isVisible(parent);
   }
 
-  private centreOn(id: string, glide: boolean): void {
+  private centreOn(id: string, glide: boolean, fitNode = false): void {
     const svg = this.svgEl()?.nativeElement;
     const box = this.flat().find((item) => item.id === id);
     if (!svg || !box || svg.clientWidth < 20) return;
     if (glide) this.glide();
+    if (fitNode && svg.clientHeight > 24) {
+      const scale = Math.min((svg.clientWidth - 20) / (box.w + 28), (svg.clientHeight - 20) / box.h);
+      this.scale.update((current) => clamp(Math.min(current, scale)));
+    }
     const scale = this.scale();
     this.panX.set(svg.clientWidth / 2 - (box.x + box.w / 2) * scale);
     this.panY.set(svg.clientHeight / 2 - (box.y + box.h / 2) * scale);

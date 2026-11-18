@@ -174,6 +174,8 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   });
   protected readonly menuTop = signal(160);
   protected readonly menuLeft = signal(320);
+  protected readonly menuAbove = signal(false);
+  protected readonly menuHeight = signal(520);
   private loadedPath = '';
   private incoming = '';
   private prefix = '';
@@ -222,24 +224,22 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     });
     effect(() => {
       const focus = this.bridge.focusRequest();
-      untracked(() => {
-        if (!this.engine || !focus || focus.path !== this.path() || focus.nonce === this.lastFocus)
-          return;
-        this.lastFocus = focus.nonce;
-        const line = focus.line;
-        let pos = 1;
-        const bodyLine = Math.max(1, line - this.prefix.split('\n').length + (this.prefix ? 1 : 0));
-        const heading = extractHeadings(this.engine.getMarkdown())
-          .filter((h) => h.line <= bodyLine)
-          .at(-1);
-        if (heading)
-          this.engine.state.doc.descendants((node, offset) => {
-            if (node.type.name === 'heading' && node.textContent === heading.text) pos = offset + 1;
-          });
-        this.engine.commands.setTextSelection(pos);
-        this.engine.commands.scrollIntoView();
-      });
+      untracked(() => this.applyMindFocus(focus));
     });
+  }
+  private applyMindFocus(focus: ReturnType<MindMapBridge['focusRequest']>): void {
+    const editor = this.engine;
+    if (!editor || !focus || focus.path !== this.path() || focus.nonce === this.lastFocus) return;
+    this.lastFocus = focus.nonce;
+    let pos = 1;
+    const bodyLine = Math.max(1, focus.line - this.prefix.split('\n').length + (this.prefix ? 1 : 0));
+    const heading = extractHeadings(editor.getMarkdown()).filter((item) => item.line <= bodyLine).at(-1);
+    if (heading)
+      editor.state.doc.descendants((node, offset) => {
+        if (node.type.name === 'heading' && node.textContent === heading.text) pos = offset + 1;
+      });
+    editor.commands.setTextSelection(pos);
+    editor.commands.scrollIntoView();
   }
   ngAfterViewInit(): void {
     this.engine = new Editor({
@@ -337,6 +337,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.sync();
     this.publish();
     if (this.heading()) this.navigateHeading(this.heading()!);
+    this.applyMindFocus(this.bridge.focusRequest());
   }
   private readonly captureAnchor = (event: MouseEvent): void => {
     if (
@@ -631,12 +632,27 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected menuKey(event: KeyboardEvent): void {
     if (this.key(event)) event.preventDefault();
   }
+  @HostListener('window:resize')
+  protected repositionMenu(): void {
+    if (this.palette() !== null) this.positionMenu();
+  }
   private positionMenu(): void {
     const e = this.engine;
     if (!e) return;
     const rect = e.view.coordsAtPos(e.state.selection.from);
-    this.menuTop.set(Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 300)));
-    this.menuLeft.set(Math.max(8, Math.min(rect.left, window.innerWidth - 380)));
+    const inset = 8;
+    const viewportHeight = window.innerHeight;
+    const belowTop = Math.max(inset, rect.bottom + inset);
+    const aboveBottom = Math.min(viewportHeight - inset, rect.top - inset);
+    const below = viewportHeight - inset - belowTop;
+    const above = aboveBottom - inset;
+    const preferredHeight = Math.min(0.6 * viewportHeight, 520);
+    const openAbove = below < preferredHeight && above > below;
+
+    this.menuAbove.set(openAbove);
+    this.menuTop.set(openAbove ? aboveBottom : belowTop);
+    this.menuHeight.set(Math.max(0, openAbove ? above : below));
+    this.menuLeft.set(Math.max(inset, Math.min(rect.left, window.innerWidth - 340 - inset)));
   }
   protected showInsert(): void {
     this.positionMenu();
@@ -824,8 +840,9 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected hoverBlock(event: MouseEvent): void {
     const root = this.engine?.view.dom;
     let block = event.target instanceof HTMLElement ? event.target : null;
-    if (!root || !block || !root.contains(block) || block.closest('app-database-view')) {
-      this.gutter.set(null);
+    if (this.dragIndex >= 0 || !root || !block || !root.contains(block)) return;
+    if (block.closest('app-database-view')) {
+      this.clearGutter();
       return;
     }
     while (block.parentElement && block.parentElement !== root) block = block.parentElement;
@@ -839,6 +856,9 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     } catch {
       this.gutter.set(null);
     }
+  }
+  protected clearGutter(): void {
+    if (this.dragIndex < 0) this.gutter.set(null);
   }
   protected gutterAction(insert: boolean): void {
     const gutter = this.gutter(),
@@ -1228,20 +1248,38 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     e.view.dispatch(tr.scrollIntoView());
   }
   protected dragStart(event: DragEvent): void {
-    if (!this.engine?.isEditable) return;
-    this.dragIndex = this.engine.state.selection.$from.index(0);
-    event.dataTransfer?.setData('application/x-mindspace-block', String(this.dragIndex));
+    const editor = this.engine;
+    const gutter = this.gutter();
+    if (!editor?.isEditable || !gutter || !event.dataTransfer) {
+      event.preventDefault();
+      return;
+    }
+    this.dragIndex = editor.state.doc.resolve(gutter.pos).index(0);
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-mindspace-block', String(this.dragIndex));
   }
   protected dropBlock(event: DragEvent): void {
-    if (!event.dataTransfer?.types.includes('application/x-mindspace-block')) return;
+    const editor = this.engine;
+    if (this.dragIndex < 0 || !editor?.isEditable ||
+        !event.dataTransfer?.types.includes('application/x-mindspace-block')) return;
     event.preventDefault();
-    const point = this.engine?.view.posAtCoords({ left: event.clientX, top: event.clientY });
-    if (point && this.engine)
-      this.moveBlock(this.dragIndex, this.engine.state.doc.resolve(point.pos).index(0));
+    event.stopPropagation();
+
+    const point = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (point) {
+      const target = Math.min(editor.state.doc.resolve(point.pos).index(0), editor.state.doc.childCount - 1);
+      this.moveBlock(this.dragIndex, target);
+    }
+    this.dragEnd();
+  }
+  protected dragEnd(): void {
     this.dragIndex = -1;
+    this.clearGutter();
   }
   protected dragOver(event: DragEvent): void {
-    if (event.dataTransfer?.types.includes('application/x-mindspace-block')) event.preventDefault();
+    if (this.dragIndex < 0 || !event.dataTransfer?.types.includes('application/x-mindspace-block')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
   }
   protected findNext(replace = false, all = false): void {
     const e = this.engine;

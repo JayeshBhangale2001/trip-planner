@@ -1,4 +1,4 @@
-<section class="page-editor" data-testid="visual-page" (mouseleave)="gutter.set(null)">
+<section class="page-editor" data-testid="visual-page" (mouseleave)="clearGutter()">
   <div
     class="page-tools"
     role="toolbar"
@@ -128,7 +128,6 @@
     <div
       class="block-gutter"
       [style.top.px]="gutter()!.top"
-      (pointerdown)="$event.preventDefault()"
     >
       <button type="button" aria-label="Insert block below" (click)="gutterAction(true)">
         <app-icon name="add" /></button
@@ -138,7 +137,8 @@
         title="Drag to move, click for actions"
         draggable="true"
         (click)="gutterAction(false)"
-        (dragstart)="gutterAction(false); dragStart($event)"
+        (dragstart)="dragStart($event)"
+        (dragend)="dragEnd()"
       >
         <app-icon name="grip" />
       </button>
@@ -166,6 +166,8 @@
       aria-label="Insert or format"
       [style.--menu-top.px]="menuTop()"
       [style.--menu-left.px]="menuLeft()"
+      [style.--menu-height.px]="menuHeight()"
+      [class.opens-above]="menuAbove()"
     >
       <header>
         <strong>Blocks</strong
