@@ -1,0 +1,172 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+const notes: Record<string, string> = {
+  'Welcome.md': '# Welcome\n\n[[Alpha]] [[Beta]]\n\n## Stops\n\n- Check in\n\n## Plan\n\n' + 'A day in the mountains.\n\n'.repeat(52),
+  'Alpha.md': '# Alpha\n\n[[Beta]] [[Camp]]',
+  'Beta.md': '# Beta\n\n[[Camp]]',
+  'Camp.md': '# Camp\n\n[[Alpha]]',
+  'Island.md': '# Island',
+  'Board.canvas': JSON.stringify({
+    nodes: [
+      { id: 'start', type: 'text', x: 100, y: 200, width: 150, height: 90, text: 'Start' },
+      { id: 'end', type: 'text', x: 590, y: 200, width: 150, height: 90, text: 'End' },
+      { id: 'top', type: 'text', x: 345, y: 20, width: 150, height: 65, text: 'Top' },
+      { id: 'bottom', type: 'text', x: 345, y: 350, width: 150, height: 65, text: 'Bottom' }
+    ],
+    edges: [
+      { id: 'route', fromNode: 'start', fromSide: 'right', toNode: 'end', toSide: 'left', style: 'straight' },
+      { id: 'crossing', fromNode: 'top', fromSide: 'bottom', toNode: 'bottom', toSide: 'top', style: 'straight' }
+    ]
+  })
+};
+
+async function openFixture(page: Page, mobile = false): Promise<void> {
+  await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await page.route('**/welcome-vault-manifest.json', (route) => route.fulfill({ json: { name: 'Visualization test', files: Object.keys(notes) } }));
+  await page.route('**/welcome-vault/**', (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/welcome-vault/')[1] ?? '');
+    return route.fulfill({ contentType: 'text/plain', body: notes[path] ?? '', status: path in notes ? 200 : 404 });
+  });
+  await page.goto('/');
+  await page.getByTestId(mobile ? 'try-welcome' : 'open-demo').click();
+}
+
+async function pickNote(graph: Locator, name: string): Promise<void> {
+  await graph.getByRole('button', { name: 'Find note' }).click();
+  const search = graph.getByRole('searchbox', { name: 'Find a graph note' });
+  await search.fill(name);
+  await search.press('Enter');
+}
+
+async function edgePoint(path: Locator, fraction: number, offset = 0): Promise<{ x: number; y: number }> {
+  return path.evaluate((element, { fraction, offset }) => {
+    const edge = element as unknown as SVGPathElement;
+    const position = edge.getPointAtLength(edge.getTotalLength() * fraction).matrixTransform(edge.getScreenCTM()!);
+    return { x: position.x, y: position.y + offset };
+  }, { fraction, offset });
+}
+
+test('graph preserves the root and reuses the adjacent pane', async ({ page }) => {
+  await openFixture(page);
+  await page.getByTitle('Graph view (Ctrl+G)', { exact: true }).click();
+  const graph = page.getByTestId('graph-view');
+  await expect(graph.getByLabel('Link distance from focus')).toContainText('0 · Focus');
+  await expect(graph.getByLabel('Link distance from focus')).toContainText('Unconnected');
+  await pickNote(graph, 'Alpha.md');
+  await expect(graph.getByTestId('graph-selection')).toContainText('Level 1');
+  await expect(page.locator('.pane')).toHaveCount(2);
+  await expect(page.getByRole('tab').filter({ hasText: /^Alpha/ })).toBeVisible();
+  await pickNote(graph, 'Camp.md');
+  const selection = graph.getByTestId('graph-selection');
+  await expect(selection).toContainText('Level 2');
+  await expect(selection.getByLabel('Same level')).toBeChecked();
+  await expect(selection.getByLabel('Next level')).toBeChecked();
+  await expect(selection.getByLabel('Trace to focus')).not.toBeChecked();
+  await selection.getByLabel('Trace to focus').check();
+  await expect(page.locator('.pane')).toHaveCount(2);
+  await expect(page.getByRole('tab').filter({ hasText: /^Alpha/ })).toBeVisible();
+  await selection.getByRole('button', { name: 'Focus here' }).click();
+  await expect(selection).toContainText('Level 0');
+  await graph.getByLabel('Graph color mode').selectOption('groups');
+  await expect(graph.getByLabel('Link distance from focus')).toHaveCount(0);
+  await graph.getByTestId('graph-canvas').press('Escape');
+  await expect(selection).toHaveCount(0);
+});
+
+test('phone graph offers a scrollable note preview before opening the page', async ({ page }) => {
+  await openFixture(page, true);
+  await page.getByTestId('open-drawer').click();
+  await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
+  await page.getByTestId('page-actions').click();
+  await page.getByRole('button', { name: 'Graph', exact: true }).click();
+  const graph = page.getByTestId('graph-view');
+  await pickNote(graph, 'Welcome.md');
+  const dialog = page.getByRole('dialog', { name: 'Graph note preview' });
+  await expect(dialog.getByTestId('note-view')).toBeVisible();
+  const scroll = dialog.locator('app-reading');
+  await scroll.evaluate((element) => { element.scrollTop = 200; });
+  await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await dialog.getByRole('button', { name: 'Open page' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('mobile-editor')).toBeVisible();
+});
+
+test('canvas connectors offer a forgiving target and editable labels at either zoom', async ({ page }) => {
+  await openFixture(page);
+  await page.locator('app-explorer').getByText('Board', { exact: true }).click();
+  const canvas = page.getByTestId('canvas-view');
+  const path = canvas.locator('path[data-edge="route"]');
+  const toolbar = canvas.getByTestId('canvas-connector-tools');
+  await expect(path).toBeVisible();
+
+  for (const zoom of [100, 50]) {
+    if (zoom === 50) {
+      for (let i = 0; i < 5; i++) await canvas.getByTitle('Zoom out', { exact: true }).click();
+    }
+    const point = await edgePoint(path, 0.24, 7);
+    await page.mouse.click(point.x, point.y);
+    await expect(path).toHaveClass(/is-selected/);
+    await expect(toolbar).toBeVisible();
+    const bounds = (await toolbar.boundingBox())!;
+    const view = (await canvas.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(view.x);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(view.x + view.width);
+  }
+
+  for (const mode of ['none', 'start', 'end', 'both']) {
+    await toolbar.getByLabel('Connector arrows').selectOption(mode);
+    await expect.poll(() => path.getAttribute('marker-start')).toEqual(mode === 'start' || mode === 'both' ? 'url(#arrow-from-route)' : null);
+    await expect.poll(() => path.getAttribute('marker-end')).toEqual(mode === 'end' || mode === 'both' ? 'url(#arrow-route)' : null);
+  }
+  for (const style of ['curve', 'step', 'avoid', 'straight']) {
+    await toolbar.getByLabel('Connector path').selectOption(style);
+    await expect(toolbar.getByLabel('Connector path')).toHaveValue(style);
+  }
+
+  const point = await edgePoint(path, 0.24);
+  await page.mouse.dblclick(point.x, point.y);
+  const label = canvas.getByRole('textbox', { name: 'Connector label' });
+  await expect(label).toBeFocused();
+  await expect(toolbar).toHaveCount(0);
+  await label.fill('🚗 Mountain road');
+  await label.press('Enter');
+  await expect(canvas.locator('.canvas-path-label')).toContainText('🚗 Mountain road');
+  await toolbar.getByRole('button', { name: 'Edit label' }).click();
+  await label.fill('Discarded');
+  await label.press('Escape');
+  await expect(canvas.locator('.canvas-path-label')).toContainText('🚗 Mountain road');
+  await toolbar.getByRole('button', { name: 'Edit label' }).click();
+  await label.fill('');
+  await label.press('Enter');
+  await expect(canvas.locator('.canvas-path-label')).toHaveCount(0);
+  await canvas.getByTitle('Undo (Ctrl+Z)', { exact: true }).click();
+  await expect(canvas.locator('.canvas-path-label')).toContainText('🚗 Mountain road');
+});
+
+test('mind map branch focus restores folds and standalone nodes open a dismissible preview', async ({ page }) => {
+  await openFixture(page);
+  await page.getByTestId('mind-map-toggle').click();
+  const beside = page.getByTestId('mind-map');
+  const stops = beside.locator('[data-text="Stops"]');
+  await stops.locator('.mind-fold').click();
+  await expect(beside.locator('[data-text="Check in"]')).toHaveCount(0);
+  await stops.locator('.mind-node-card').click();
+  await expect(stops).toHaveClass(/is-selected/);
+  await beside.getByRole('button', { name: 'Focus branch' }).click();
+  await expect(beside.locator('[data-text="Check in"]')).toBeVisible();
+  await expect(beside.locator('[data-text="Plan"]')).toHaveClass(/is-muted/);
+  await beside.getByRole('button', { name: 'Show all' }).click();
+  await expect(beside.locator('[data-text="Check in"]')).toHaveCount(0);
+  await expect(beside.locator('[data-text="Plan"]')).not.toHaveClass(/is-muted/);
+  await expect(page.getByTestId('visual-editor')).toBeVisible();
+
+  await page.getByTestId('ribbon-mind-map').click();
+  await page.getByTestId('mind-map').locator('[data-text="Plan"] .mind-node-card').click();
+  const dialog = page.getByRole('dialog', { name: 'Note preview' });
+  await expect(dialog.getByRole('heading', { name: 'Plan' })).toBeVisible();
+  const preview = dialog.locator('app-reading');
+  await expect.poll(() => preview.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await page.locator('.mind-note-overlay').click({ position: { x: 8, y: 8 } });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('mind-map')).toBeVisible();
+});
