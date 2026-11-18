@@ -121,15 +121,6 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
                 }
               }
             </svg>
-            @if (edgeLabelEdit(); as edit) {
-              @if (editingEdge(); as edge) {
-                <input #connectorLabel class="canvas-connector-label" type="text" aria-label="Connector label"
-                  placeholder="Text or emoji" [value]="edit.label" [style.left.px]="edge.labelX"
-                  [style.top.px]="edge.labelY" [style.--label-scale]="1 / zoom()"
-                  (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()"
-                  (keydown)="onEdgeLabelKey($event, connectorLabel)" (blur)="finishEdgeLabel(connectorLabel.value)" />
-              }
-            }
             @for (node of groups(); track node.id) {
               <div
                 class="canvas-node canvas-node-group"
@@ -226,6 +217,46 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
           </div>
         </div>
       }
+      <ng-template #connectorControls let-connector>
+          <div class="dock-row edge-tools" data-testid="canvas-connector-tools">
+            <label>Arrows
+              <select aria-label="Connector arrows" [value]="arrowMode(connector)" [disabled]="readOnly()"
+                (change)="setArrows(connector.id, $any($event.target).value)">
+                <option value="none">None</option>
+                <option value="start">Start</option>
+                <option value="end">End</option>
+                <option value="both">Both</option>
+              </select>
+            </label>
+            <label>Path
+              <select aria-label="Connector path" [value]="connector.style ?? 'curve'" [disabled]="readOnly()"
+                (change)="setEdgeStyle(connector.id, $any($event.target).value)">
+                <option value="curve">Curve</option>
+                <option value="straight">Straight</option>
+                <option value="step">Step</option>
+                <option value="avoid">Around cards</option>
+              </select>
+            </label>
+            <button type="button" class="view-control" [disabled]="readOnly()" (click)="beginEdgeLabel(connector.id)">Edit label</button>
+          </div>
+      </ng-template>
+      @if (!presenting()) {
+        @if (edgeLabelEdit(); as edit) {
+          @if (connectorLabelPosition(); as position) {
+            <input #connectorLabel class="canvas-connector-label" type="text" aria-label="Connector label"
+              placeholder="Text or emoji" [value]="edit.label" [style.left.px]="position.x" [style.top.px]="position.y"
+              (keydown)="onEdgeLabelKey($event, connectorLabel)" (blur)="finishEdgeLabel(connectorLabel.value)" />
+          }
+        } @else if (!useConnectorDock()) {
+          @if (selectedConnector(); as connector) {
+            @if (connectorToolbarPosition(); as position) {
+              <div class="canvas-connector-toolbar" [style.left.px]="position.x" [style.top.px]="position.y">
+                <ng-container *ngTemplateOutlet="connectorControls; context: { $implicit: connector }" />
+              </div>
+            }
+          }
+        }
+      }
       <ng-template #handles let-id="id">
         @for (handle of handlesList; track handle) {
           <button type="button" class="resize-handle" [class]="'resize-handle handle-' + handle" [attr.data-resize]="handle" [attr.aria-label]="'Resize ' + handle"></button>
@@ -268,27 +299,10 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
           <button type="button" class="icon-btn" title="Present" (click)="present()"><app-icon name="present" /></button>
           <button type="button" class="icon-btn" [title]="locked() ? 'Unlock canvas' : 'Lock canvas'" [class.active]="locked()" (click)="toggleLock()"><app-icon [name]="locked() ? 'lock' : 'unlock'" /></button>
         </div>
-        @if (selectedConnector(); as connector) {
-          <div class="dock-row edge-tools">
-            <label>Arrows
-              <select aria-label="Connector arrows" [value]="arrowMode(connector)" [disabled]="readOnly()"
-                (change)="setArrows(connector.id, $any($event.target).value)">
-                <option value="none">None</option>
-                <option value="start">Start</option>
-                <option value="end">End</option>
-                <option value="both">Both</option>
-              </select>
-            </label>
-            <label>Path
-              <select aria-label="Connector path" [value]="connector.style ?? 'curve'" [disabled]="readOnly()"
-                (change)="setEdgeStyle(connector.id, $any($event.target).value)">
-                <option value="curve">Curve</option>
-                <option value="straight">Straight</option>
-                <option value="step">Step</option>
-                <option value="avoid">Around cards</option>
-              </select>
-            </label>
-          </div>
+        @if (useConnectorDock() && !edgeLabelEdit()) {
+          @if (selectedConnector(); as connector) {
+            <ng-container *ngTemplateOutlet="connectorControls; context: { $implicit: connector }" />
+          }
         }
         @if (selection().length) {
           <div class="dock-row">
@@ -528,7 +542,36 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
       }];
     });
   });
-  protected readonly editingEdge = computed(() => this.drawnEdges().find((edge) => edge.id === this.edgeLabelEdit()?.id));
+  private readonly selectedEdgePoint = computed(() => {
+    const edge = this.drawnEdges().find((item) => item.id === (this.edgeLabelEdit()?.id ?? this.selectedEdge()));
+    if (!edge) return null;
+    return {
+      x: this.panX() + edge.labelX * this.zoom(),
+      y: this.panY() + edge.labelY * this.zoom()
+    };
+  });
+  protected readonly useConnectorDock = computed(() => this.platform.mobile() || this.viewSize().w < 480);
+  protected readonly connectorToolbarPosition = computed(() => {
+    const point = this.selectedEdgePoint();
+    if (!point) return null;
+    const { w, h } = this.viewSize();
+    const toolbarWidth = 330;
+    const toolbarHeight = 46;
+    return {
+      x: Math.max(8, Math.min(point.x - toolbarWidth / 2, w - toolbarWidth - 8)),
+      y: Math.max(8, Math.min(point.y > toolbarHeight + 16 ? point.y - toolbarHeight - 8 : point.y + 18, h - toolbarHeight - 8))
+    };
+  });
+  protected readonly connectorLabelPosition = computed(() => {
+    const point = this.selectedEdgePoint();
+    if (!point) return null;
+    const { w, h } = this.viewSize();
+    const inset = Math.min(98, w / 2);
+    return {
+      x: Math.max(inset, Math.min(point.x, w - inset)),
+      y: Math.max(20, Math.min(point.y, h - 20))
+    };
+  });
   protected readonly arrows = computed(() => this.drawnEdges().flatMap((edge) => {
     const marks: Array<{ id: string; color: string }> = [];
     if (edge.markerEnd) marks.push({ id: `arrow-${edge.id}`, color: edge.color });
@@ -986,7 +1029,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     if (!this.space) this.beginEdgeLabel(id);
   }
 
-  private beginEdgeLabel(id: string): void {
+  protected beginEdgeLabel(id: string): void {
     if (this.readOnly()) return;
     const edge = this.doc().edges.find((item) => item.id === id);
     if (!edge) return;
@@ -1106,7 +1149,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     if (event.button === 2) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar')) return;
+    if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar, .canvas-connector-toolbar, .canvas-connector-label')) return;
     if (!this.space && event.button !== 1 && target.closest('textarea, input, .card-actions, .card-editor, .cm-host')) return;
     this.menu.set(null);
     this.viewport()?.nativeElement.focus();
