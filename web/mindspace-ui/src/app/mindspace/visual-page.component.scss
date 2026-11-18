@@ -91,7 +91,7 @@ textarea:focus-visible {
   top: var(--menu-top, 160px);
   left: var(--menu-left, 320px);
   width: min(360px, calc(100vw - 24px));
-  max-height: min(60dvh, 520px);
+  max-height: min(60dvh, 520px, var(--menu-height, 520px));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
@@ -102,6 +102,9 @@ textarea:focus-visible {
   z-index: 80;
   padding: 0.6rem;
   box-sizing: border-box;
+}
+.command-menu.opens-above {
+  transform: translateY(-100%);
 }
 .command-menu header,
 .editor-dialog header {
@@ -242,6 +245,10 @@ textarea {
     bottom: calc(var(--keyboard-inset, 0px) + 8px);
     width: auto;
     max-height: min(48dvh, 390px);
+
+    &.opens-above {
+      transform: none;
+    }
   }
   .editor-dialog-backdrop {
     align-items: flex-end;
@@ -397,8 +404,10 @@ button {
 }
 .block-gutter {
   position: absolute;
-  left: -48px;
+  right: 100%;
+  width: 48px;
   display: flex;
+  justify-content: flex-end;
   z-index: 4;
 }
 .block-gutter button {
