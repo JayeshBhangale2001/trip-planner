@@ -7,6 +7,7 @@ import {
   Grid3x3, Hash, Heading, Image, Info, Italic, LayoutGrid, Library, Link2, List, ListChecks, ListTree, Lock, Unlock,
   Map, Maximize2, Minimize2, Moon, MoreHorizontal, Network, Pencil, Pill, Presentation, Quote, Redo2, RefreshCw, Scan, Search, Settings,
   Square, SquareSplitHorizontal, Squircle, Sun, Trash2, Type, Undo2, Upload, Waypoints, Workflow, X, ZoomIn, ZoomOut,
+  Table2, Database, Filter, ArrowDownAZ, GripVertical, Underline, Strikethrough, Highlighter, Palette, Plus, Minus, ListOrdered, SlidersHorizontal, Circle, Clock, SquareFunction, Printer, ChartColumn, GanttChart, ArrowUpRight, Mail, Phone, PanelLeft,
   type IconNode
 } from 'lucide';
 
@@ -81,6 +82,7 @@ const ICONS: Record<string, IconNode> = {
   'align-bottom': AlignEndHorizontal,
   'file-text': FileText,
   waypoints: Waypoints,
+  table:Table2, database:Database, filter:Filter, sort:ArrowDownAZ, grip:GripVertical, underline:Underline, strike:Strikethrough, highlight:Highlighter, palette:Palette, add:Plus, minus:Minus, 'ordered-list':ListOrdered, sliders:SlidersHorizontal, circle:Circle, clock:Clock, formula:SquareFunction, printer:Printer, chart:ChartColumn, timeline:GanttChart, 'arrow-up-right':ArrowUpRight, mail:Mail, phone:Phone, 'panel-left':PanelLeft,
   download: Download
 };
 

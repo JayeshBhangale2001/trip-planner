@@ -129,7 +129,7 @@ for (const mobile of [false, true]) {
     await page.keyboard.press('End');
     await page.keyboard.up('Shift');
     await page
-      .getByRole('toolbar', { name: 'Page tools', exact: true })
+      .getByRole('toolbar', { name: 'Selected text formatting', exact: true })
       .getByRole('button', { name: 'Bold', exact: true })
       .click();
     await expect(editor.locator('strong').filter({ hasText: 'A new paragraph' })).toBeVisible();

@@ -56,6 +56,7 @@
               "src/styles.scss",
               "src/mindspace.scss",
               "src/mobile.scss",
+              "src/notion.scss",
               "node_modules/katex/dist/katex.min.css"
             ]
           },

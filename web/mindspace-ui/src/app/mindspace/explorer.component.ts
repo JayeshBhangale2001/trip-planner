@@ -1,3 +1,4 @@
+import { displayPageName } from './lib/presentation';
 import { Component, effect, ElementRef, HostListener, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { buildTree, type TreeNode } from './lib/tree';
@@ -49,6 +50,7 @@ interface Row {
         <div
           class="tree-row"
           role="treeitem"
+          [attr.aria-label]="(row.node.kind === 'folder' ? 'Toggle folder ' : 'Note ') + row.node.name"
           [class.active]="row.node.path === active()"
           [class.drop]="dropTarget() === row.node.path"
           [style.padding-left.px]="row.depth * 14 + 8"
@@ -67,7 +69,7 @@ interface Row {
           @if (renaming() === row.node.path) {
             <input class="rename" [value]="row.node.name" (click)="$event.stopPropagation()" (blur)="commitRename(row.node, $event)" (keydown.enter)="$any($event.target).blur()" (keydown.escape)="renaming.set('')" />
           } @else {
-            <span class="tree-name">{{ row.node.name }}</span>
+            <span class="tree-name">{{ row.node.kind === 'file' ? displayPageName(row.node.name) : row.node.name }}</span>
           }
         </div>
       } @empty {
@@ -127,6 +129,7 @@ interface Row {
   `
 })
 export class ExplorerComponent {
+  protected readonly displayPageName = displayPageName;
   readonly active = input('');
   readonly revealPath = input('');
   readonly opened = output<string>();

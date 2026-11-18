@@ -1,3 +1,5 @@
+import { IconComponent } from './icon.component';
+import { propertyIcon, viewIcon, statusTone } from './lib/presentation';
 import {
   Component,
   computed,
@@ -41,7 +43,7 @@ import { dirname, joinPath, isImagePath } from './lib/paths';
 
 @Component({
   selector: 'app-database-view',
-  imports: [NgTemplateOutlet, FormsModule],
+  imports: [NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
 })
@@ -93,6 +95,9 @@ export class DatabaseViewComponent {
   protected readonly month = signal(new Date().toISOString().slice(0, 7));
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
+  protected readonly propertyIcon = propertyIcon;
+  protected readonly viewIcon = viewIcon;
+  protected readonly statusTone = statusTone;
   protected readonly computedProperty = calculated;
   protected readonly format = formatFormula;
   protected readonly databasePaths = computed(() => this.vault.filePaths().filter(isDatabasePath));
@@ -398,12 +403,15 @@ export class DatabaseViewComponent {
       this.error.set((e as Error).message);
     }
   }
-  protected async addRow(): Promise<void> {
+  protected async addRow(group?: string): Promise<void> {
     let id = '';
     await this.change((db) => {
       const template = db.templates.find((t) => t.id === this.templateId());
       const row = newRow(db, template);
       id = row.id;
+      const grouping = db.properties.find((p) => p.id === this.view()?.group);
+      if (group !== undefined && grouping && ['select', 'status', 'text'].includes(grouping.type))
+        row.values[grouping.id] = group;
       if (template) row.templateBody = template.body;
       db.rows.push(row);
     });
@@ -518,6 +526,34 @@ export class DatabaseViewComponent {
     void this.change((db) => {
       if (db.views.length > 1) db.views = db.views.filter((v) => v.id !== id);
     });
+  }
+  protected showSettings(section: 'filters' | 'sorts'): void {
+    const menu = this.host.nativeElement.querySelector<HTMLDetailsElement>('[data-view-settings]');
+    if (!menu) return;
+    menu.open = true;
+    requestAnimationFrame(() => {
+      const area = menu.querySelector<HTMLElement>(`[data-section="${section}"]`);
+      area?.scrollIntoView({ block: 'nearest' });
+      area?.querySelector<HTMLElement>('button,select,input')?.focus();
+    });
+  }
+  private closeMenus(): void {
+    for (const menu of this.host.nativeElement.querySelectorAll<HTMLDetailsElement>(
+      '.db-more[open],details[data-view-settings][open]',
+    ))
+      menu.open = false;
+  }
+  @HostListener('document:click', ['$event']) protected outsideMenus(event: MouseEvent): void {
+    for (const menu of this.host.nativeElement.querySelectorAll<HTMLDetailsElement>(
+      '.db-more[open],details[data-view-settings][open]',
+    )) {
+      if (
+        event.target instanceof Node &&
+        !menu.contains(event.target) &&
+        !(event.target instanceof Element && event.target.closest('[data-settings-trigger]'))
+      )
+        menu.open = false;
+    }
   }
   protected addFilter(): void {
     const filters = [
@@ -663,6 +699,7 @@ export class DatabaseViewComponent {
       : `${this.rows().filter((r) => this.display(r, p)).length} filled`;
   }
   protected exportCsv(): void {
+    this.closeMenus();
     const db = this.db();
     if (!db) return;
     const blob = new Blob([csvExport(db, (r, p) => this.cell(r, p), this.rows())], {
@@ -676,6 +713,7 @@ export class DatabaseViewComponent {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   protected async importCsv(event: Event): Promise<void> {
+    this.closeMenus();
     const input = event.target as HTMLInputElement,
       file = input.files?.[0];
     input.value = '';
@@ -713,6 +751,10 @@ export class DatabaseViewComponent {
   }
   @HostListener('keydown', ['$event']) protected keys(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
+      for (const menu of this.host.nativeElement.querySelectorAll<HTMLDetailsElement>(
+        '.db-more[open],details[data-view-settings][open]',
+      ))
+        menu.open = false;
       this.selectedId.set('');
       this.propertyId.set(null);
     }

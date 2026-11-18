@@ -1,3 +1,5 @@
+import { displayPageName } from './lib/presentation';
+import { PageAppearanceComponent } from './page-appearance.component';
 import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
@@ -72,7 +74,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
@@ -112,33 +114,32 @@ interface ToastNote {
       </section>
     } @else {
       <div class="workspace" [class.is-zen]="zen()">
-        @if (!zen()) {
-        <nav class="ribbon" aria-label="Ribbon">
-          <button type="button" title="File explorer" [class.active]="leftOpen() && leftTab() === 'files'" (click)="ribbon('files')"><app-icon name="folder-open" /></button>
-          <button type="button" title="Search (Ctrl+Shift+F)" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
-          <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
-          <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
-          <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
-          <button type="button" title="New database" (click)="newDatabase()">DB+</button>
-          <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
-          <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
-          <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
-          <span class="ribbon-spacer"></span>
-          <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
-          <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
-        </nav>
-        }
         @if (leftOpen() && !zen()) {
           <aside class="sidebar" [style.width.px]="leftWidth()">
             <header class="side-head">
-              <strong>{{ vault.name() }}</strong>
-              <span class="quiet">{{ vault.kind() === 'server' ? 'Server vault' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
-              <div class="side-tabs">
+              @if (vault.kind() === 'server') { <app-vault-switcher /> } @else { <strong>{{ vault.name() }}</strong> }
+              <span class="quiet">{{ vault.kind() === 'server' ? 'Workspace' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
+              <div class="side-tabs sidebar-switches">
                 <button type="button" title="File explorer" [class.active]="leftTab() === 'files'" (click)="leftTab.set('files')"><app-icon name="folder-open" /></button>
                 <button type="button" title="Search" [class.active]="leftTab() === 'search'" (click)="leftTab.set('search')"><app-icon name="search" /></button>
                 <button type="button" title="Bookmarks" [class.active]="leftTab() === 'bookmarks'" (click)="leftTab.set('bookmarks')"><app-icon name="bookmark" /></button>
               </div>
             </header>
+            <nav class="ribbon" aria-label="Workspace">
+              <button type="button" title="File explorer" (click)="leftTab.set('files')" [class.active]="leftTab() === 'files'"><app-icon name="file-text" /><span>Pages</span></button>
+              <button type="button" title="Search (Ctrl+Shift+F)" (click)="leftTab.set('search')" [class.active]="leftTab() === 'search'"><app-icon name="search" /><span>Search</span><kbd>⇧⌘F</kbd></button>
+              <button type="button" title="Bookmarks" (click)="leftTab.set('bookmarks')" [class.active]="leftTab() === 'bookmarks'"><app-icon name="star" /><span>Favorites</span></button>
+              <div class="workspace-tools" role="group" aria-label="Workspace tools">
+                <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
+                <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+                <button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
+                <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
+                <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
+                <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
+                <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
+                <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
+              </div>
+            </nav>
             @if (leftTab() === 'files') {
               <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" (opened)="openFile($event)" (openWhere)="openWhere($event)" />
             } @else if (leftTab() === 'search') {
@@ -157,9 +158,7 @@ interface ToastNote {
                 }
               </div>
             }
-            @if (vault.kind() === 'server') {
-              <app-vault-switcher />
-            }
+
           </aside>
           <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('left', $event)"></div>
         }
@@ -196,11 +195,11 @@ interface ToastNote {
                         <nav class="crumbs" [attr.aria-label]="'Path ' + file.path">
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
                             @if (!last) { <button type="button" (click)="reveal(crumb.path)">{{ crumb.name }}</button><span>/</span> }
-                            @else { <strong>{{ crumb.name }}</strong> }
+                            @else { <strong>{{ displayPageName(crumb.name) }}</strong> }
                           }
                         </nav>
                         @if (isMarkdownPath(file.path)) {
-                          <div class="note-actions">
+                          <div class="note-actions"><button type="button" class="icon-btn" title="Page details" [attr.aria-expanded]="rightOpen()" (click)="rightOpen.set(!rightOpen())"><app-icon name="more" /></button>
                             <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>
                             <button type="button" class="icon-btn" title="Reading view (Ctrl+E)" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')"><app-icon name="book" /></button>
                             <button type="button" class="icon-btn" title="Source" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')"><app-icon name="code" /></button>
@@ -209,6 +208,7 @@ interface ToastNote {
                           </div>
                         }
                       </header>
+                      @if (isMarkdownPath(file.path)) { <app-page-appearance [path]="file.path" /> }
                       @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
                         <div class="editor-toolbar">
                           <button type="button" class="icon-btn" title="Bold (Ctrl+B)" (click)="format('bold')"><app-icon name="bold" /></button>
@@ -397,6 +397,7 @@ interface ToastNote {
   `
 })
 export class WorkspaceComponent {
+  protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
   protected readonly auth = inject(AuthService);
   private readonly mindBridge = inject(MindMapBridge);
@@ -408,7 +409,7 @@ export class WorkspaceComponent {
   protected readonly panes = signal<Pane[]>([{ id: 'main', tabs: [], activeId: '' }]);
   protected readonly activePaneId = signal('main');
   protected readonly leftOpen = signal(true);
-  protected readonly rightOpen = signal(true);
+  protected readonly rightOpen = signal(false);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
   protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
@@ -416,17 +417,16 @@ export class WorkspaceComponent {
   protected readonly zen = signal(false);
   protected readonly leftWidth = signal(readWidth('mindspace-left-width', 248));
   protected readonly rightWidth = signal(readWidth('mindspace-right-width', 280));
-  protected readonly accent = signal(localStorage.getItem('mindspace-accent') || '#7c6aef');
-  protected readonly accents = ['#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
+  protected readonly accent = signal(!localStorage.getItem('mindspace-accent') || localStorage.getItem('mindspace-accent') === '#7c6aef' ? '#2383e2' : localStorage.getItem('mindspace-accent')!);
+  protected readonly accents = ['#2383e2', '#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
   protected readonly revealPath = signal('');
   protected readonly recentFiles = signal<string[]>([]);
   protected readonly toasts = signal<ToastNote[]>([]);
   private toastSeq = 0;
-  private hinted = false;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
-  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark');
+  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'dark' ? 'dark' : 'light');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly isImagePath = isImagePath;
@@ -563,19 +563,6 @@ export class WorkspaceComponent {
         this.vault.error.set('');
         this.pushToast(message, false);
       });
-    });
-    effect(() => {
-      const server = this.vault.ready() && this.vault.kind() === 'server';
-      if (!server) {
-        this.hinted = false;
-        return;
-      }
-      if (this.hinted || localStorage.getItem('mindspace-hint-server') === 'off') {
-        this.hinted = true;
-        return;
-      }
-      this.hinted = true;
-      untracked(() => this.pushToast('Server vault. Files are stored for this app, and an assistant on /mcp can edit the same vault.', true));
     });
     effect(() => {
       const name = this.vault.name();
@@ -720,8 +707,8 @@ export class WorkspaceComponent {
 
   protected tabTitle(tab: WorkspaceTab): string {
     if (tab.kind === 'graph') return tab.scope === 'local' ? 'Local graph' : 'Graph';
-    if (tab.kind === 'mind') return `Mind · ${basename(tab.path)}`;
-    return basename(tab.path);
+    if (tab.kind === 'mind') return `Mind · ${displayPageName(tab.path)}`;
+    return displayPageName(tab.path);
   }
 
   protected modeLabel(): string {

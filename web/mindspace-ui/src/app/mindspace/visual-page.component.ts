@@ -1,3 +1,5 @@
+import { IconComponent } from './icon.component';
+import { commandIcon } from './lib/presentation';
 import { mountDatabase } from './database-mount';
 import { ApplicationRef, EnvironmentInjector } from '@angular/core';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
@@ -83,7 +85,7 @@ type Panel =
   | null;
 @Component({
   selector: 'app-visual-page',
-  imports: [PropertiesComponent],
+  imports: [PropertiesComponent, IconComponent],
   templateUrl: './visual-page.component.html',
   styleUrl: './visual-page.component.scss',
 })
@@ -139,6 +141,9 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected readonly backgrounds = BACKGROUND_COLORS;
   protected readonly fonts = FONTS;
   protected readonly sizes = FONT_SIZES;
+  protected readonly commandIcon = commandIcon;
+  protected readonly formatTools = signal(false);
+  protected readonly gutter = signal<{top:number;pos:number}|null>(null);
   protected readonly toolbar = [
     'bold',
     'italic',
@@ -752,6 +757,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
         })
         .run();
     else if (/^(row-|column-|table-)/.test(action)) this.tableAction(action, chain);
+    this.engine?.view.focus();
     this.publish(false);
   }
   private async createDatabase(): Promise<void> {
@@ -762,6 +768,35 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.insertMarkdown(`[[${file}|New database]]`);
     await this.flush();
     this.openLink.emit({ target: file, path: file });
+  }
+  protected hoverBlock(event: MouseEvent): void {
+    const root = this.engine?.view.dom;
+    let block = event.target instanceof HTMLElement ? event.target : null;
+    if (!root || !block || !root.contains(block) || block.closest('app-database-view')) { this.gutter.set(null); return; }
+    while (block.parentElement && block.parentElement !== root) block = block.parentElement;
+    if (block === root) return;
+    try {
+      const at = this.engine!.view.posAtDOM(block, 0), resolved = this.engine!.state.doc.resolve(at);
+      const pos = resolved.depth ? resolved.before(1) : at;
+      const section = this.surface().nativeElement.closest('.page-editor')!.getBoundingClientRect();
+      this.gutter.set({pos, top: block.getBoundingClientRect().top - section.top});
+    } catch { this.gutter.set(null); }
+  }
+  protected gutterAction(insert: boolean): void {
+    const gutter = this.gutter(), e = this.engine;
+    if (!gutter || !e?.isEditable) return;
+    const node = e.state.doc.nodeAt(gutter.pos);
+    if (!node) return;
+    if (insert) {
+      const after = gutter.pos + node.nodeSize;
+      e.chain().focus().insertContentAt(after, {type:'paragraph'}).setTextSelection(after + 1).run();
+      this.showInsert();
+    } else {
+      if (node.isTextblock) e.commands.setTextSelection(gutter.pos + 1);
+      else e.commands.setNodeSelection(gutter.pos);
+      this.blockMenu.set(true);
+      this.publish(false);
+    }
   }
   private tableAction(action: string, chain: ChainedCommands): void {
     const actions: Record<string, () => ChainedCommands> = {

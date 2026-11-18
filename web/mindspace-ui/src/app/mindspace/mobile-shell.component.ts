@@ -1,3 +1,4 @@
+import { displayPageName } from './lib/presentation';
 import { VaultSwitcherComponent } from './vault-switcher.component';
 import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
@@ -469,7 +470,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected label(path: string): string {
-    return stem(path) || path;
+    return displayPageName(path) || path;
   }
 
   protected coverPaint(): string {
