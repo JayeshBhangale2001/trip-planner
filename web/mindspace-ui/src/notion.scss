@@ -1024,3 +1024,13 @@ app-database-view .database .record-property > span {
   align-items: center;
   gap: 8px;
 }
+[data-breadcrumb-nav] { position:relative; overflow:visible; flex-wrap:wrap; }
+.breadcrumb-menu { position:absolute; top:calc(100% + 8px); left:0; z-index:45; width:min(340px,calc(100vw - 48px)); max-height:60dvh; overflow:auto; padding:6px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--ink); box-shadow:var(--menu-shadow); }
+.breadcrumb-menu header { display:flex; align-items:center; gap:6px; padding:4px 6px 8px; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); margin-bottom:4px; }
+.breadcrumb-menu header span { flex:1; overflow-wrap:anywhere; }
+.crumbs .breadcrumb-menu button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; color:var(--ink); min-height:32px; padding:6px 8px; border-radius:4px; }
+.crumbs .breadcrumb-menu button span { flex:1; overflow-wrap:anywhere; }
+.crumbs .breadcrumb-menu button:hover,.crumbs .breadcrumb-menu button:focus-visible { background:var(--hover); }
+.crumbs .breadcrumb-menu header button { width:28px; padding:4px; }
+.breadcrumb-menu header button[aria-label='Parent folder'] { transform:rotate(180deg); }
+.breadcrumb-menu p { padding:8px; font-size:13px; color:var(--muted); }

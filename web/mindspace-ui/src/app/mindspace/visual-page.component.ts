@@ -1,3 +1,4 @@
+import { resolveVaultLink } from './lib/note-navigation';
 import { IconComponent } from './icon.component';
 import { commandIcon } from './lib/presentation';
 import { mountDatabase } from './database-mount';
@@ -143,7 +144,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected readonly sizes = FONT_SIZES;
   protected readonly commandIcon = commandIcon;
   protected readonly formatTools = signal(false);
-  protected readonly gutter = signal<{top:number;pos:number}|null>(null);
+  protected readonly gutter = signal<{ top: number; pos: number } | null>(null);
   protected readonly toolbar = [
     'bold',
     'italic',
@@ -244,10 +245,17 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.engine = new Editor({
       element: this.surface().nativeElement,
       extensions: pageExtensions({
-        mountDatabase: (host, path) => mountDatabase(host, path, this.environment, this.appRef, link => this.openLink.emit(link)),
+        mountDatabase: (host, path) =>
+          mountDatabase(host, path, this.environment, this.appRef, (link) =>
+            this.openLink.emit(link),
+          ),
         markdownContext: () => ({
           files: this.vault.filePaths(),
-          fieldSource: this.engine ? this.prefix + this.engine.getMarkdown() : this.vault.text(this.loadedPath),
+          sourcePath: this.loadedPath,
+          vaultName: this.vault.kind() === 'server' ? this.vault.name() : undefined,
+          fieldSource: this.engine
+            ? this.prefix + this.engine.getMarkdown()
+            : this.vault.text(this.loadedPath),
           lookup: (path) => ({
             url: this.vault.urls()[path],
             text:
@@ -301,31 +309,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
           }
           return false;
         },
-        handleClick: (_view, _pos, event) => {
-          const a = (event.target as Element)?.closest('a');
-          if (!a) return false;
-          event.preventDefault();
-          const path = a.getAttribute('data-path');
-          const target = a.getAttribute('data-href');
-          if (!target && !path && a.getAttribute('data-heading')) {
-            this.navigateHeading(a.getAttribute('data-heading')!);
-            return true;
-          }
-          if (target || path)
-            this.openLink.emit({
-              target: target ?? path ?? '',
-              path: path ?? undefined,
-              heading: a.getAttribute('data-heading') ?? undefined,
-              newTab: event.ctrlKey || event.metaKey,
-            });
-          else if (a.getAttribute('href')?.startsWith('#')) {
-            this.navigateHeading(a.getAttribute('href')!.slice(1));
-          } else if (event.ctrlKey || event.metaKey) {
-            const href = a.getAttribute('href') ?? '';
-            if (safeEditorUrl(href)) window.open(href, '_blank', 'noopener,noreferrer');
-          }
-          return true;
-        },
+        handleClick: (_view, _pos, event) => event.defaultPrevented || this.handleAnchor(event),
       },
       onTransaction: ({ transaction }) => {
         if (this.bookmark) this.bookmark = this.bookmark.map(transaction.mapping);
@@ -349,11 +333,65 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       },
       onSelectionUpdate: () => this.publish(),
     });
+    this.surface().nativeElement.addEventListener('click', this.captureAnchor, true);
     this.sync();
     this.publish();
     if (this.heading()) this.navigateHeading(this.heading()!);
   }
+  private readonly captureAnchor = (event: MouseEvent): void => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest('a') &&
+      !event.target.closest('app-database-view')
+    ) {
+      if (this.handleAnchor(event)) event.stopPropagation();
+    }
+  };
+  private handleAnchor(event: MouseEvent): boolean {
+    const a = (event.target as Element)?.closest('a');
+    if (!a) return false;
+    event.preventDefault();
+    if (a.getAttribute('data-link-error')) {
+      this.vault.error.set(a.getAttribute('data-link-error')!);
+      return true;
+    }
+    const resolved = resolveVaultLink(a.getAttribute('href') ?? '', {
+      files: this.vault.filePaths(),
+      sourcePath: this.loadedPath,
+      vaultName: this.vault.name(),
+      origin: location.origin,
+    });
+    if (resolved) {
+      if (resolved.invalid) this.vault.error.set('Invalid vault link');
+      else this.openLink.emit({ ...resolved, newTab: event.ctrlKey || event.metaKey });
+      return true;
+    }
+    const path = a.getAttribute('data-path');
+    const target = a.getAttribute('data-href');
+    if (!target && !path && a.getAttribute('data-heading')) {
+      this.navigateHeading(a.getAttribute('data-heading')!);
+      return true;
+    }
+    if (target || path)
+      this.openLink.emit({
+        target: target ?? path ?? '',
+        path: path ?? undefined,
+        heading: a.getAttribute('data-heading') ?? undefined,
+        newTab: event.ctrlKey || event.metaKey,
+      });
+    else if (a.getAttribute('href')?.startsWith('#')) {
+      this.navigateHeading(a.getAttribute('href')!.slice(1));
+    } else {
+      const href = a.getAttribute('href') ?? '';
+      if (/^(?:https?:|mailto:|tel:|blob:)/i.test(href) && safeEditorUrl(href))
+        window.open(href, '_blank', 'noopener,noreferrer');
+      else this.vault.error.set('Invalid or unavailable link.');
+    }
+    return true;
+  }
+
   ngOnDestroy(): void {
+    this.surface().nativeElement.removeEventListener('click', this.captureAnchor, true);
     this.unregister();
     void this.flush();
     if (this.timer) clearTimeout(this.timer);
@@ -654,9 +692,20 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.palette.set(null);
     this.error.set('');
     const action = command.action ?? command.id;
-    if (action === 'database') { void this.createDatabase(); return; }
-    if (action === 'inline-field') { this.insertMarkdown('Price:: 25\nQuantity:: 2\nTotal:: = prop("Price") * prop("Quantity")\n\nTotal: {{= prop("Total") }}'); return; }
-    if (action === 'inline-formula') { this.insertMarkdown('{{= prop("Total") }}'); return; }
+    if (action === 'database') {
+      void this.createDatabase();
+      return;
+    }
+    if (action === 'inline-field') {
+      this.insertMarkdown(
+        'Price:: 25\nQuantity:: 2\nTotal:: = prop("Price") * prop("Quantity")\n\nTotal: {{= prop("Total") }}',
+      );
+      return;
+    }
+    if (action === 'inline-formula') {
+      this.insertMarkdown('{{= prop("Total") }}');
+      return;
+    }
 
     if (
       [
@@ -762,7 +811,10 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   }
   private async createDatabase(): Promise<void> {
     const path = this.loadedPath;
-    const file = joinPath(dirname(path), `Database ${crypto.randomUUID().slice(0, 8)}.database.json`);
+    const file = joinPath(
+      dirname(path),
+      `Database ${crypto.randomUUID().slice(0, 8)}.database.json`,
+    );
     await this.vault.createFile(file, serializeDatabase(newDatabase('New database')));
     if (this.loadedPath !== path || !this.vault.filePaths().includes(file)) return;
     this.insertMarkdown(`[[${file}|New database]]`);
@@ -772,24 +824,35 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected hoverBlock(event: MouseEvent): void {
     const root = this.engine?.view.dom;
     let block = event.target instanceof HTMLElement ? event.target : null;
-    if (!root || !block || !root.contains(block) || block.closest('app-database-view')) { this.gutter.set(null); return; }
+    if (!root || !block || !root.contains(block) || block.closest('app-database-view')) {
+      this.gutter.set(null);
+      return;
+    }
     while (block.parentElement && block.parentElement !== root) block = block.parentElement;
     if (block === root) return;
     try {
-      const at = this.engine!.view.posAtDOM(block, 0), resolved = this.engine!.state.doc.resolve(at);
+      const at = this.engine!.view.posAtDOM(block, 0),
+        resolved = this.engine!.state.doc.resolve(at);
       const pos = resolved.depth ? resolved.before(1) : at;
       const section = this.surface().nativeElement.closest('.page-editor')!.getBoundingClientRect();
-      this.gutter.set({pos, top: block.getBoundingClientRect().top - section.top});
-    } catch { this.gutter.set(null); }
+      this.gutter.set({ pos, top: block.getBoundingClientRect().top - section.top });
+    } catch {
+      this.gutter.set(null);
+    }
   }
   protected gutterAction(insert: boolean): void {
-    const gutter = this.gutter(), e = this.engine;
+    const gutter = this.gutter(),
+      e = this.engine;
     if (!gutter || !e?.isEditable) return;
     const node = e.state.doc.nodeAt(gutter.pos);
     if (!node) return;
     if (insert) {
       const after = gutter.pos + node.nodeSize;
-      e.chain().focus().insertContentAt(after, {type:'paragraph'}).setTextSelection(after + 1).run();
+      e.chain()
+        .focus()
+        .insertContentAt(after, { type: 'paragraph' })
+        .setTextSelection(after + 1)
+        .run();
       this.showInsert();
     } else {
       if (node.isTextblock) e.commands.setTextSelection(gutter.pos + 1);

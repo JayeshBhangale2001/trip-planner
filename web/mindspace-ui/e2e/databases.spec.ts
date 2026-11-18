@@ -191,7 +191,6 @@ for (const mobile of [false, true]) {
     await saved(page);
     await expect(page.locator('tbody tr').first().locator('output').last()).toHaveText('88');
     await page.goto('/');
-    if (!mobile) await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
     await openDb(page, mobile);
     await expect(page.getByRole('button', { name: 'Board', exact: true })).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(2);

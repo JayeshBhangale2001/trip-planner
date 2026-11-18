@@ -1,3 +1,4 @@
+import { resolveVaultLink } from './lib/note-navigation';
 import { displayPageName } from './lib/presentation';
 import { VaultSwitcherComponent } from './vault-switcher.component';
 import { DatabaseViewComponent } from './database-view.component';
@@ -540,8 +541,12 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected followLink(event: { path?: string; target?: string; heading?: string }): void {
-    const path = event.path || event.target;
-    if (path) this.openPath(path, false, event.heading);
+    const resolved = !event.path && event.target ? resolveVaultLink(event.target,{files:this.vault.filePaths(),sourcePath:this.path(),vaultName:this.vault.name(),origin:location.origin}) : null;
+    if(resolved?.invalid) {this.vault.error.set('Invalid vault link.');return;}
+    const path = event.path || resolved?.path || event.target;
+    if(path === '/') {this.drawer.set(true);return;}
+    if(path && !this.vault.filePaths().includes(path) && this.vault.filePaths().some(p => p.startsWith(path + '/'))) {this.drawer.set(true);this.expanded.update(current => new Set([...current,path]));return;}
+    if (path) this.openPath(path, false, event.heading ?? resolved?.heading);
     else if (event.heading && this.path()) this.openPath(this.path(), false, event.heading);
   }
 

@@ -155,3 +155,9 @@ Canvas features:
 - Desktop icons/covers patch existing frontmatter only after flushing the active editor. Use existing vault images or colors for covers; do not introduce remote asset dependencies.
 - Put advanced database actions behind the three-dot menu, use a record side peek on desktop/full-screen mobile sheet, and keep all existing commands accessible through slash, keyboard and touch alternatives.
 - Prepare a separate PR from main for owner review. The earlier instruction to merge applied to PRs #8–#10; this new redesign is not automatically merged or deployed.
+
+## Link and breadcrumb navigation fixes
+
+- The reported screenshot is the server-vault connection screen. Internal note links must navigate inside the connected workspace, preserving the vault and browser history rather than loading a new document.
+- Relative Markdown links resolve from the current note; bare names retain vault-wide lookup. Folder breadcrumbs open a keyboard-accessible list of immediate children. The workspace breadcrumb opens the vault root.
+- Saved server connections resume on reload; explicitly closing a workspace keeps the connection screen open until the user reconnects. Active tabs and heading URLs stay synchronized.

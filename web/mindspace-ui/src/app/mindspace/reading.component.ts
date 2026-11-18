@@ -44,7 +44,7 @@ export class ReadingComponent {
 
   protected onClick(event: MouseEvent): void {
     const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
+    if (!(target instanceof Element)) return;
     const box = target.closest('input.task-box');
     if (box instanceof HTMLInputElement) {
       event.preventDefault();
@@ -57,6 +57,7 @@ export class ReadingComponent {
     const link = target.closest('a.internal-link');
     if (link instanceof HTMLElement) {
       event.preventDefault();
+      if(link.dataset['linkError']) {this.vault.error.set(link.dataset['linkError']);return;}
       if (!link.dataset['href'] && link.dataset['heading']) { const heading = link.dataset['heading']; const id = heading.startsWith('^') ? `block-${heading.slice(1)}` : slugify(heading); this.host.nativeElement.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'center' }); return; }
       this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'], newTab: event.metaKey || event.ctrlKey });
       return;
@@ -72,6 +73,8 @@ export class ReadingComponent {
     if (generation !== this.generation) return;
     const html = renderMarkdown(text, {
       files,
+      sourcePath: path,
+      vaultName: this.vault.kind() === 'server' ? this.vault.name() : undefined,
       lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
     });
     this.mounted.forEach(destroy => destroy()); this.mounted = [];
