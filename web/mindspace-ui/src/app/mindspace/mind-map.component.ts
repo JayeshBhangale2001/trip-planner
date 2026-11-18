@@ -141,6 +141,7 @@ const ROOT_COLOR = '#8b909a';
 })
 export class MindMapComponent implements OnDestroy {
   readonly path = input.required<string>();
+  readonly jumpToSource = input(false);
   readonly activate = output<MindActivation & { path: string }>();
 
   private readonly vault = inject(VaultService);
@@ -657,7 +658,9 @@ export class MindMapComponent implements OnDestroy {
     if (!node) return;
     this.selected.set(id);
     this.centreOn(id, false, true);
-    const action = activationForClick(node, { split, linkIndex });
+    const action: MindActivation = this.jumpToSource() && (linkIndex == null || linkIndex < 0)
+      ? { type: 'source', line: Math.max(1, node.line), target: '', split }
+      : activationForClick(node, { split, linkIndex });
     if (action.type === 'external' && action.href) {
       window.open(action.href, '_blank', 'noopener,noreferrer');
       return;
