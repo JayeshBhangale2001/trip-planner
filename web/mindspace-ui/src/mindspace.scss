@@ -473,7 +473,16 @@ app-workspace { display: block; height: 100%; min-height: 0; }
 }
 .canvas-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .canvas-edges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.canvas-display-path { fill: none; stroke-width: 5px; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.canvas-display-path { fill: none; stroke-width: 5px; vector-effect: non-scaling-stroke; }
+.canvas-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.canvas-path-label rect { pointer-events: visiblePainted; cursor: pointer; }
 .canvas-display-path.is-selected { stroke-width: 7px; }
 .canvas-path-label text { fill: white; font-family: "Source Sans 3", sans-serif; font-weight: 700; font-size: 14px; pointer-events: none; }
 .canvas-node { position: absolute; top: 0; left: 0; }
@@ -668,7 +677,24 @@ app-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dock-pop button { border: 0; background: transparent; text-align: left; padding: 4px 8px; cursor: pointer; color: inherit; }
 .dock-pop button:hover { background: var(--accent-soft); }
 .zoom-label { min-width: 3rem; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
-.edge-label { width: 120px; }
+.edge-tools { gap: 6px 12px; }
+.edge-tools label { display: inline-flex; align-items: center; gap: 5px; }
+.edge-tools select, .canvas-connector-label {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.canvas-connector-label {
+  position: absolute;
+  z-index: 4;
+  width: 180px;
+  text-align: center;
+  transform: translate(-50%, -50%) scale(var(--label-scale, 1));
+  box-shadow: var(--shadow);
+}
 .canvas-search { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
 .canvas-search input { border: 0; background: transparent; width: 220px; padding: 4px; }
 .canvas-draft { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
