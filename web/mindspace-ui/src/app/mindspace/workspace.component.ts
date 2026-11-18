@@ -248,7 +248,7 @@ interface ToastNote {
                           }
                         </div>
                         @if (file.mind && isMarkdownPath(file.path)) {
-                          <app-mind-map [path]="file.path" (activate)="onMindActivate($event)" />
+                          <app-mind-map [path]="file.path" [jumpToSource]="true" (activate)="onMindActivate($event)" />
                         }
                       </div>
                     </div>
@@ -259,7 +259,7 @@ interface ToastNote {
                   </div>
                 } @else if (mindTab(pane); as mind) {
                   <div class="pane-body">
-                    <app-mind-map [path]="mind.path" (activate)="onMindActivate($event, true)" />
+                    <app-mind-map [path]="mind.path" [jumpToSource]="true" (activate)="onMindActivate($event, true)" />
                   </div>
                 } @else {
                   <div class="pane-empty home-empty">
@@ -286,59 +286,20 @@ interface ToastNote {
             }
             <button type="button" class="quiet" (click)="toggleReading()">{{ modeLabel() }}</button>
           </footer>
-          @if (activePath() && isMarkdownPath(activePath()!)) {
-            <div aria-label="Note details">
-              <div class="side-tabs">
-                <button type="button" [class.active]="noteDetails() === 'backlinks'" [attr.aria-expanded]="noteDetails() === 'backlinks'" (click)="toggleNoteDetails('backlinks')">Backlinks ({{ backlinks().length }})</button>
-                <button type="button" [class.active]="noteDetails() === 'outgoing'" [attr.aria-expanded]="noteDetails() === 'outgoing'" (click)="toggleNoteDetails('outgoing')">Outgoing links</button>
-                <button type="button" [class.active]="noteDetails() === 'outline'" [attr.aria-expanded]="noteDetails() === 'outline'" (click)="toggleNoteDetails('outline')">Outline</button>
-                <button type="button" [class.active]="noteDetails() === 'tags'" [attr.aria-expanded]="noteDetails() === 'tags'" (click)="toggleNoteDetails('tags')">Tags</button>
-              </div>
-              @if (noteDetails()) {
-                <div class="note-details-content" style="max-height: min(28dvh, 260px); overflow: auto; padding: 0 12px">
-            @if (noteDetails() === 'outline') {
-            <section>
-              <h2>Outline</h2>
-              @for (heading of outline(); track heading.id) {
-                <button type="button" class="outline-row" [style.padding-left.px]="8 + (heading.level - 1) * 12" (click)="openFile(activePath() ?? '', heading.text)">{{ heading.text }}</button>
-              } @empty {
-                <p class="quiet">Open a note to see its headings.</p>
-              }
-            </section>
-            }
-            @if (noteDetails() === 'outgoing') {
-            <section>
-              <h2>Outgoing links</h2>
-              @for (link of outgoing(); track link.path + link.line) {
-                <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
-              } @empty { <p class="quiet">No outgoing links.</p> }
-            </section>
-            }
-            @if (noteDetails() === 'backlinks') {
-            <section>
-              <h2>Backlinks</h2>
-              @for (link of backlinks(); track link.path + link.line) {
-                <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
-              } @empty { <p class="quiet">No notes link here yet.</p> }
-            </section>
-            }
-            @if (noteDetails() === 'tags') {
-              <section>
-                <h2>Tags</h2>
-                @for (tag of tags(); track tag.name) {
-                  <button type="button" class="tag-row" (click)="openFile(tag.paths[0] ?? '')"><span>#{{ tag.name }}</span><small>{{ tag.paths.length }}</small></button>
-                } @empty { <p class="quiet">No tags yet.</p> }
-              </section>
-            }
-                </div>
-              }
-            </div>
-          }
         </section>
         @if (rightOpen() && !zen()) {
-          <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('right', $event)"></div>
+          <div class="splitter right-panel-divider" title="Resize sidebar" (pointerdown)="startResize('right', $event)">
+            <button type="button" class="right-panel-close" aria-label="Close right panel" title="Close right panel"
+              (pointerdown)="$event.stopPropagation()" (click)="rightOpen.set(false)">
+              <app-icon name="chevron-right" />
+            </button>
+          </div>
           <aside class="meta" [class.meta-graph]="rightTab() === 'graph'" [style.width.px]="rightWidth()">
             <div class="side-tabs">
+              <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
+              <button type="button" title="Outgoing links" [class.active]="rightTab() === 'outgoing'" (click)="rightTab.set('outgoing')"><app-icon name="list" /></button>
+              <button type="button" title="Outline" [class.active]="rightTab() === 'outline'" (click)="rightTab.set('outline')"><app-icon name="list-tree" /></button>
+              <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
               <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
               <button type="button" title="Properties" [class.active]="propertiesMode() === 'sidebar' && rightTab() === 'properties'" (click)="setProperties('sidebar')"><app-icon name="info" /></button>
             </div>
@@ -349,6 +310,40 @@ interface ToastNote {
                 } @else {
                   <p class="quiet">Open a note to edit its properties.</p>
                 }
+              </section>
+            }
+            @if (rightTab() === 'outline') {
+            <section>
+              <h2>Outline</h2>
+              @for (heading of outline(); track heading.id) {
+                <button type="button" class="outline-row" [style.padding-left.px]="8 + (heading.level - 1) * 12" (click)="openFile(activePath() ?? '', heading.text)">{{ heading.text }}</button>
+              } @empty {
+                <p class="quiet">Open a note to see its headings.</p>
+              }
+            </section>
+            }
+            @if (rightTab() === 'outgoing') {
+            <section>
+              <h2>Outgoing links</h2>
+              @for (link of outgoing(); track link.path + link.line) {
+                <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
+              } @empty { <p class="quiet">No outgoing links.</p> }
+            </section>
+            }
+            @if (rightTab() === 'backlinks') {
+            <section>
+              <h2>Backlinks</h2>
+              @for (link of backlinks(); track link.path + link.line) {
+                <button type="button" class="link-row" (click)="openFile(link.path)"><span>{{ stem(link.path) }}</span><small>{{ link.snippet }}</small></button>
+              } @empty { <p class="quiet">No notes link here yet.</p> }
+            </section>
+            }
+            @if (rightTab() === 'tags') {
+              <section>
+                <h2>Tags</h2>
+                @for (tag of tags(); track tag.name) {
+                  <button type="button" class="tag-row" (click)="openFile(tag.paths[0] ?? '')"><span>#{{ tag.name }}</span><small>{{ tag.paths.length }}</small></button>
+                } @empty { <p class="quiet">No tags yet.</p> }
               </section>
             }
             @if (rightTab() === 'graph') {
@@ -398,8 +393,20 @@ interface ToastNote {
         </div>
       </div>
     }
+    @if (mindNotePreview(); as note) {
+      <div class="mind-note-overlay" (click)="closeMindNote()">
+        <section class="mind-note-dialog" role="dialog" aria-modal="true" aria-label="Note preview" (click)="$event.stopPropagation()">
+          <header>
+            <strong>{{ stem(note.path) }}</strong>
+            <button type="button" class="icon-btn" aria-label="Close note preview" (click)="closeMindNote()"><app-icon name="x" /></button>
+          </header>
+          <app-reading [path]="note.path" [heading]="note.heading" (openLink)="openTarget($event)" />
+        </section>
+      </div>
+    }
     @if (preview(); as tip) {
-      <div class="hover-preview" [style.left.px]="tip.x" [style.top.px]="tip.y">
+      <div class="hover-preview" tabindex="0" aria-label="Link preview" (mouseenter)="cancelPreviewDismissal()" (mouseleave)="schedulePreviewDismissal()"
+        (focusin)="cancelPreviewDismissal()" (focusout)="onPreviewFocusOut($event)" [style.left.px]="tip.x" [style.top.px]="tip.y">
         <strong>{{ tip.title }}</strong>
         <div class="markdown-rendered" [innerHTML]="tip.html"></div>
       </div>
@@ -425,6 +432,8 @@ export class WorkspaceComponent {
   private readonly mindBridge = inject(MindMapBridge);
   private readonly sanitizer = inject(DomSanitizer);
   private hoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private hoverDismissTimer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly mindNotePreview = signal<{ path: string; heading?: string } | null>(null);
   protected readonly preview = signal<{ title: string; html: SafeHtml; x: number; y: number } | null>(null);
   private readonly editors = viewChildren(EditorComponent);
   private readonly canvases = viewChildren(CanvasViewComponent);
@@ -433,8 +442,7 @@ export class WorkspaceComponent {
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(false);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
-  protected readonly rightTab = signal<'graph' | 'properties'>('properties');
-  protected readonly noteDetails = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | null>(null);
+  protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
   protected readonly editorToolbar = signal(localStorage.getItem('mindspace-editor-toolbar') === '1');
   protected readonly zen = signal(false);
@@ -540,9 +548,9 @@ export class WorkspaceComponent {
     { id: 'live', title: 'Toggle live preview', run: () => this.setActiveMode('live') },
     { id: 'source', title: 'Toggle source mode', run: () => this.setActiveMode('source') },
     { id: 'files', title: 'File explorer: Show file explorer', run: () => this.ribbon('files') },
-    { id: 'backlinks', title: 'Backlinks: Show backlinks', run: () => this.noteDetails.set('backlinks') },
-    { id: 'outline', title: 'Outline: Show outline', run: () => this.noteDetails.set('outline') },
-    { id: 'tags', title: 'Tags: Show tags', run: () => this.noteDetails.set('tags') },
+    { id: 'backlinks', title: 'Backlinks: Show backlinks', run: () => { this.rightOpen.set(true); this.rightTab.set('backlinks'); } },
+    { id: 'outline', title: 'Outline: Show outline', run: () => { this.rightOpen.set(true); this.rightTab.set('outline'); } },
+    { id: 'tags', title: 'Tags: Show tags', run: () => { this.rightOpen.set(true); this.rightTab.set('tags'); } },
     { id: 'bookmarks', title: 'Bookmarks: Show bookmarks', run: () => this.ribbon('bookmarks') },
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
@@ -657,7 +665,7 @@ export class WorkspaceComponent {
   @HostListener('mouseover', ['$event'])
   protected onHover(event: MouseEvent): void {
     const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
-    if (!(link instanceof HTMLElement)) return;
+    if (!(link instanceof HTMLElement) || link.closest('.hover-preview')) return;
     if (event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
     const path = link.dataset['path'];
     if (!path) return;
@@ -674,7 +682,7 @@ export class WorkspaceComponent {
         title: stem(path),
         html: this.sanitizer.bypassSecurityTrustHtml(html),
         x: Math.max(8, Math.min(rect.left, window.innerWidth - 400)),
-        y: Math.min(rect.bottom + 6, window.innerHeight - 240)
+        y: Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 248))
       });
     }, 280);
   }
@@ -683,12 +691,36 @@ export class WorkspaceComponent {
   protected onHoverOut(event: MouseEvent): void {
     const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
     if (!link || (event.relatedTarget instanceof Node && link.contains(event.relatedTarget))) return;
+    if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.hover-preview')) return;
+    if (this.preview()) this.schedulePreviewDismissal();
+    else this.closeHoverPreview();
+  }
+
+  protected onPreviewFocusOut(event: FocusEvent): void {
+    if (event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)) return;
+    this.schedulePreviewDismissal();
+  }
+
+  protected schedulePreviewDismissal(): void {
+    this.cancelPreviewDismissal();
+    this.hoverDismissTimer = setTimeout(() => this.closeHoverPreview(), 300);
+  }
+
+  protected cancelPreviewDismissal(): void {
+    if (this.hoverDismissTimer === null) return;
+    clearTimeout(this.hoverDismissTimer);
+    this.hoverDismissTimer = null;
+  }
+
+  @HostListener('document:pointerdown', ['$event'])
+  protected dismissPreviewOutside(event: PointerEvent): void {
+    if (event.target instanceof Element && event.target.closest('.hover-preview')) return;
     this.closeHoverPreview();
   }
 
-  @HostListener('document:pointerdown')
   @HostListener('window:blur')
   protected closeHoverPreview(): void {
+    this.cancelPreviewDismissal();
     if (this.hoverTimer !== null) {
       clearTimeout(this.hoverTimer);
       this.hoverTimer = null;
@@ -698,7 +730,13 @@ export class WorkspaceComponent {
 
   @HostListener('window:keydown', ['$event'])
   protected onKey(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.closeHoverPreview();
+    if (event.key === 'Escape') {
+      this.closeHoverPreview();
+      if (this.mindNotePreview()) {
+        this.closeMindNote();
+        return;
+      }
+    }
     if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
@@ -866,6 +904,7 @@ export class WorkspaceComponent {
 
   protected openFile(path: string, heading?: string, newTab = false, publish = true): void {
     if (!path) return;
+    this.closeMindNote();
     this.closeHoverPreview();
     this.closeBreadcrumb();
     this.rememberRecent(path);
@@ -953,22 +992,32 @@ export class WorkspaceComponent {
       void this.openMindTarget(event, fromFullMap);
       return;
     }
-    const line = event.line > 0 ? event.line : 1;
-    if (event.split) this.openInOtherPane(event.path, line);
-    else this.focusNote(event.path, line, fromFullMap);
+    const line = event.heading ? lineOfHeading(this.vault.text(event.path), event.heading) : Math.max(1, event.line);
+    this.showMindDestination(event.path, line, event.split, fromFullMap, event.heading);
   }
 
-  private focusNote(path: string, line: number, showMind = false): void {
+  protected closeMindNote(): void {
+    this.mindNotePreview.set(null);
+  }
+
+  private showMindDestination(path: string, line: number, split: boolean, fromFullMap: boolean, heading?: string): void {
+    if (split) {
+      this.openInOtherPane(path, line);
+      return;
+    }
+    if (fromFullMap) {
+      const section = heading ?? extractHeadings(this.vault.text(path)).filter((item) => item.line <= line).at(-1)?.text;
+      this.closeHoverPreview();
+      this.mindNotePreview.set({ path, heading: section });
+      return;
+    }
+    const pane = this.panes().find((item) => item.id === this.activePaneId());
+    if (pane && this.fileTab(pane)?.path === path) {
+      this.mindBridge.focusLine(path, line);
+      return;
+    }
     this.openFile(path);
     this.ensureLive(path);
-    if (showMind) {
-      const paneId = this.activePaneId();
-      this.panes.update((panes) => panes.map((pane) => pane.id !== paneId ? pane : {
-        ...pane,
-        tabs: pane.tabs.map((tab) => tab.id === pane.activeId && tab.kind === 'file' ? { ...tab, mind: true } : tab)
-      }));
-      this.remember();
-    }
     this.mindBridge.focusLine(path, line);
   }
 
@@ -1003,8 +1052,7 @@ export class WorkspaceComponent {
   private async openMindTarget(event: MindActivation & { path: string }, fromFullMap: boolean): Promise<void> {
     if (!event.target) {
       const line = event.heading ? lineOfHeading(this.vault.text(event.path), event.heading) : Math.max(1, event.line);
-      if (event.split) this.openInOtherPane(event.path, line);
-      else this.focusNote(event.path, line, fromFullMap);
+      this.showMindDestination(event.path, line, event.split, fromFullMap, event.heading);
       return;
     }
     let resolved = resolveLinkTarget(event.target, this.vault.filePaths());
@@ -1017,8 +1065,7 @@ export class WorkspaceComponent {
       if (!this.vault.filePaths().includes(resolved)) await this.vault.createFile(resolved, `# ${stem(resolved)}\n\n`);
     }
     const line = event.heading ? lineOfHeading(this.vault.text(resolved), event.heading) : 1;
-    if (event.split) this.openInOtherPane(resolved, line);
-    else this.focusNote(resolved, line, fromFullMap);
+    this.showMindDestination(resolved, line, event.split, fromFullMap, event.heading);
   }
 
   protected openLocalGraph(): void {
@@ -1179,10 +1226,6 @@ export class WorkspaceComponent {
       this.rightOpen.set(true);
       this.rightTab.set('properties');
     }
-  }
-
-  protected toggleNoteDetails(section: 'backlinks' | 'outgoing' | 'outline' | 'tags'): void {
-    this.noteDetails.update((current) => current === section ? null : section);
   }
 
   protected dismissToast(toast: ToastNote): void {
