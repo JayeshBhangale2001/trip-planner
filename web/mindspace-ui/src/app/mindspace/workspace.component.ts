@@ -648,11 +648,14 @@ export class WorkspaceComponent {
   protected onHover(event: MouseEvent): void {
     const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
     if (!(link instanceof HTMLElement)) return;
+    if (event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return;
     const path = link.dataset['path'];
     if (!path) return;
-    if (this.hoverTimer) clearTimeout(this.hoverTimer);
-    const rect = link.getBoundingClientRect();
+    this.closeHoverPreview();
     this.hoverTimer = setTimeout(() => {
+      this.hoverTimer = null;
+      if (!link.isConnected) return;
+      const rect = link.getBoundingClientRect();
       const html = renderMarkdown(this.vault.text(path), {
         files: this.vault.filePaths(),
         lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
@@ -669,13 +672,23 @@ export class WorkspaceComponent {
   @HostListener('mouseout', ['$event'])
   protected onHoverOut(event: MouseEvent): void {
     const link = event.target instanceof Element ? event.target.closest('a.internal-link') : null;
-    if (!link) return;
-    if (this.hoverTimer) clearTimeout(this.hoverTimer);
+    if (!link || (event.relatedTarget instanceof Node && link.contains(event.relatedTarget))) return;
+    this.closeHoverPreview();
+  }
+
+  @HostListener('document:pointerdown')
+  @HostListener('window:blur')
+  protected closeHoverPreview(): void {
+    if (this.hoverTimer !== null) {
+      clearTimeout(this.hoverTimer);
+      this.hoverTimer = null;
+    }
     this.preview.set(null);
   }
 
   @HostListener('window:keydown', ['$event'])
   protected onKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') this.closeHoverPreview();
     if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
@@ -843,6 +856,7 @@ export class WorkspaceComponent {
 
   protected openFile(path: string, heading?: string, newTab = false, publish = true): void {
     if (!path) return;
+    this.closeHoverPreview();
     this.closeBreadcrumb();
     this.rememberRecent(path);
     const panes = this.panes();
@@ -873,6 +887,7 @@ export class WorkspaceComponent {
   }
 
   protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {
+    this.closeHoverPreview();
     if (!link.path && link.target) {
       const resolved = resolveVaultLink(link.target, {files:this.vault.filePaths(),sourcePath:this.activePath() ?? '',vaultName:this.vault.name(),origin:location.origin});
       if(resolved?.invalid) {this.vault.error.set('Invalid vault link.');return;}
@@ -1003,6 +1018,7 @@ export class WorkspaceComponent {
   }
 
   protected activateTab(paneId: string, tabId: string): void {
+    this.closeHoverPreview();
     this.activePaneId.set(paneId);
     const pane = this.panes().find((item) => item.id === paneId);
     const tab = pane?.tabs.find((item) => item.id === tabId);
