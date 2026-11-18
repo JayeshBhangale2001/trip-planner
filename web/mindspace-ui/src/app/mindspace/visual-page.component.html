@@ -1,4 +1,4 @@
-<section class="page-editor" data-testid="visual-page">
+<section class="page-editor" data-testid="visual-page" (mouseleave)="gutter.set(null)">
   <div
     class="page-tools"
     role="toolbar"
@@ -12,56 +12,64 @@
       [disabled]="!vault.writable()"
       (click)="showInsert()"
     >
-      + Insert
+      <app-icon name="add" /><span>Insert</span>
     </button>
-    @for (id of toolbar; track id) {
-      <button
-        type="button"
-        [attr.aria-label]="label(id)"
-        [title]="label(id)"
-        [class.active]="active(id)"
-        [attr.aria-pressed]="active(id)"
-        [disabled]="!vault.writable()"
-        (click)="executeId(id)"
-      >
-        {{
-          id === 'bold'
-            ? 'B'
-            : id === 'italic'
-              ? 'I'
-              : id === 'underline'
-                ? 'U'
-                : id === 'strike'
-                  ? 'S̶'
-                  : id === 'highlight'
-                    ? 'Mark'
-                    : id === 'code'
-                      ? '< >'
-                      : id === 'bullet'
-                        ? '• List'
-                        : id === 'numbered'
-                          ? '1. List'
-                          : '☑'
-        }}
-      </button>
+    <button
+      type="button"
+      aria-label="Formatting options"
+      title="Formatting options"
+      [attr.aria-expanded]="formatTools()"
+      (click)="formatTools.set(!formatTools())"
+    >
+      <app-icon name="type" />
+    </button>
+    @if (formatTools()) {
+      @for (id of toolbar; track id) {
+        <button
+          type="button"
+          [attr.aria-label]="label(id)"
+          [title]="label(id)"
+          [class.active]="active(id)"
+          [attr.aria-pressed]="active(id)"
+          [disabled]="!vault.writable()"
+          (click)="executeId(id)"
+        >
+          <app-icon [name]="commandIcon(id)" />
+        </button>
+      }
     }
-    <button type="button" [disabled]="!vault.writable()" (click)="executeId('style')">Style</button>
+    <button
+      type="button"
+      aria-label="Colors and typography"
+      title="Colors and typography"
+      [disabled]="!vault.writable()"
+      (click)="executeId('style')"
+    >
+      <app-icon name="palette" />
+    </button>
     <button
       type="button"
       aria-label="Block actions"
       [disabled]="!vault.writable()"
       (click)="blockMenu.set(!blockMenu())"
     >
-      ⋮⋮ Block
+      <app-icon name="grip" />
     </button>
-    <button type="button" aria-label="Find and replace" (click)="executeId('find')">Find</button>
+    <button
+      type="button"
+      aria-label="Find and replace"
+      (click)="executeId('find')"
+      title="Find and replace"
+    >
+      <app-icon name="search" />
+    </button>
     <button
       type="button"
       aria-label="Undo"
       [disabled]="!vault.writable()"
       (click)="executeId('undo')"
     >
-      ↶
+      <app-icon name="undo" />
     </button>
     <button
       type="button"
@@ -69,7 +77,7 @@
       [disabled]="!vault.writable()"
       (click)="executeId('redo')"
     >
-      ↷
+      <app-icon name="redo" />
     </button>
   </div>
   @if (selectedText() && vault.writable() && !panel()) {
@@ -79,9 +87,16 @@
       aria-label="Selected text formatting"
       (pointerdown)="$event.preventDefault()"
     >
-      <span>Selected text</span>
+      <span class="selection-label">Text <app-icon name="chevron-down" /></span>
       @for (id of ['bold', 'italic', 'underline', 'link', 'style']; track id) {
-        <button type="button" (click)="executeId(id)">{{ label(id) }}</button>
+        <button
+          type="button"
+          [attr.aria-label]="label(id)"
+          [title]="label(id)"
+          (click)="executeId(id)"
+        >
+          <app-icon [name]="commandIcon(id)" />
+        </button>
       }
     </div>
   }
@@ -109,7 +124,33 @@
       <button type="button" (click)="showInsert(); blockMenu.set(false)">Turn into…</button>
     </div>
   }
-  <div #surface class="page-surface" (dragover)="dragOver($event)" (drop)="dropBlock($event)"></div>
+  @if (gutter() && vault.writable()) {
+    <div
+      class="block-gutter"
+      [style.top.px]="gutter()!.top"
+      (pointerdown)="$event.preventDefault()"
+    >
+      <button type="button" aria-label="Insert block below" (click)="gutterAction(true)">
+        <app-icon name="add" /></button
+      ><button
+        type="button"
+        aria-label="Block menu"
+        title="Drag to move, click for actions"
+        draggable="true"
+        (click)="gutterAction(false)"
+        (dragstart)="gutterAction(false); dragStart($event)"
+      >
+        <app-icon name="grip" />
+      </button>
+    </div>
+  }
+  <div
+    #surface
+    class="page-surface"
+    (mousemove)="hoverBlock($event)"
+    (dragover)="dragOver($event)"
+    (drop)="dropBlock($event)"
+  ></div>
   <footer class="page-stats" aria-label="Document statistics">
     {{ words() }} words · {{ chars() }} characters
     <span>{{ vault.writable() ? 'Type / to insert' : 'Read-only vault' }}</span>
@@ -127,7 +168,7 @@
       [style.--menu-left.px]="menuLeft()"
     >
       <header>
-        <strong>Insert or format</strong
+        <strong>Blocks</strong
         ><button type="button" aria-label="Close commands" (click)="close()">×</button>
       </header>
       <input
@@ -140,7 +181,15 @@
       <div class="command-results" role="listbox" aria-label="Commands">
         @for (command of results(); track command.id; let i = $index) {
           @if (i === 0 || results()[i - 1].category !== command.category) {
-            <h3>{{ command.category }}</h3>
+            <h3>
+              {{
+                command.category === 'Text'
+                  ? 'Basic blocks'
+                  : command.category === 'Knowledge'
+                    ? 'Pages & databases'
+                    : command.category
+              }}
+            </h3>
           }
           <button
             type="button"
@@ -152,8 +201,15 @@
             (pointerdown)="$event.preventDefault()"
             (click)="run(command)"
           >
-            <span>{{ command.label }}</span
-            ><small>{{ command.detail }}</small>
+            <span class="command-thumbnail" aria-hidden="true"
+              ><app-icon [name]="commandIcon(command.id)" />
+              @if (command.id.match('^h[1-6]$')) {
+                <b>{{ command.id.slice(1) }}</b>
+              }</span
+            ><span class="command-copy"
+              ><span>{{ command.label }}</span
+              ><small>{{ command.detail }}</small></span
+            >
           </button>
         } @empty {
           <p>No matching commands.</p>
@@ -300,7 +356,11 @@
                 /></label>
               }
             } @else if (
-              kind === 'database-link' || kind === 'page' || kind === 'embed' || kind === 'template' || kind === 'block-ref'
+              kind === 'database-link' ||
+              kind === 'page' ||
+              kind === 'embed' ||
+              kind === 'template' ||
+              kind === 'block-ref'
             ) {
               @if (kind !== 'template') {
                 <label
@@ -386,7 +446,17 @@
               </button>
             }
           </form>
-          @if (['database-link', 'page', 'embed', 'block-ref', 'template', 'image', 'attachment'].includes(kind)) {
+          @if (
+            [
+              'database-link',
+              'page',
+              'embed',
+              'block-ref',
+              'template',
+              'image',
+              'attachment',
+            ].includes(kind)
+          ) {
             <label
               >Search vault<input
                 aria-label="Search vault items"

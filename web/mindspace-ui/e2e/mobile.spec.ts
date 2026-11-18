@@ -72,7 +72,7 @@ test.describe('phone layout', () => {
       await expect(page.getByTestId('page-title')).toHaveValue('Welcome');
       await page.getByTestId('note-body').click({ position: { x: 24, y: 20 } });
       await expect(page.getByTestId('visual-editor')).toBeVisible();
-      await page.getByTestId('visual-editor').click();
+      await page.getByTestId('visual-editor').focus();
       await page.keyboard.press('Control+End');
       await page.keyboard.press('Enter');
       await page.keyboard.type('/');
@@ -104,7 +104,7 @@ test.describe('phone layout', () => {
   }
 });
 
-test('desktop layout stays the Obsidian workspace', async ({ page }) => {
+test('desktop layout uses the workspace sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.getByTestId('mobile-setup')).toHaveCount(0);

@@ -1,3 +1,8 @@
+import { combineLatest } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { folderEntries, resolveVaultLink, type FolderEntry } from './lib/note-navigation';
+import { displayPageName } from './lib/presentation';
+import { PageAppearanceComponent } from './page-appearance.component';
 import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
@@ -72,7 +77,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
@@ -112,35 +117,34 @@ interface ToastNote {
       </section>
     } @else {
       <div class="workspace" [class.is-zen]="zen()">
-        @if (!zen()) {
-        <nav class="ribbon" aria-label="Ribbon">
-          <button type="button" title="File explorer" [class.active]="leftOpen() && leftTab() === 'files'" (click)="ribbon('files')"><app-icon name="folder-open" /></button>
-          <button type="button" title="Search (Ctrl+Shift+F)" [class.active]="leftOpen() && leftTab() === 'search'" (click)="ribbon('search')"><app-icon name="search" /></button>
-          <button type="button" title="Bookmarks" [class.active]="leftOpen() && leftTab() === 'bookmarks'" (click)="ribbon('bookmarks')"><app-icon name="bookmark" /></button>
-          <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
-          <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
-          <button type="button" title="New database" (click)="newDatabase()">DB+</button>
-          <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
-          <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
-          <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
-          <span class="ribbon-spacer"></span>
-          <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
-          <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
-        </nav>
-        }
         @if (leftOpen() && !zen()) {
           <aside class="sidebar" [style.width.px]="leftWidth()">
             <header class="side-head">
-              <strong>{{ vault.name() }}</strong>
-              <span class="quiet">{{ vault.kind() === 'server' ? 'Server vault' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
-              <div class="side-tabs">
+              @if (vault.kind() === 'server') { <app-vault-switcher /> } @else { <strong>{{ vault.name() }}</strong> }
+              <span class="quiet">{{ vault.kind() === 'server' ? 'Workspace' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
+              <div class="side-tabs sidebar-switches">
                 <button type="button" title="File explorer" [class.active]="leftTab() === 'files'" (click)="leftTab.set('files')"><app-icon name="folder-open" /></button>
                 <button type="button" title="Search" [class.active]="leftTab() === 'search'" (click)="leftTab.set('search')"><app-icon name="search" /></button>
                 <button type="button" title="Bookmarks" [class.active]="leftTab() === 'bookmarks'" (click)="leftTab.set('bookmarks')"><app-icon name="bookmark" /></button>
               </div>
             </header>
+            <nav class="ribbon" aria-label="Workspace">
+              <button type="button" title="File explorer" (click)="leftTab.set('files')" [class.active]="leftTab() === 'files'"><app-icon name="file-text" /><span>Pages</span></button>
+              <button type="button" title="Search (Ctrl+Shift+F)" (click)="leftTab.set('search')" [class.active]="leftTab() === 'search'"><app-icon name="search" /><span>Search</span><kbd>⇧⌘F</kbd></button>
+              <button type="button" title="Bookmarks" (click)="leftTab.set('bookmarks')" [class.active]="leftTab() === 'bookmarks'"><app-icon name="star" /><span>Favorites</span></button>
+              <div class="workspace-tools" role="group" aria-label="Workspace tools">
+                <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
+                <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+                <button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
+                <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
+                <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
+                <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
+                <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
+                <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
+              </div>
+            </nav>
             @if (leftTab() === 'files') {
-              <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" (opened)="openFile($event)" (openWhere)="openWhere($event)" />
+              <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" [revealTick]="revealTick()" (opened)="openFile($event)" (openWhere)="openWhere($event)" />
             } @else if (leftTab() === 'search') {
               <div class="search-pane">
                 <input data-testid="vault-search" placeholder="Search" [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" />
@@ -157,9 +161,7 @@ interface ToastNote {
                 }
               </div>
             }
-            @if (vault.kind() === 'server') {
-              <app-vault-switcher />
-            }
+
           </aside>
           <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('left', $event)"></div>
         }
@@ -184,23 +186,24 @@ interface ToastNote {
                   <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                 </div>
                 @if (fileTab(pane); as file) {
-                  @if (isDatabasePath(file.path)) {
-                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" (openLink)="openTarget($event)" /></div>
-                  } @else if (isCanvasPath(file.path)) {
-                    <div class="pane-body">
-                      <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
-                    </div>
-                  } @else {
-                    <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
                       <header class="note-head">
-                        <nav class="crumbs" [attr.aria-label]="'Path ' + file.path">
+                        <nav class="crumbs" data-breadcrumb-nav [attr.aria-label]="'Path ' + file.path">
+                          <button type="button" [attr.aria-label]="'Browse workspace ' + vault.name()" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === ''" (click)="openBreadcrumb(pane.id,'',$event)">{{ vault.name() }}</button><span aria-hidden="true">/</span>
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
-                            @if (!last) { <button type="button" (click)="reveal(crumb.path)">{{ crumb.name }}</button><span>/</span> }
-                            @else { <strong>{{ crumb.name }}</strong> }
+                            @if (!last) { <button type="button" [attr.aria-label]="'Browse folder ' + crumb.path" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === crumb.path" (click)="openBreadcrumb(pane.id,crumb.path,$event)">{{ crumb.name }}</button><span aria-hidden="true">/</span> }
+                            @else { <strong aria-current="page" [title]="file.path">{{ displayPageName(crumb.name) }}</strong> }
+                          }
+                          @if (breadcrumb()?.pane === pane.id) {
+                            <div class="breadcrumb-menu" role="menu" [attr.aria-label]="'Browse ' + (breadcrumb()?.folder || vault.name())" (keydown)="breadcrumbKeys($event)">
+                              <header>@if(breadcrumb()?.folder) { <button type="button" aria-label="Parent folder" (click)="breadcrumbParent()"><app-icon name="chevron-right" /></button> }<span>{{ breadcrumb()?.folder || vault.name() }}</span><button type="button" aria-label="Close folder browser" (click)="closeBreadcrumb(true)"><app-icon name="x" /></button></header>
+                              @for (entry of breadcrumbEntries();track entry.path) {
+                                <button type="button" role="menuitem" data-folder-entry [title]="entry.path" (click)="chooseBreadcrumb(entry)"><app-icon [name]="entry.kind === 'folder' ? 'folder' : isDatabasePath(entry.path) ? 'database' : isImagePath(entry.path) ? 'image' : 'file-text'" /><span>{{ entry.kind === 'folder' ? entry.name : displayPageName(entry.name) }}</span>@if(entry.kind === 'folder') {<app-icon name="chevron-right" />}</button>
+                              } @empty { <p>This folder is empty.</p> }
+                            </div>
                           }
                         </nav>
                         @if (isMarkdownPath(file.path)) {
-                          <div class="note-actions">
+                          <div class="note-actions"><button type="button" class="icon-btn" title="Page details" [attr.aria-expanded]="rightOpen()" (click)="rightOpen.set(!rightOpen())"><app-icon name="more" /></button>
                             <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>
                             <button type="button" class="icon-btn" title="Reading view (Ctrl+E)" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')"><app-icon name="book" /></button>
                             <button type="button" class="icon-btn" title="Source" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')"><app-icon name="code" /></button>
@@ -209,6 +212,16 @@ interface ToastNote {
                           </div>
                         }
                       </header>
+                  @if (isDatabasePath(file.path)) {
+                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" (openLink)="openTarget($event)" /></div>
+                  } @else if (isCanvasPath(file.path)) {
+                    <div class="pane-body">
+                      <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
+                    </div>
+                  } @else {
+                    <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
+
+                      @if (isMarkdownPath(file.path)) { <app-page-appearance [path]="file.path" /> }
                       @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
                         <div class="editor-toolbar">
                           <button type="button" class="icon-btn" title="Bold (Ctrl+B)" (click)="format('bold')"><app-icon name="bold" /></button>
@@ -397,6 +410,7 @@ interface ToastNote {
   `
 })
 export class WorkspaceComponent {
+  protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
   protected readonly auth = inject(AuthService);
   private readonly mindBridge = inject(MindMapBridge);
@@ -408,7 +422,7 @@ export class WorkspaceComponent {
   protected readonly panes = signal<Pane[]>([{ id: 'main', tabs: [], activeId: '' }]);
   protected readonly activePaneId = signal('main');
   protected readonly leftOpen = signal(true);
-  protected readonly rightOpen = signal(true);
+  protected readonly rightOpen = signal(false);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
   protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
@@ -416,17 +430,17 @@ export class WorkspaceComponent {
   protected readonly zen = signal(false);
   protected readonly leftWidth = signal(readWidth('mindspace-left-width', 248));
   protected readonly rightWidth = signal(readWidth('mindspace-right-width', 280));
-  protected readonly accent = signal(localStorage.getItem('mindspace-accent') || '#7c6aef');
-  protected readonly accents = ['#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
+  protected readonly accent = signal(!localStorage.getItem('mindspace-accent') || localStorage.getItem('mindspace-accent') === '#7c6aef' ? '#2383e2' : localStorage.getItem('mindspace-accent')!);
+  protected readonly accents = ['#2383e2', '#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
   protected readonly revealPath = signal('');
+  protected readonly revealTick = signal(0);
   protected readonly recentFiles = signal<string[]>([]);
   protected readonly toasts = signal<ToastNote[]>([]);
   private toastSeq = 0;
-  private hinted = false;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
-  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark');
+  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'dark' ? 'dark' : 'light');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly isImagePath = isImagePath;
@@ -437,7 +451,11 @@ export class WorkspaceComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private tabsVault = '';
-  private following = false;
+  private routeRequest = 0;
+  private routeOpening: {name:string; task:Promise<void>} | null = null;
+  protected readonly breadcrumb = signal<{pane:string;folder:string}|null>(null);
+  protected readonly breadcrumbEntries = computed(() => folderEntries(this.vault.filePaths(), this.breadcrumb()?.folder ?? ''));
+  private crumbTrigger: HTMLElement | null = null;
 
   private readonly lastFile = signal<string | null>(null);
   protected readonly activePath = computed(() => this.currentFileTab()?.path ?? this.lastFile());
@@ -532,8 +550,8 @@ export class WorkspaceComponent {
 
   constructor() {
     migrateBrowserStorage(sessionStorage);
-    this.route.paramMap.subscribe((params) => {
-      void this.followRoute(params.get('vault'), params.get('file') ?? '');
+    combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed()).subscribe(([params,query]) => {
+      void this.followRoute(params.get('vault'), params.get('file') ?? '', query.get('heading') ?? undefined);
     });
     effect(() => {
       const theme = this.theme();
@@ -565,19 +583,6 @@ export class WorkspaceComponent {
       });
     });
     effect(() => {
-      const server = this.vault.ready() && this.vault.kind() === 'server';
-      if (!server) {
-        this.hinted = false;
-        return;
-      }
-      if (this.hinted || localStorage.getItem('mindspace-hint-server') === 'off') {
-        this.hinted = true;
-        return;
-      }
-      this.hinted = true;
-      untracked(() => this.pushToast('Server vault. Files are stored for this app, and an assistant on /mcp can edit the same vault.', true));
-    });
-    effect(() => {
       const name = this.vault.name();
       if (!name) return;
       try {
@@ -591,51 +596,52 @@ export class WorkspaceComponent {
         this.recentFiles.set([]);
       }
     });
-    effect(() => {
-      if (!this.vault.ready()) return;
-      const name = this.vault.name();
-      if (!name || this.tabsVault === name) return;
-      this.tabsVault = name;
-      this.panes.set([{ id: 'main', tabs: [], activeId: '' }]);
-      const routeFile = this.route.snapshot.paramMap.get('file') ?? '';
-      if (routeFile && this.vault.filePaths().includes(routeFile)) {
-        this.openFile(routeFile);
-        return;
-      }
-      const raw = sessionStorage.getItem(`mindspace-tabs:${name}`);
-      if (!raw) {
-        const files = this.vault.filePaths();
-        const start = files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md'));
-        if (start) this.openFile(start);
-        return;
-      }
-      try {
-        const stored = JSON.parse(raw) as Array<{ tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local'; mind?: boolean }> }>;
-        const files = new Set(this.vault.filePaths());
-        const panes = stored.map((pane, index) => {
-          const tabs: WorkspaceTab[] = [];
-          for (const tab of pane.tabs) {
-            if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault' });
-            else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
-            else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live', mind: Boolean(tab.mind) });
-          }
-          return { id: index === 0 ? 'main' : uid(), tabs, activeId: tabs[0]?.id ?? '' };
-        }).filter((pane) => pane.tabs.length);
-        if (panes.length) {
-          this.panes.set(panes);
-          const active = panes[0]?.tabs.find((tab) => tab.id === panes[0]?.activeId);
-          const file = active?.kind === 'file' ? active : panes.flatMap((pane) => pane.tabs).find((tab) => tab.kind === 'file');
-          if (file?.kind === 'file') this.lastFile.set(file.path);
+    effect(() => { this.vault.ready(); this.vault.name(); untracked(() => this.initializeWorkspace()); });
+  }
+
+  private initializeWorkspace(): void {
+    if (!this.vault.ready()) return;
+    const name = this.vault.name();
+    if (!name || this.tabsVault === name) return;
+    this.tabsVault = name;
+    this.panes.set([{ id: 'main', tabs: [], activeId: '' }]);
+    this.activePaneId.set('main');
+    const routeFile = this.route.snapshot.paramMap.get('vault') === name ? this.route.snapshot.paramMap.get('file') ?? '' : '';
+    const raw = sessionStorage.getItem(`mindspace-tabs:${name}`);
+    if (!raw) {
+      const files = this.vault.filePaths();
+      const start = routeFile && files.includes(routeFile) ? routeFile : files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md')) ?? files[0];
+      if (start) this.openFile(start, undefined, false, false);
+      return;
+    }
+    try {
+      const stored = JSON.parse(raw) as Array<{activeIndex?:number;activePath?:string;focused?:boolean; tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local'; mind?: boolean }> }>;
+      const files = new Set(this.vault.filePaths());
+      const panes = stored.map((pane, index) => {
+        const tabs: WorkspaceTab[] = [];
+        for (const tab of pane.tabs) {
+          if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault' });
+          else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
+          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live', mind: Boolean(tab.mind) });
         }
-      } catch {
-        sessionStorage.removeItem(`mindspace-tabs:${name}`);
+        return { id: index === 0 ? 'main' : uid(), tabs, activeId: (tabs.find(t => t.kind === 'file' && t.path === pane.activePath) ?? tabs[pane.activeIndex ?? 0] ?? tabs[0])?.id ?? '', focused:pane.focused };
+      }).filter((pane) => pane.tabs.length);
+      if (panes.length) {
+        this.panes.set(panes);
+        const focused = panes.find(p => p.focused) ?? panes[0]!;
+        this.activePaneId.set(focused.id);
+        const active = focused.tabs.find((tab) => tab.id === focused.activeId);
+        const file = active?.kind === 'file' ? active : panes.flatMap((pane) => pane.tabs).find((tab) => tab.kind === 'file');
+        if (file?.kind === 'file') this.lastFile.set(file.path);
       }
-      if (!this.panes().some((pane) => pane.tabs.length)) {
-        const files = this.vault.filePaths();
-        const start = files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md'));
-        if (start) this.openFile(start);
-      }
-    });
+    } catch {
+      sessionStorage.removeItem(`mindspace-tabs:${name}`);
+    }
+    if (!this.panes().some((pane) => pane.tabs.length)) {
+      const files = this.vault.filePaths();
+      const start = routeFile && files.includes(routeFile) ? routeFile : files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md')) ?? files[0];
+      if (start) this.openFile(start, undefined, false, false);
+    }
   }
 
   @HostListener('mouseover', ['$event'])
@@ -670,6 +676,7 @@ export class WorkspaceComponent {
 
   @HostListener('window:keydown', ['$event'])
   protected onKey(event: KeyboardEvent): void {
+    if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
     const key = event.key.toLowerCase();
@@ -720,8 +727,8 @@ export class WorkspaceComponent {
 
   protected tabTitle(tab: WorkspaceTab): string {
     if (tab.kind === 'graph') return tab.scope === 'local' ? 'Local graph' : 'Graph';
-    if (tab.kind === 'mind') return `Mind · ${basename(tab.path)}`;
-    return basename(tab.path);
+    if (tab.kind === 'mind') return `Mind · ${displayPageName(tab.path)}`;
+    return displayPageName(tab.path);
   }
 
   protected modeLabel(): string {
@@ -759,6 +766,8 @@ export class WorkspaceComponent {
   }
 
   protected async closeVault(): Promise<void> {
+    sessionStorage.setItem('mindspace-disconnected', '1');
+    ++this.routeRequest;
     this.vault.close();
     this.settingsOpen.set(false);
     this.tabsVault = '';
@@ -767,18 +776,38 @@ export class WorkspaceComponent {
   }
 
   private async openNamedVault(name: string): Promise<void> {
-    await this.vault.openServer(name);
-    if (!this.vault.ready() || this.vault.kind() !== 'server') return;
-    await this.router.navigate(['/v', this.vault.name()]);
+    sessionStorage.removeItem('mindspace-disconnected');
+    const requested = this.route.snapshot.paramMap.get('vault') === name;
+    await this.followRoute(name, requested ? this.route.snapshot.paramMap.get('file') ?? '' : '', requested ? this.route.snapshot.queryParamMap.get('heading') ?? undefined : undefined);
   }
 
-  private async followRoute(vaultName: string | null, file: string): Promise<void> {
-    if (this.following || !vaultName) return;
-    this.serverVaultName.set(vaultName);
-    if (!this.auth.token()) return;
-    if (this.vault.ready() && this.vault.kind() !== 'server') return;
-    if (this.vault.kind() !== 'server' || this.vault.name() !== vaultName) await this.vault.openServer(vaultName);
-    if (file && this.vault.filePaths().includes(file)) this.openFile(file);
+  private async followRoute(vaultName: string | null, file: string, heading?: string): Promise<void> {
+    const request = ++this.routeRequest;
+    if (this.vault.ready() && this.vault.kind() !== 'server') {
+      if (file && this.vault.filePaths().includes(file)) this.openFile(file, heading, false, false);
+      return;
+    }
+    const name = vaultName || (this.auth.token() && sessionStorage.getItem('mindspace-disconnected') !== '1' ? localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace' : '');
+    if (!name || !this.auth.token()) return;
+    this.serverVaultName.set(name);
+    if (this.vault.kind() !== 'server' || this.vault.name() !== name || !this.vault.ready()) {
+      if (!this.routeOpening || this.routeOpening.name !== name) this.routeOpening = {name, task:this.vault.openServer(name)};
+      const opening = this.routeOpening;
+      await opening.task;
+      if (this.routeOpening === opening) this.routeOpening = null;
+    }
+    if (request !== this.routeRequest || !this.vault.ready() || this.vault.name() !== name) return;
+    this.initializeWorkspace();
+    if (file) {
+      if (this.vault.filePaths().includes(file)) {
+        const current=this.currentFileTab();
+        if(current?.path !== file || current.heading !== heading) this.openFile(file, heading, false, false);
+      }
+      else this.vault.error.set(`No file named “${file}” in this workspace.`);
+    } else {
+      const active = this.currentFileTab();
+      if (active) this.publishUrl(active.path, active.heading, true);
+    }
   }
 
   protected async importZip(event: Event): Promise<void> {
@@ -812,8 +841,9 @@ export class WorkspaceComponent {
     input.value = '';
   }
 
-  protected openFile(path: string, heading?: string, newTab = false): void {
+  protected openFile(path: string, heading?: string, newTab = false, publish = true): void {
     if (!path) return;
+    this.closeBreadcrumb();
     this.rememberRecent(path);
     const panes = this.panes();
     const existing = newTab ? undefined : panes.find((pane) => pane.tabs.some((tab) => tab.kind === 'file' && tab.path === path));
@@ -823,7 +853,7 @@ export class WorkspaceComponent {
       this.panes.set(panes.map((pane) => pane.id === existing.id ? { ...pane, activeId: tab?.id ?? pane.activeId, tabs: pane.tabs.map((item) => item.kind === 'file' && item.path === path ? { ...item, heading } : item) } : pane));
       this.activePaneId.set(existing.id);
       this.remember();
-      this.publishUrl(path);
+      if (publish) this.publishUrl(path, heading);
       return;
     }
     const paneId = this.activePaneId();
@@ -831,21 +861,28 @@ export class WorkspaceComponent {
     const tab: FileTab = { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live', heading };
     this.panes.set(panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.remember();
-    this.publishUrl(path);
+    if (publish) this.publishUrl(path, heading);
   }
 
-  private publishUrl(path: string): void {
+  private publishUrl(path: string, heading?: string, replaceUrl = false): void {
     if (this.vault.kind() !== 'server' || !this.vault.name()) return;
     const currentVault = this.route.snapshot.paramMap.get('vault');
     const currentFile = this.route.snapshot.paramMap.get('file') ?? '';
-    if (currentVault === this.vault.name() && currentFile === path) return;
-    this.following = true;
-    void this.router.navigate(['/v', this.vault.name(), ...path.split('/')]).finally(() => {
-      this.following = false;
-    });
+    if (currentVault === this.vault.name() && currentFile === path && (this.route.snapshot.queryParamMap.get('heading') ?? undefined) === heading) return;
+    void this.router.navigate(['/v', this.vault.name(), ...path.split('/').filter(Boolean)], {queryParams:heading ? {heading} : {}, replaceUrl});
   }
 
   protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {
+    if (!link.path && link.target) {
+      const resolved = resolveVaultLink(link.target, {files:this.vault.filePaths(),sourcePath:this.activePath() ?? '',vaultName:this.vault.name(),origin:location.origin});
+      if(resolved?.invalid) {this.vault.error.set('Invalid vault link.');return;}
+      if(resolved) link = {...link,...resolved,heading:link.heading ?? resolved.heading};
+    }
+    if(link.path === '/') {this.openBreadcrumb(this.activePaneId(),'');return;}
+    if (link.path && !this.vault.filePaths().includes(link.path) && this.vault.filePaths().some(p => p.startsWith(link.path!.replace(/\/$/,'') + '/'))) {
+      this.openBreadcrumb(this.activePaneId(),link.path);
+      return;
+    }
     if (link.path) {
       this.openFile(link.path, link.heading, Boolean(link.newTab));
       return;
@@ -972,6 +1009,7 @@ export class WorkspaceComponent {
     if (tab?.kind === 'file') this.lastFile.set(tab.path);
     this.panes.update((panes) => panes.map((item) => item.id === paneId ? { ...item, activeId: tabId } : item));
     this.remember();
+    if (tab?.kind === 'file') this.publishUrl(tab.path, tab.heading);
   }
 
   protected closeTab(paneId: string, tabId: string, event?: Event): void {
@@ -985,6 +1023,8 @@ export class WorkspaceComponent {
     if (!this.panes().length) this.panes.set([{ id: 'main', tabs: [], activeId: '' }]);
     if (!this.panes().some((pane) => pane.id === this.activePaneId())) this.activePaneId.set(this.panes()[0]?.id ?? 'main');
     this.remember();
+    const active = this.currentFileTab();
+    if (active) this.publishUrl(active.path,active.heading);
   }
 
   protected closeActiveTab(): void {
@@ -1032,6 +1072,34 @@ export class WorkspaceComponent {
     for (const canvas of this.canvases()) canvas.flush();
   }
 
+  protected openBreadcrumb(pane: string, folder: string, event?: Event): void {
+    if(event?.currentTarget instanceof HTMLElement) this.crumbTrigger = event.currentTarget;
+    this.breadcrumb.set({pane,folder});
+    this.leftOpen.set(true); this.leftTab.set('files');
+    this.revealPath.set(folder); this.revealTick.update(n => n + 1);
+    requestAnimationFrame(() => {
+      if(this.breadcrumb()?.pane === pane && this.breadcrumb()?.folder === folder) document.querySelector<HTMLElement>('[data-breadcrumb-nav] [role="menu"] [role="menuitem"]')?.focus();
+    });
+  }
+  protected chooseBreadcrumb(entry: FolderEntry): void {
+    const pane = this.breadcrumb()?.pane ?? this.activePaneId();
+    if(entry.kind === 'folder') {this.openBreadcrumb(pane,entry.path);return;}
+    this.breadcrumb.set(null); this.activePaneId.set(pane); this.openFile(entry.path);
+  }
+  protected breadcrumbParent(): void {
+    const current=this.breadcrumb(); if(current) this.openBreadcrumb(current.pane,current.folder.split('/').slice(0,-1).join('/'));
+  }
+  protected closeBreadcrumb(focus=false): void {this.breadcrumb.set(null);if(focus && this.crumbTrigger?.isConnected) this.crumbTrigger.focus();}
+  protected breadcrumbKeys(event: KeyboardEvent): void {
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    const menu=(event.currentTarget as HTMLElement), items=[...menu.querySelectorAll<HTMLButtonElement>('[data-folder-entry]')];
+    if(!items.length)return;event.preventDefault();const index=items.indexOf(document.activeElement as HTMLButtonElement);
+    const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowUp'?-1:1)+items.length)%items.length;items[next]?.focus();
+  }
+  @HostListener('document:click', ['$event']) protected closeBreadcrumbOutside(event: MouseEvent): void {
+    if(this.breadcrumb() && event.target instanceof Element && !event.target.closest('[data-breadcrumb-nav]')) this.closeBreadcrumb();
+  }
+
   protected crumbs(path: string): Array<{ name: string; path: string }> {
     const parts = path.split('/');
     const crumbs: Array<{ name: string; path: string }> = [];
@@ -1047,7 +1115,7 @@ export class WorkspaceComponent {
     if (!path) return;
     this.leftOpen.set(true);
     this.leftTab.set('files');
-    this.revealPath.set(path);
+    this.revealPath.set(path); this.revealTick.update(n => n + 1);
   }
 
   protected openWhere(event: { path: string; where: 'tab' | 'right' }): void {
@@ -1227,6 +1295,9 @@ export class WorkspaceComponent {
     const name = this.vault.name();
     if (!name) return;
     const payload = this.panes().map((pane) => ({
+      focused:pane.id === this.activePaneId(),
+      activeIndex:pane.tabs.findIndex(t => t.id === pane.activeId),
+      activePath:(pane.tabs.find(t => t.id === pane.activeId && t.kind === 'file') as FileTab | undefined)?.path,
       tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode, mind: Boolean(tab.mind) } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope })
     }));
     sessionStorage.setItem(`mindspace-tabs:${name}`, JSON.stringify(payload));

@@ -165,6 +165,8 @@ test('touch canvas pans, pinches about viewport centre and moves cards at 360x80
   await touch('touchEnd', []);
   await expect(page.getByTestId('canvas-card-sheet')).toHaveCount(0);
   await page.getByTestId('canvas-fit').click();
+  // Wait for the fit render and touch-release state before starting a new gesture.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const card = page.locator('[data-node="intro"]');
   const box = await card.boundingBox();
   const pos = { x: box!.x + 20, y: box!.y + 12, id: 1 };
@@ -184,6 +186,7 @@ test('touch canvas pans, pinches about viewport centre and moves cards at 360x80
 
 test('local graph uses the same query and group settings', async ({ page }) => {
   await demo(page, false);
+  await page.getByTitle('Page details', {exact:true}).click();
   await page.getByTitle('Local graph', { exact: true }).click();
   const local = page.locator('.local-graph');
   await local.getByTestId('graph-settings-open').click();

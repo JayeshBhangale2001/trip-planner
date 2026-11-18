@@ -522,6 +522,7 @@ export class VaultService {
   }
 
   private async use(driver: VaultDriver): Promise<void> {
+    this.ready.set(false);
     this.revokeUrls();
     this.clearSnippets();
     this.pendingText.clear();

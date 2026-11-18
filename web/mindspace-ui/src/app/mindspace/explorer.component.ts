@@ -1,3 +1,4 @@
+import { displayPageName } from './lib/presentation';
 import { Component, effect, ElementRef, HostListener, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { buildTree, type TreeNode } from './lib/tree';
@@ -49,6 +50,7 @@ interface Row {
         <div
           class="tree-row"
           role="treeitem"
+          [attr.aria-label]="(row.node.kind === 'folder' ? 'Toggle folder ' : 'Note ') + row.node.name"
           [class.active]="row.node.path === active()"
           [class.drop]="dropTarget() === row.node.path"
           [style.padding-left.px]="row.depth * 14 + 8"
@@ -67,7 +69,7 @@ interface Row {
           @if (renaming() === row.node.path) {
             <input class="rename" [value]="row.node.name" (click)="$event.stopPropagation()" (blur)="commitRename(row.node, $event)" (keydown.enter)="$any($event.target).blur()" (keydown.escape)="renaming.set('')" />
           } @else {
-            <span class="tree-name">{{ row.node.name }}</span>
+            <span class="tree-name">{{ row.node.kind === 'file' ? displayPageName(row.node.name) : row.node.name }}</span>
           }
         </div>
       } @empty {
@@ -127,8 +129,10 @@ interface Row {
   `
 })
 export class ExplorerComponent {
+  protected readonly displayPageName = displayPageName;
   readonly active = input('');
   readonly revealPath = input('');
+  readonly revealTick = input(0);
   readonly opened = output<string>();
   readonly openWhere = output<{ path: string; where: 'tab' | 'right' }>();
   protected readonly vault = inject(VaultService);
@@ -147,6 +151,7 @@ export class ExplorerComponent {
   private rawUpload: LocalFile[] = [];
   private seededFor = '';
   private revealed = '';
+  private lastRevealTick = -1;
 
   protected readonly rows = signal<Row[]>([]);
 
@@ -158,6 +163,7 @@ export class ExplorerComponent {
       const visible = files.filter((file) => !file.path.split('/').some((part) => part.startsWith('.')));
       const tree = sortTree(buildTree(visible), this.sortMode());
       const focus = this.revealPath();
+      const tick = this.revealTick();
       untracked(() => {
         if (this.seededFor !== name) {
           const next = new Set<string>();
@@ -169,8 +175,9 @@ export class ExplorerComponent {
           return;
         }
         this.rows.set(flatten(tree, expanded));
-        if (focus && focus !== this.revealed) {
+        if (focus && (focus !== this.revealed || tick !== this.lastRevealTick)) {
           this.revealed = focus;
+          this.lastRevealTick = tick;
           this.revealPathInternal(focus);
         }
       });
@@ -305,6 +312,7 @@ export class ExplorerComponent {
 
   private revealPathInternal(path: string): void {
     const next = new Set(this.expanded());
+    if(this.vault.files().some(f => f.path.startsWith(path + '/'))) next.add(path);
     let parent = dirname(path);
     while (parent) {
       next.add(parent);

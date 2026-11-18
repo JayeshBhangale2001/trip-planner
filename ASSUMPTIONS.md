@@ -145,3 +145,19 @@ Canvas features:
 - Use one bounded, safe expression interpreter for database formula properties and inline `{{= ... }}` calculations, with named `Field:: value` and `Field:: = expression` fields. Syntax is documented rather than represented as complete Notion Formula 2.0 compatibility.
 - Metadata, formulas and rollups are read-only. Property types are fixed; removing a property retains its stored values in JSON for recovery. Named formula references require edits after renames. UTC dates avoid device timezone drift.
 - CSV is value interchange; full-fidelity backup remains the existing vault ZIP. Whole-file revisions protect writes and unresolved drafts block workspace switching. No claim of Notion-scale datasets, automation, forms, external integrations, or complete feature parity.
+
+## Notion-style interface (2026-11-18)
+
+- Interpret the request as a comprehensive visual and interaction redesign of the existing page editor, command catalog and database layouts, preserving Markdown and vault semantics. No specific Notion release/reference was supplied; follow neutral document styling and common Notion interaction patterns rather than claiming pixel identity across all versions.
+- Keep Mindspace branding, graph/canvas tools, source editing and the documented database/formula feature set. No Notion account/integration, collaboration or new data migration is introduced.
+- Default new installations to light; retain saved light/dark choices. Migrate the previously shipped default purple accent to blue while retaining other custom accents and offering purple in settings.
+- Close the desktop metadata sidebar by default, retain access through Page details, remove the repetitive server implementation toast, and display friendly page names without renaming underlying files.
+- Desktop icons/covers patch existing frontmatter only after flushing the active editor. Use existing vault images or colors for covers; do not introduce remote asset dependencies.
+- Put advanced database actions behind the three-dot menu, use a record side peek on desktop/full-screen mobile sheet, and keep all existing commands accessible through slash, keyboard and touch alternatives.
+- Prepare a separate PR from main for owner review. The earlier instruction to merge applied to PRs #8–#10; this new redesign is not automatically merged or deployed.
+
+## Link and breadcrumb navigation fixes
+
+- The reported screenshot is the server-vault connection screen. Internal note links must navigate inside the connected workspace, preserving the vault and browser history rather than loading a new document.
+- Relative Markdown links resolve from the current note; bare names retain vault-wide lookup. Folder breadcrumbs open a keyboard-accessible list of immediate children. The workspace breadcrumb opens the vault root.
+- Saved server connections resume on reload; explicitly closing a workspace keeps the connection screen open until the user reconnects. Active tabs and heading URLs stay synchronized.

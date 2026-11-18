@@ -16,7 +16,7 @@
           if (localStorage.getItem(to) == null && localStorage.getItem(from) != null) localStorage.setItem(to, localStorage.getItem(from));
           localStorage.removeItem(from);
         }
-        document.documentElement.dataset.theme = localStorage.getItem('mindspace-theme') === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = localStorage.getItem('mindspace-theme') === 'dark' ? 'dark' : 'light';
         if (window.matchMedia('(max-width: 767px)').matches) document.documentElement.classList.add('mobile-shell');
         var accent = localStorage.getItem('mindspace-accent');
         if (accent) document.documentElement.style.setProperty('--accent', accent);

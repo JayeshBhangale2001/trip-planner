@@ -191,7 +191,6 @@ for (const mobile of [false, true]) {
     await saved(page);
     await expect(page.locator('tbody tr').first().locator('output').last()).toHaveText('88');
     await page.goto('/');
-    if (!mobile) await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
     await openDb(page, mobile);
     await expect(page.getByRole('button', { name: 'Board', exact: true })).toBeVisible();
     await expect(page.locator('tbody tr')).toHaveCount(2);
@@ -252,6 +251,7 @@ test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ 
   await expect(page.locator('tbody tr')).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove filter', exact: true }).click();
   await saved(page);
+  await page.getByLabel('Database actions', { exact: true }).click();
   await page.locator('input[type=file][accept=".csv,text/csv"]').setInputFiles({
     name: 'import.csv',
     mimeType: 'text/csv',
@@ -260,6 +260,7 @@ test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ 
   await saved(page);
   await expect(page.locator('tbody tr')).toHaveCount(3);
   const download = page.waitForEvent('download');
+  await page.getByLabel('Database actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('Trip budget.csv');
 });

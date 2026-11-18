@@ -1,3 +1,4 @@
+import { resolveVaultLink } from './note-navigation';
 import { isDatabasePath } from './database';
 import { sanitizeRichHtml, safeEditorUrl, pageHeading } from './rich-html';
 import { inlineCalculator } from './inline-fields';
@@ -39,6 +40,9 @@ export interface RenderContext {
   richDepth?: number;
   contents?: Heading[];
   fieldSource?: string;
+  sourcePath?: string;
+  vaultName?: string;
+  origin?: string;
 }
 
 hljs.registerLanguage('javascript', javascript);
@@ -70,7 +74,7 @@ marked.use({
       if (token.href.startsWith('#')) return `<a class="heading-link" href="${escapeHtml(token.href)}">${inner}</a>`;
       const href = safeUrl(token.href);
       const title = token.title ? ` title="${escapeHtml(token.title)}"` : '';
-      return `<a class="external-link" href="${escapeHtml(href)}"${title} target="_blank" rel="noopener noreferrer">${inner}</a>`;
+      return `<a class="external-link" data-note-href="${escapeHtml(token.href)}" href="${escapeHtml(href)}"${title}${href === '#' ? '' : ' target="_blank" rel="noopener noreferrer"'}>${inner}</a>`;
     },
     image(token: Tokens.Image) {
       const href = safeUrl(token.href);
@@ -112,7 +116,28 @@ export function renderMarkdown(source: string, ctx: RenderContext = {}): string 
   const restored = unmaskCode(notes.text, masked.blocks);
   let html = renderBlocks(restored, { ...ctx, contents: ctx.contents ?? extractHeadings(originalBody), footnotes: notes.notes }, true);
   if (notes.notes.length) html += footnoteSection(notes.notes);
-  return html;
+  return rewriteVaultLinks(html, ctx);
+}
+
+function vaultLinkHref(path: string | undefined, heading: string | undefined, ctx: RenderContext): string {
+  if(!path || !ctx.vaultName) return '#';
+  if(path === '/') return `/v/${encodeURIComponent(ctx.vaultName)}`;
+  return `/v/${encodeURIComponent(ctx.vaultName)}/${path.split('/').map(encodeURIComponent).join('/')}${heading ? '?heading=' + encodeURIComponent(heading) : ''}`;
+}
+
+function rewriteVaultLinks(html: string, ctx: RenderContext): string {
+  return html.replace(/<a\b([^>]*?)\shref="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/gi, (raw, before: string, href: string, after: string, label: string) => {
+    if (/class="[^"]*internal-link/.test(before + after)) return raw;
+    const original = /data-note-href="([^"]*)"/.exec(before + after)?.[1] ?? href;
+    const value = original.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+    const link = resolveVaultLink(value, {files:ctx.files ?? [], sourcePath:ctx.sourcePath, vaultName:ctx.vaultName, origin:ctx.origin ?? (typeof location !== 'undefined' ? location.origin : undefined)});
+    if (!link) {
+      if(href === '#' && !value.startsWith('#')) return `<a class="internal-link is-unresolved" data-link-error="Invalid or unavailable link" href="#">${label}</a>`;
+      return raw;
+    }
+    const attrs = [`class="internal-link${!link.path ? ' is-unresolved' : ''}"`, `data-href="${escapeHtml(link.target)}"`, link.path ? `data-path="${escapeHtml(link.path)}"` : '', link.heading ? `data-heading="${escapeHtml(link.heading)}"` : '', link.invalid ? 'data-link-error="Invalid vault link"' : '', `href="${escapeHtml(vaultLinkHref(link.path, link.heading, ctx))}"`].filter(Boolean);
+    return `<a ${attrs.join(' ')}>${label}</a>`;
+  });
 }
 
 export function countNote(markdown: string): { words: number; characters: number } {
@@ -281,7 +306,7 @@ function calloutHtml(type: string, fold: 'open' | 'closed', titleHtml: string, i
 
 function anchorHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext): string {
   const files = ctx.files ?? [];
-  const resolved = link.target ? resolveLinkTarget(link.target, files) : null;
+  const resolved = link.target ? resolveVaultLink(link.target, {files, sourcePath:ctx.sourcePath})?.path ?? resolveLinkTarget(link.target, files) : null;
   const label = link.display || link.target || link.heading || 'Untitled';
   const unresolved = Boolean(link.target) && !resolved;
   const attrs = [
@@ -289,7 +314,7 @@ function anchorHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext
     `data-href="${escapeHtml(link.target)}"`,
     resolved ? `data-path="${escapeHtml(resolved)}"` : '',
     link.heading || link.block ? `data-heading="${escapeHtml(link.block ? '^' + link.block : link.heading!)}"` : '',
-    'href="#"'
+    `href="${escapeHtml(vaultLinkHref(resolved ?? undefined, link.block ? '^' + link.block : link.heading, ctx))}"`
   ].filter(Boolean);
   return `<a ${attrs.join(' ')}>${escapeHtml(label)}</a>`;
 }
@@ -453,7 +478,7 @@ function plainInline(text: string): string {
 
 function safeUrl(href: string): string {
   const value = href.trim();
-  if (/^(https?:|mailto:)/i.test(value)) return value;
+  if (/^(https?:|mailto:|tel:)/i.test(value)) return value;
   if (value.startsWith('#') || value.startsWith('/')) return value;
   return '#';
 }

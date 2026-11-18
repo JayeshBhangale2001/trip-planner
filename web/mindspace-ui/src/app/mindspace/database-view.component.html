@@ -11,6 +11,7 @@
   @if (db(); as database) {
     <header class="db-header">
       <span class="workspace-label">{{ vault.name() }} / Database</span>
+      <div class="db-page-icon"><app-icon name="table" /></div>
       <input
         class="db-title"
         aria-label="Database name"
@@ -18,45 +19,6 @@
         (change)="rename($event)"
         [disabled]="blocked()"
       />
-      <div class="db-toolbar">
-        <button type="button" (click)="addRow()" [disabled]="blocked()" data-testid="new-record">
-          + New record
-        </button>
-        @if (database.templates.length) {
-          <select
-            [ngModelOptions]="{ standalone: true }"
-            aria-label="Record template"
-            [ngModel]="templateId()"
-            (change)="templateId.set(text($event))"
-          >
-            <option value="">Blank record</option>
-            @for (t of database.templates; track t.id) {
-              <option [value]="t.id">{{ t.name }}</option>
-            }
-          </select>
-        }
-        <button type="button" (click)="editProperty('')" [disabled]="blocked()">+ Property</button>
-        <button type="button" (click)="exportCsv()">Export CSV</button>
-        <label class="upload"
-          >Import CSV<input
-            type="file"
-            accept=".csv,text/csv"
-            [disabled]="blocked()"
-            (change)="importCsv($event)"
-        /></label>
-        <button type="button" (click)="help.set(!help())" [attr.aria-expanded]="help()">
-          Help
-        </button>
-        <small role="status">{{
-          saving()
-            ? 'Saving…'
-            : retry()
-              ? 'Unsaved draft'
-              : !vault.writable()
-                ? 'Read only'
-                : 'Saved'
-        }}</small>
-      </div>
     </header>
     @if (help()) {
       <aside class="db-help">
@@ -81,19 +43,82 @@
         </p>
       </aside>
     }
-    <nav class="db-views" aria-label="Database views">
-      @for (v of database.views; track v.id) {
-        <button type="button" [class.active]="view()?.id === v.id" (click)="activeView.set(v.id)">
-          {{ v.name }}
-        </button>
-      }
-      <select aria-label="Add view" (change)="addView($event)" [disabled]="blocked()">
-        <option value="">+ Add view</option>
-        @for (type of viewTypes; track type) {
-          <option [value]="type">{{ type }}</option>
+    <div class="db-viewbar">
+      <nav class="db-views" aria-label="Database views">
+        @for (v of database.views; track v.id) {
+          <button type="button" [class.active]="view()?.id === v.id" (click)="activeView.set(v.id)">
+            <app-icon [name]="viewIcon(v.type)" />{{ v.name }}
+          </button>
         }
-      </select>
-    </nav>
+        <select aria-label="Add view" (change)="addView($event)" [disabled]="blocked()">
+          <option value="">+ Add view</option>
+          @for (type of viewTypes; track type) {
+            <option [value]="type">{{ type }}</option>
+          }
+        </select>
+      </nav>
+      <div class="db-toolbar">
+        <button
+          type="button"
+          (click)="addRow()"
+          [disabled]="blocked()"
+          data-testid="new-record"
+          class="db-new"
+          aria-label="New record"
+        >
+          <span>New</span><app-icon name="chevron-down" />
+        </button>
+        @if (database.templates.length) {
+          <select
+            [ngModelOptions]="{ standalone: true }"
+            aria-label="Record template"
+            [ngModel]="templateId()"
+            (change)="templateId.set(text($event))"
+          >
+            <option value="">Blank record</option>
+            @for (t of database.templates; track t.id) {
+              <option [value]="t.id">{{ t.name }}</option>
+            }
+          </select>
+        }
+        <button
+          type="button"
+          aria-label="+ Property"
+          title="Add a property"
+          (click)="editProperty('')"
+          [disabled]="blocked()"
+        >
+          <app-icon name="add" />
+        </button>
+        <details class="db-more">
+          <summary aria-label="Database actions" title="Database actions">
+            <app-icon name="more" />
+          </summary>
+          <div class="db-more-menu">
+            <button type="button" (click)="exportCsv()">Export CSV</button>
+            <label class="upload"
+              >Import CSV<input
+                type="file"
+                accept=".csv,text/csv"
+                [disabled]="blocked()"
+                (change)="importCsv($event)"
+            /></label>
+            <button type="button" (click)="help.set(!help())" [attr.aria-expanded]="help()">
+              Help
+            </button>
+          </div>
+        </details>
+        <small role="status">{{
+          saving()
+            ? 'Saving…'
+            : retry()
+              ? 'Unsaved draft'
+              : !vault.writable()
+                ? 'Read only'
+                : 'Saved'
+        }}</small>
+      </div>
+    </div>
     @if (view(); as current) {
       <div class="db-controls">
         <input
@@ -105,8 +130,30 @@
           [disabled]="blocked()"
         />
         <span>{{ rows().length }} / {{ database.rows.length }} records</span>
-        <details>
-          <summary>View settings</summary>
+        <button
+          type="button"
+          class="db-control-button"
+          data-settings-trigger
+          (click)="showSettings('filters')"
+        >
+          <app-icon name="filter" />Filter
+          @if (current.filters.length) {
+            <small>{{ current.filters.length }}</small>
+          }
+        </button>
+        <button
+          type="button"
+          class="db-control-button"
+          data-settings-trigger
+          (click)="showSettings('sorts')"
+        >
+          <app-icon name="sort" />Sort
+          @if (current.sorts.length) {
+            <small>{{ current.sorts.length }}</small>
+          }
+        </button>
+        <details data-view-settings>
+          <summary><app-icon name="sliders" />View settings</summary>
           <div class="view-settings">
             <label
               >View name<input
@@ -200,7 +247,7 @@
                 >
               }
             </fieldset>
-            <fieldset>
+            <fieldset data-section="filters">
               <legend>Filters</legend>
               <select
                 [ngModelOptions]="{ standalone: true }"
@@ -250,7 +297,7 @@
               }
               <button type="button" (click)="addFilter()" [disabled]="blocked()">+ Filter</button>
             </fieldset>
-            <fieldset>
+            <fieldset data-section="sorts">
               <legend>Sorts (in priority order)</legend>
               @for (s of current.sorts; track $index; let i = $index) {
                 <div class="rule">
@@ -308,11 +355,11 @@
             <table>
               <thead>
                 <tr>
-                  <th>Record</th>
+                  <th class="record-open-head"><span class="sr-only">Open record</span></th>
                   @for (p of properties(); track p.id) {
                     <th>
                       <button type="button" (click)="editProperty(p.id)">
-                        {{ p.name }} <small>{{ p.type }}</small>
+                        <app-icon [name]="propertyIcon(p.type)" />{{ p.name }}
                       </button>
                     </th>
                   }
@@ -327,15 +374,26 @@
                         (click)="openRow(row.id)"
                         [attr.aria-label]="'Open record ' + title(row)"
                       >
-                        ↗
+                        <app-icon name="arrow-up-right" />
                       </button>
                     </td>
                     @for (p of properties(); track p.id) {
                       <td>
-                        <ng-container
-                          [ngTemplateOutlet]="cellEditor"
-                          [ngTemplateOutletContext]="{ $implicit: row, property: p }"
-                        />
+                        @if (p.type === 'multi-select' || p.type === 'relation') {
+                          <button
+                            type="button"
+                            class="cell-preview"
+                            [attr.aria-label]="'Edit ' + p.name"
+                            (click)="openRow(row.id)"
+                          >
+                            <span class="value-pill">{{ display(row, p) || 'Empty' }}</span>
+                          </button>
+                        } @else {
+                          <ng-container
+                            [ngTemplateOutlet]="cellEditor"
+                            [ngTemplateOutletContext]="{ $implicit: row, property: p }"
+                          />
+                        }
                       </td>
                     }
                   </tr>
@@ -361,7 +419,17 @@
                 (drop)="drop($event, g.name)"
               >
                 <h3>
-                  {{ g.name || 'No value' }} <small>{{ g.rows.length }}</small>
+                  <span class="group-pill" [attr.data-tone]="statusTone(g.name)"
+                    ><i></i>{{ g.name || 'No value' }}</span
+                  ><small>{{ g.rows.length }}</small
+                  ><button
+                    type="button"
+                    [attr.aria-label]="'New record in ' + g.name"
+                    [disabled]="blocked()"
+                    (click)="addRow(g.name)"
+                  >
+                    <app-icon name="add" />
+                  </button>
                 </h3>
                 @for (row of g.rows; track row.id) {
                   <button
@@ -377,6 +445,14 @@
                     />
                   </button>
                 }
+                <button
+                  type="button"
+                  class="board-new"
+                  (click)="addRow(g.name)"
+                  [disabled]="blocked()"
+                >
+                  <app-icon name="add" />New page
+                </button>
               </section>
             }
           </div>
@@ -417,8 +493,7 @@
             <p>Choose a date property in View settings.</p>
           }
           <div class="timeline-scale">
-            <span>{{ timeline().from }}</span
-            ><span>{{ timeline().to }}</span>
+            <span>{{ timeline().from }}</span><span>{{ timeline().to }}</span>
           </div>
           <div class="db-timeline">
             @for (e of timeline().entries; track e.row.id) {
@@ -475,15 +550,21 @@
     }
     @if (selected(); as row) {
       <div class="db-backdrop" (click)="closeRow()"></div>
-      <section class="db-dialog" role="dialog" aria-modal="true" aria-label="Edit record">
+      <section
+        class="db-dialog record-peek"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit record"
+      >
         <header>
-          <h2>{{ title(row) }}</h2>
-          <button type="button" (click)="closeRow()">Close</button>
+          <h2><app-icon name="file-text" />{{ title(row) }}</h2>
+          <button type="button" (click)="closeRow()" aria-label="Close" title="Close">
+            <app-icon name="x" />
+          </button>
         </header>
         @for (p of database.properties; track p.id) {
           <label class="record-property"
-            ><span
-              >{{ p.name }} <small>{{ p.type }}</small></span
+            ><span><app-icon [name]="propertyIcon(p.type)" />{{ p.name }}</span
             ><ng-container
               [ngTemplateOutlet]="cellEditor"
               [ngTemplateOutletContext]="{ $implicit: row, property: p }"
@@ -703,6 +784,8 @@
     </select>
   } @else if (p.type === 'select' || p.type === 'status') {
     <select
+      class="status-value"
+      [attr.data-tone]="statusTone(display(row, p))"
       [ngModelOptions]="{ standalone: true }"
       [attr.aria-label]="p.name"
       [ngModel]="row.values[p.id] || ''"
@@ -732,9 +815,15 @@
   <strong>{{ title(row) }}</strong>
   @for (p of properties(); track p.id) {
     @if (p.type !== 'title' && display(row, p)) {
-      <span
-        ><small>{{ p.name }}</small> {{ display(row, p) }}</span
-      >
+      @if (p.type === 'status' || p.type === 'select') {
+        <span class="value-pill" [attr.data-tone]="statusTone(display(row, p))">{{
+          display(row, p)
+        }}</span>
+      } @else {
+        <span class="card-property"
+          ><app-icon [name]="propertyIcon(p.type)" /><span>{{ display(row, p) }}</span></span
+        >
+      }
     }
   }
 </ng-template>

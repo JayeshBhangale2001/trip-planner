@@ -164,13 +164,14 @@ export const PAGE_COMMANDS: PageCommand[] = [
 ];
 export function filterPageCommands(query: string): PageCommand[] {
   const words = query.trim().toLowerCase().replace(/^\//, '').split(/\s+/).filter(Boolean);
+  const categories = ['Text', 'Lists', 'Tables', 'Media', 'Knowledge', 'Advanced'];
   return PAGE_COMMANDS.filter((command) =>
     words.every((word) =>
       `${command.id} ${command.label} ${command.category} ${command.aliases} ${command.detail}`
         .toLowerCase()
         .includes(word),
     ),
-  );
+  ).sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category));
 }
 export function pageSlashAt(
   before: string,
