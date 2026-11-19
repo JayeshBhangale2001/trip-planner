@@ -94,6 +94,7 @@ async function setup(page: Page, mobile = false, initialPath = '/', remembered =
     });
   await page.goto(initialPath);
   if (initialPath === '/' || !remembered) {
+    await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
     if (mobile) {
       await page.getByTestId('server-url').fill('http://127.0.0.1:4321');
       await page.getByTestId('access-token').fill('test-token');
@@ -305,10 +306,11 @@ test('closing a workspace keeps the connection screen open until the user reconn
   const f = await setup(page);
   await page.getByTitle('Settings', { exact: true }).click();
   await page.getByRole('button', { name: 'Close vault', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open server vault', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use a server token', exact: true })).toBeVisible();
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Open server vault', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use a server token', exact: true })).toBeVisible();
   expect(f.snapshots()).toBe(1);
+  await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
   await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
   await title(page, 'Home');
 });

@@ -158,8 +158,8 @@ app-workspace { display: block; height: 100%; min-height: 0; }
 .side-tabs { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); }
 .side-tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 6px; width: 32px; height: 28px; cursor: pointer; }
 .side-tabs button.active { color: var(--accent); background: var(--accent-soft); }
-.token-form, .settings-body, .search-pane { display: grid; gap: 0.55rem; padding: 0.4rem 0.7rem 0.8rem; }
-.token-form input, .settings-body input, .search-pane input { width: 100%; }
+.settings-body, .search-pane { display: grid; gap: 0.55rem; padding: 0.4rem 0.7rem 0.8rem; }
+.settings-body input, .search-pane input { width: 100%; }
 .status-spacer { flex: 1; }
 .statusbar { justify-content: flex-start; }
 .graph-stage { position: relative; flex: 1; min-height: 0; }
@@ -740,6 +740,38 @@ app-explorer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .toast-card button { border: 0; background: transparent; color: inherit; text-decoration: underline; cursor: pointer; }
 .welcome { width: min(640px, calc(100% - 2rem)); }
 .welcome h1 { font-size: clamp(2rem, 4vw, 3rem); }
+.welcome.mindspace-sign-in { width: calc(100% - 2rem); margin-block: clamp(1rem, 7vh, 4rem); }
+.mobile-app.setup.mindspace-sign-in {
+  align-items: center;
+  padding: calc(env(safe-area-inset-top) + 1rem) 0.85rem calc(env(safe-area-inset-bottom) + var(--keyboard-inset) + 1rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sign-in-local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+}
+.sign-in-local-actions .sign-in-local-action, .sign-in-recent .recent-row button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.35rem 0.3rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.sign-in-local-actions .sign-in-local-action:hover { background: var(--accent-soft); color: var(--ink); }
+.sign-in-local-action:focus-within { outline: 2px solid var(--accent); }
+.sign-in-recent h2 { margin: 0 0 0.3rem; font: 600 0.95rem/1.3 var(--font-ui); }
+
 .skeleton { display: grid; gap: 8px; margin: 1rem 0; }
 .skeleton span { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line), color-mix(in srgb, var(--line) 40%, var(--card)), var(--line)); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
 .skeleton span:nth-child(2) { width: 80%; }
@@ -945,13 +977,12 @@ html.mobile-shell [data-mindspace-columns] { grid-template-columns: 1fr; }
 }
 .mind-note-dialog .reading { height: auto; }
 
-.account-sign-in, .vault-sharing, .vault-invite-accept {
+.vault-sharing, .vault-invite-accept {
   display: grid;
   gap: .55rem;
 }
-.account-sign-in { margin: .6rem 0; }
-.account-sign-in label, .vault-sharing label, .vault-invite-accept label { display: grid; gap: .2rem; }
-.account-sign-in input, .vault-sharing input, .vault-invite-accept input { width: 100%; }
+.vault-sharing label, .vault-invite-accept label { display: grid; gap: .2rem; }
+.vault-sharing input, .vault-invite-accept input { width: 100%; }
 .vault-sharing { border-top: 1px solid var(--line); padding-top: .65rem; }
 .vault-sharing form { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
 .vault-sharing ul { margin: 0; padding: 0; list-style: none; }

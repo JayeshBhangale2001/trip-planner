@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const token = 'profile-test-token';
 
 async function connect(page: Page, mobile: boolean) {
+  await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
   if (mobile) {
     await page.getByTestId('server-url').fill(new URL(page.url()).origin);
     await page.getByTestId('access-token').fill(token);
@@ -45,13 +46,15 @@ for (const mobile of [false, true]) {
     await profile.click();
     await signOut.click();
     const tokenField = mobile ? page.getByTestId('access-token') : page.getByPlaceholder('Server token');
-    await expect(tokenField).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Continue with Tandem account' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with email', exact: true })).toBeVisible();
+    await expect(tokenField).toBeHidden();
     expect(await page.evaluate(() => localStorage.getItem('mindspace-token'))).toBeNull();
 
     await page.reload();
-    await expect(tokenField).toHaveValue('');
     await expect(profile).toBeHidden();
+    await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
+    await expect(tokenField).toHaveValue('');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await connect(page, mobile);
   });
 }

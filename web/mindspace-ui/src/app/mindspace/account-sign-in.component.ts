@@ -1,115 +1,223 @@
-import { Component, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { AuthService, type Verification } from './auth.service';
+import { IconComponent } from './icon.component';
+import { normalizeServerUrl } from './lib/server-config';
+import { ServerConfigService } from './server-config.service';
+
+type View = 'methods' | 'email' | 'signup' | 'verify' | 'token' | 'server';
+type Action = 'login' | 'register' | 'verify' | 'resend' | 'token';
+
+const headings: Record<View, string> = {
+  methods: 'Sign in',
+  email: 'Sign in with email',
+  signup: 'Create a Mindspace account',
+  verify: 'Verify your email',
+  token: 'Use a server token',
+  server: 'Choose a server'
+};
 
 @Component({
   selector: 'app-account-sign-in',
+  imports: [IconComponent],
+  styleUrl: './account-sign-in.component.scss',
   template: `
-    @if (available()) {
-      @if (!opened()) {
-        <button type="button" class="btn primary" (click)="opened.set(true)">Continue with Tandem account</button>
-      } @else {
-        <form class="account-sign-in" (submit)="submit($event)">
-          @if (verification(); as challenge) {
-            <p>{{ challenge.message }}</p>
-            <label>Verification code
-              <input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" />
+    <section class="sign-in-card" aria-labelledby="sign-in-title">
+      @if (view() !== 'methods') {
+        <button type="button" class="sign-in-back" [disabled]="pending() !== null" (click)="show('methods')">
+          <app-icon name="chevron-right" /> Back
+        </button>
+      }
+      <p class="sign-in-brand">Mindspace</p>
+      <h1 id="sign-in-title" data-testid="setup-title">{{ heading() }}</h1>
+
+      @if (view() === 'methods') {
+        <div class="sign-in-methods">
+          @if (availability() === 'enabled') {
+            <button type="button" class="sign-in-method" (click)="show('email')">
+              <app-icon name="mail" /> <span>Sign in with email</span><app-icon name="chevron-right" />
+            </button>
+          } @else if (availability() === 'checking') {
+            <p class="sign-in-status" role="status"><span class="sign-in-spinner" aria-hidden="true"></span> Checking sign-in methods…</p>
+          }
+          <button type="button" class="sign-in-method" (click)="show('token')">
+            <app-icon name="lock" /> <span>Use a server token</span><app-icon name="chevron-right" />
+          </button>
+        </div>
+        @if (serverUrl() !== null) {
+          <button type="button" class="sign-in-link" (click)="show('server')">Change server address</button>
+        }
+        <ng-content />
+      } @else if (view() === 'server') {
+        <form class="sign-in-form" (submit)="changeServer($event)">
+          <label>Server URL
+            <input name="url" type="url" inputmode="url" autocomplete="url" [value]="server()" required />
+          </label>
+          <button type="submit" class="sign-in-primary">Use this server</button>
+        </form>
+      } @else if (view() === 'token') {
+        <form class="sign-in-form" (submit)="submitToken($event)" [attr.aria-busy]="pending() !== null">
+          @if (serverUrl() !== null) {
+            <label>Server URL
+              <input name="url" data-testid="server-url" type="url" inputmode="url" autocomplete="url"
+                [value]="server()" [readOnly]="pending() !== null" required />
             </label>
-            <button type="submit" class="btn primary" [disabled]="busy()">Verify email</button>
-            <button type="button" class="btn" (click)="resend(challenge)" [disabled]="busy()">Resend code</button>
+          }
+          <label>Server token
+            <input name="token" data-testid="access-token" type="password" autocomplete="current-password" placeholder="Server token"
+              [value]="auth.account() ? '' : auth.token()" [readOnly]="pending() !== null" required />
+          </label>
+          <button type="submit" class="sign-in-primary" data-testid="save-setup" [disabled]="pending() !== null">
+            @if (pending() === 'token') { <span class="sign-in-spinner" aria-hidden="true"></span> Opening vault… }
+            @else { Open server vault }
+          </button>
+        </form>
+      } @else {
+        <form class="sign-in-form" (submit)="submitAccount($event)" [attr.aria-busy]="pending() !== null">
+          @if (verification(); as challenge) {
+            <p class="sign-in-hint">{{ challenge.message }}</p>
+            <label>Verification code
+              <input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" pattern="[0-9]{6}"
+                [readOnly]="pending() !== null" />
+            </label>
+            <button type="submit" class="sign-in-primary" [disabled]="pending() !== null">
+              @if (pending() === 'verify') { <span class="sign-in-spinner" aria-hidden="true"></span> Verifying… }
+              @else { Verify email }
+            </button>
+            <button type="button" class="sign-in-link" (click)="resend(challenge)" [disabled]="pending() !== null">
+              @if (pending() === 'resend') { <span class="sign-in-spinner" aria-hidden="true"></span> Sending code… }
+              @else { Resend code }
+            </button>
           } @else {
-            <label>{{ registering() ? 'Email' : 'Email or mobile number' }}
-              <input name="identifier" [type]="registering() ? 'email' : 'text'" autocomplete="username" required />
+            <label>{{ view() === 'signup' ? 'Email' : 'Email or mobile number' }}
+              <input name="identifier" [type]="view() === 'signup' ? 'email' : 'text'" autocomplete="username" required
+                [readOnly]="pending() !== null" />
             </label>
             <label>Password
-              <input name="password" type="password" [attr.autocomplete]="registering() ? 'new-password' : 'current-password'" required />
+              <input name="password" type="password" [attr.autocomplete]="view() === 'signup' ? 'new-password' : 'current-password'"
+                [readOnly]="pending() !== null" required />
             </label>
-            @if (registering()) {
+            @if (view() === 'signup') {
               <label>Confirm password
-                <input name="confirm" type="password" autocomplete="new-password" required />
+                <input name="confirm" type="password" autocomplete="new-password" [readOnly]="pending() !== null" required />
               </label>
             }
-            <button type="submit" class="btn primary" [disabled]="busy()">{{ registering() ? 'Create account' : 'Sign in' }}</button>
-            <button type="button" class="btn" (click)="toggleRegistration()" [disabled]="busy()">{{ registering() ? 'Use an existing account' : 'Create a Tandem account' }}</button>
+            <button type="submit" class="sign-in-primary" [disabled]="pending() !== null">
+              @if (pending()) { <span class="sign-in-spinner" aria-hidden="true"></span> }
+              {{ pending() === 'login' ? 'Signing in…' : pending() === 'register' ? 'Creating account…' : view() === 'signup' ? 'Create account' : 'Sign in' }}
+            </button>
+            <button type="button" class="sign-in-link" (click)="show(view() === 'signup' ? 'email' : 'signup')" [disabled]="pending() !== null">
+              {{ view() === 'signup' ? 'Use an existing account' : 'Create a Mindspace account' }}
+            </button>
           }
-          <button type="button" class="btn" (click)="cancel()" [disabled]="busy()">Cancel</button>
-          @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
         </form>
       }
-    }
+
+      @if (error()) { <p class="sign-in-error" role="alert">{{ error() }}</p> }
+    </section>
   `
 })
 export class AccountSignInComponent {
   readonly endpoint = input('');
-  readonly signedIn = output<void>();
-  private readonly auth = inject(AuthService);
-  protected readonly available = signal(false);
-  protected readonly opened = signal(false);
-  protected readonly registering = signal(false);
-  protected readonly busy = signal(false);
+  readonly serverUrl = input<string | null>(null);
+  readonly connectAccount = input.required<(server: string) => Promise<void>>();
+  readonly connectToken = input.required<(token: string, server: string) => Promise<void>>();
+
+  protected readonly auth = inject(AuthService);
+  protected readonly availability = signal<'checking' | 'enabled' | 'disabled'>('checking');
+  protected readonly view = signal<View>('methods');
+  protected readonly heading = computed(() => headings[this.view()]);
+  protected readonly pending = signal<Action | null>(null);
   protected readonly error = signal('');
   protected readonly verification = signal<Verification | null>(null);
+  protected readonly server = computed(() => this.chosenServer() || this.serverUrl() || '');
+  private readonly chosenServer = signal('');
+  private readonly config = inject(ServerConfigService);
+  private readonly authEndpoint = computed(() => this.serverUrl() === null ? this.endpoint() : this.config.accountEndpoint(this.server()));
 
   constructor() {
-    effect((onCleanup) => {
-      const endpoint = this.endpoint();
-      let live = true;
-      this.available.set(false);
-      this.cancel();
-      void this.auth.available(endpoint).then((enabled) => {
-        if (live) this.available.set(enabled);
+    effect(onCleanup => {
+      const endpoint = this.authEndpoint();
+      let active = true;
+      this.availability.set('checking');
+      void this.auth.available(endpoint).then(enabled => {
+        if (active) this.availability.set(enabled ? 'enabled' : 'disabled');
       });
-      onCleanup(() => { live = false; });
+      onCleanup(() => { active = false; });
     });
   }
 
-  protected toggleRegistration(): void {
-    this.registering.update((value) => !value);
+  protected show(view: View): void {
+    if (this.pending()) return;
     this.error.set('');
-  }
-
-  protected cancel(): void {
-    this.opened.set(false);
     this.verification.set(null);
-    this.error.set('');
-    this.registering.set(false);
+    this.view.set(view);
   }
 
-  protected async submit(event: SubmitEvent): Promise<void> {
+  protected changeServer(event: SubmitEvent): void {
     event.preventDefault();
-    if (!(event.target instanceof HTMLFormElement) || this.busy()) return;
+    if (!(event.target instanceof HTMLFormElement)) return;
+    const server = normalizeServerUrl(String(new FormData(event.target).get('url') ?? ''));
+    if (!server) {
+      this.error.set('Enter a server address that starts with https:// or http://.');
+      return;
+    }
+    this.chosenServer.set(server);
+    this.show('methods');
+  }
+
+  protected async submitToken(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!(event.target instanceof HTMLFormElement)) return;
+    const data = new FormData(event.target);
+    const token = String(data.get('token') ?? '').trim();
+    const server = String(data.get('url') ?? this.server());
+    await this.run('token', () => this.connectToken()(token, server));
+  }
+
+  protected async submitAccount(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!(event.target instanceof HTMLFormElement)) return;
     const data = new FormData(event.target);
     const verification = this.verification();
     if (verification) {
-      await this.run('verify', { challengeId: verification.challengeId, code: String(data.get('code') ?? '') });
+      await this.authenticate('verify', { challengeId: verification.challengeId, code: String(data.get('code') ?? '') });
       return;
     }
-    const identifier = String(data.get('identifier') ?? '');
+    const identifier = String(data.get('identifier') ?? '').trim();
     const password = String(data.get('password') ?? '');
-    if (this.registering()) {
-      await this.run('register', { email: identifier, password, confirmPassword: String(data.get('confirm') ?? '') });
+    if (this.view() === 'signup') {
+      await this.authenticate('register', { email: identifier, password, confirmPassword: String(data.get('confirm') ?? '') });
     } else {
-      await this.run('login', { identifier, password });
+      await this.authenticate('login', { identifier, password });
     }
   }
 
   protected async resend(challenge: Verification): Promise<void> {
-    await this.run('resend', { challengeId: challenge.challengeId });
+    await this.authenticate('resend', { challengeId: challenge.challengeId });
   }
 
-  private async run(action: 'login' | 'register' | 'verify' | 'resend', body: object): Promise<void> {
-    this.busy.set(true);
+  private authenticate(action: Exclude<Action, 'token'>, body: object): Promise<void> {
+    return this.run(action, async () => {
+      const verification = await this.auth.authenticate(this.authEndpoint(), action, body);
+      if (verification) {
+        this.verification.set(verification);
+        this.view.set('verify');
+      } else {
+        await this.connectAccount()(this.server());
+      }
+    });
+  }
+
+  private async run(action: Action, operation: () => Promise<void>): Promise<void> {
+    if (this.pending()) return;
+    this.pending.set(action);
     this.error.set('');
     try {
-      const verification = await this.auth.authenticate(this.endpoint(), action, body);
-      if (verification) this.verification.set(verification);
-      else {
-        this.cancel();
-        this.signedIn.emit();
-      }
+      await operation();
     } catch (error) {
-      this.error.set(error instanceof Error ? error.message : 'Sign-in failed.');
+      this.error.set(error instanceof Error ? error.message : 'Sign-in failed. Try again.');
     } finally {
-      this.busy.set(false);
+      this.pending.set(null);
     }
   }
 }

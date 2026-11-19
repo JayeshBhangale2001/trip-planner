@@ -55,6 +55,7 @@ async function openServerFixture(page: Page): Promise<Map<string, string>> {
     return route.fulfill({ json: {} });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
   await page.getByPlaceholder('Server token').fill('test-token');
   await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
   return files;

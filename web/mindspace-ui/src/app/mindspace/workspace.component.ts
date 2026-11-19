@@ -84,41 +84,28 @@ interface ToastNote {
   imports: [AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
-      <section class="welcome">
-        <p class="kicker">Mindspace</p>
-        <h1>Open a server vault.</h1>
-        <p class="lede">Notes and canvases live in a server vault, so you and an assistant on /mcp edit the same files. You can keep more than one vault, and upload a folder into the one that is open.</p>
-        <app-account-sign-in [endpoint]="accountEndpoint" (signedIn)="openAccountVault()" />
-        <form class="token-form" (submit)="connectServer($event)">
-          <input name="token" type="password" autocomplete="current-password" placeholder="Server token" [value]="auth.token()" />
-          <button type="submit" class="btn primary" [disabled]="vault.loading()">Open server vault</button>
-        </form>
-        @if (!vault.supportsDirectoryPicker) {
-          <p class="quiet">This browser cannot open a folder for writing. Chrome and Edge can. You can still try the welcome notes or open a zip.</p>
-        }
-        <div class="welcome-actions">
-          @if (vault.supportsDirectoryPicker) {
-            <button type="button" class="btn primary" (click)="vault.openDirectory()">Open folder</button>
-          }
-          <button type="button" class="btn" data-testid="open-demo" (click)="vault.openDemo()" [disabled]="vault.loading()">Try the Welcome vault</button>
-          <label class="btn">Open zip<input type="file" accept=".zip,application/zip" hidden (change)="onZip($event)" /></label>
-        </div>
-        @if (vault.loading()) {
-          <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
-          <p class="quiet">Opening vault…</p>
-        }
-        @if (vault.recents().length) {
-          <section class="recent">
-            <h2>Recent folders</h2>
-            @for (recent of vault.recents(); track recent.id) {
-              <div class="recent-row">
-                <button type="button" (click)="vault.reopen(recent)">{{ recent.name }}</button>
-                <button type="button" class="quiet" (click)="vault.forget(recent)">Remove</button>
-              </div>
+      <section class="welcome mindspace-sign-in">
+        <app-account-sign-in [endpoint]="accountEndpoint" [connectAccount]="openAccountVault" [connectToken]="connectServer">
+          <div class="sign-in-local-actions">
+            <button type="button" class="sign-in-local-action" data-testid="open-demo" (click)="vault.openDemo()" [disabled]="vault.loading()">Try the Welcome vault</button>
+            @if (vault.supportsDirectoryPicker) {
+              <button type="button" class="sign-in-local-action" (click)="vault.openDirectory()">Open folder</button>
             }
-          </section>
-        }
-        <p class="quiet">The server token is saved in this browser. It is the same bearer token used at /mcp.</p>
+            <label class="sign-in-local-action">Open zip<input type="file" accept=".zip,application/zip" hidden (change)="onZip($event)" /></label>
+          </div>
+          @if (vault.loading()) { <p class="quiet" role="status">Opening vault…</p> }
+          @if (vault.recents().length) {
+            <section class="sign-in-recent">
+              <h2>Recent folders</h2>
+              @for (recent of vault.recents(); track recent.id) {
+                <div class="recent-row">
+                  <button type="button" (click)="vault.reopen(recent)">{{ recent.name }}</button>
+                  <button type="button" class="quiet" (click)="vault.forget(recent)">Remove</button>
+                </div>
+              }
+            </section>
+          }
+        </app-account-sign-in>
       </section>
     } @else {
       <div class="workspace" [class.is-zen]="zen()">
@@ -834,11 +821,12 @@ export class WorkspaceComponent {
     this.palette.set(null);
   }
 
-  protected async openAccountVault(): Promise<void> {
+  protected readonly openAccountVault = async (): Promise<void> => {
     const route = this.route.snapshot.paramMap.get('vault');
     await this.openNamedVault(route || 'Mindspace');
     if (!this.vault.ready() && route && route !== 'Mindspace') await this.openNamedVault('Mindspace');
-  }
+    if (!this.vault.ready()) throw new Error(this.vault.error() || 'Could not open your personal vault.');
+  };
 
   protected async signOutAccount(): Promise<void> {
     try {
@@ -849,14 +837,12 @@ export class WorkspaceComponent {
     }
   }
 
-  protected async connectServer(event: Event): Promise<void> {
-    event.preventDefault();
-    const form = event.target;
-    if (!(form instanceof HTMLFormElement)) return;
-    const token = String(new FormData(form).get('token') ?? '');
-    if (token.trim()) await this.auth.set(token);
+  protected readonly connectServer = async (token: string): Promise<void> => {
+    if (!token) throw new Error('Enter the server token.');
+    await this.auth.set(token);
     await this.openNamedVault(this.serverVaultName() || 'Mindspace');
-  }
+    if (!this.vault.ready()) throw new Error(this.vault.error() || 'Could not open the server vault.');
+  };
 
   protected async connectNamed(): Promise<void> {
     this.settingsOpen.set(false);

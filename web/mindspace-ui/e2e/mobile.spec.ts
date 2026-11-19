@@ -44,8 +44,10 @@ test.describe('phone layout', () => {
       await expect(page.locator('.welcome')).toHaveCount(0);
       const titleSize = await page.getByTestId('setup-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
       expect(titleSize).toBeGreaterThanOrEqual(26);
+      await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
       const urlBox = await page.getByTestId('server-url').boundingBox();
       expect(urlBox?.height ?? 0).toBeGreaterThanOrEqual(48);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
       expect(await contrast(page, '[data-testid="setup-title"]')).toBeGreaterThanOrEqual(4.5);
       if (viewport.width === 360) await page.screenshot({ path: 'test-results/screenshots/setup.png' });
 
@@ -108,7 +110,7 @@ test('desktop layout uses the workspace sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await expect(page.getByTestId('mobile-setup')).toHaveCount(0);
-  await expect(page.locator('.welcome h1')).toContainText('Open a server vault');
+  await expect(page.locator('.welcome h1')).toHaveText('Sign in');
   await page.getByTestId('open-demo').click();
   await expect(page.locator('.ribbon')).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toHaveCount(0);

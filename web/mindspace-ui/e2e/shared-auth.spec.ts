@@ -64,8 +64,8 @@ test('an account can verify its email, share a vault and open an invitation', as
 
   await fixture(page, true);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Continue with Tandem account' }).click();
-  await page.getByRole('button', { name: 'Create a Tandem account' }).click();
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
+  await page.getByRole('button', { name: 'Create a Mindspace account' }).click();
   await page.getByLabel('Email', { exact: true }).fill('owner@example.test');
   await page.getByLabel('Password', { exact: true }).fill('example-password');
   await page.getByLabel('Confirm password').fill('example-password');
@@ -87,7 +87,7 @@ test('an account can verify its email, share a vault and open an invitation', as
     const guestPage = await guestContext.newPage();
     await fixture(guestPage, false);
     await guestPage.goto(new URL('/', page.url()).href);
-    await guestPage.getByRole('button', { name: 'Continue with Tandem account' }).click();
+    await guestPage.getByRole('button', { name: 'Sign in with email' }).click();
     await guestPage.getByLabel('Email or mobile number').fill('guest@example.test');
     await guestPage.getByLabel('Password', { exact: true }).fill('example-password');
     await guestPage.getByRole('button', { name: 'Sign in', exact: true }).click();
