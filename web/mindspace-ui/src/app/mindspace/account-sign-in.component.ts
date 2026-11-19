@@ -39,9 +39,12 @@ const headings: Record<View, string> = {
           } @else if (availability() === 'checking') {
             <p class="sign-in-status" role="status"><span class="sign-in-spinner" aria-hidden="true"></span> Checking sign-in methods…</p>
           }
+          @if (accountsOnly() && availability() === 'disabled') { <p role="alert">Account sign-in is unavailable on this server.</p> }
+          @if (!accountsOnly()) {
           <button type="button" class="sign-in-method" (click)="show('token')">
             <app-icon name="lock" /> <span>Use a server token</span><app-icon name="chevron-right" />
           </button>
+          }
         </div>
         @if (serverUrl() !== null) {
           <button type="button" class="sign-in-link" (click)="show('server')">Change server address</button>
@@ -117,6 +120,7 @@ const headings: Record<View, string> = {
   `
 })
 export class AccountSignInComponent {
+  readonly accountsOnly = input(false);
   readonly endpoint = input('');
   readonly serverUrl = input<string | null>(null);
   readonly connectAccount = input.required<(server: string) => Promise<void>>();

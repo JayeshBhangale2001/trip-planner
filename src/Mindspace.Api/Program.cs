@@ -1,3 +1,4 @@
+using Mindspace.Api.OAuth;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json;
@@ -22,6 +23,7 @@ builder.Services.AddMindspace(builder.Configuration);
 builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<OAuthService>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -51,10 +53,12 @@ builder.Services.AddMcpServer(options =>
     options.ServerInfo = new Implementation { Name = "mindspace", Version = "1.0.0" };
     options.ServerInstructions =
         "Mindspace is the user's vault of Obsidian-flavoured Markdown notes and JSON Canvas files. " +
-        "The default vault is named Mindspace. Paths are vault-relative and use forward slashes. " +
+        "Account connections default to the personal vault when it was approved. Always call list_vaults and use its stable name keys, not editable display names. Paths are vault-relative and use forward slashes. " +
         "Read a note or canvas before writing it. Prefer edit_note or append_to_note over rewriting a whole note. " +
         "Wikilinks use [[Note]] or [[Note|label]]. Canvas files are JSON Canvas 1.0. " +
-        "Pass vault to read or write a vault other than the default. Create one with create_vault before using a new name. " +
+        "Pass vault explicitly when selecting a workspace. Account connections can access only approved vaults and current sharing roles. Create one with create_vault before using a new name. "
+        + "Database tools support all property/view/template definitions and the same bounded formula, rollup, CSV and inline-field engine as the editor. Use read_database before revision-checked updates. "
+        + "Pages, blocks, icons/covers and linked database embeds are Markdown/frontmatter: use read_note and edit_note/write_note. Canvas tools use JSON Canvas. File tools cover attachments, folders, snapshots and ZIP import/export. Sharing tools require ownership plus management scope. " +
         "import_files adds notes and attachments. delete_vault requires confirm set to true.";
 })
 .WithHttpTransport(options => options.Stateless = true)
@@ -65,6 +69,12 @@ var app = builder.Build();
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    if (error is OAuthFailure oauthError) {
+        context.Response.StatusCode = oauthError.Message == "access_denied" ? 403 : 400;
+        context.Response.Headers.CacheControl = "no-store";
+        await context.Response.WriteAsJsonAsync(new { error = oauthError.Message });
+        return;
+    }
     if (error is VaultConflictException conflict)
     {
         context.Response.StatusCode = StatusCodes.Status409Conflict;
@@ -112,6 +122,7 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 app.MapVaultEndpoints();
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
+app.MapOAuthEndpoints();
 app.MapMcp("/mcp");
 // MapFallback skips paths that look like files, so /v/Mindspace/Welcome.md needs its own route.
 app.MapGet("/v/{**rest}", ServeSpa);

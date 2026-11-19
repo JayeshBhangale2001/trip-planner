@@ -1,0 +1,189 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Mindspace.Api.Auth;
+using Mindspace.Api.OAuth;
+using Mindspace.Infrastructure.Data;
+
+namespace Mindspace.Tests;
+
+public sealed class OAuthConnectionTests : IAsyncLifetime
+{
+    private readonly SqliteConnection connection = new($"Data Source={System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"mindspace-oauth-{Guid.NewGuid():N}.db")};Pooling=False;Default Timeout=30");
+    private WebApplicationFactory<Program> factory = null!;
+    private HttpClient client = null!;
+    private const string Issuer = "https://mindspace.example.test", Callback = "https://chatgpt.com/connector/oauth/test", Verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    public async Task InitializeAsync()
+    {
+        Environment.SetEnvironmentVariable("DATABASE_URL", "Host=127.0.0.1;Port=1;Database=unused;Username=mindspace;Password=mindspace");
+        await connection.OpenAsync();
+        factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseEnvironment("Testing"); b.UseSetting("SharedAuth:BaseUrl", "https://identity.example.test");
+            b.UseSetting("Mcp:OAuth:PublicUrl", Issuer); b.UseSetting("Mcp:OAuth:RedirectUris:0", Callback);
+            b.ConfigureServices(services =>
+            {
+                foreach (var d in services.Where(d => d.ServiceType == typeof(AppDbContext) || d.ServiceType == typeof(DbContextOptions<AppDbContext>) || (d.ServiceType.IsGenericType && d.ServiceType.GetGenericTypeDefinition().Name.Contains("IDbContextOptionsConfiguration"))).ToList()) services.Remove(d);
+                services.AddDbContext<AppDbContext>(o => o.UseSqlite(connection.ConnectionString)); services.AddHttpClient<SharedAuthApi>().ConfigurePrimaryHttpMessageHandler(() => new Identity());
+            });
+        });
+        using (var scope = factory.Services.CreateScope()) await VaultSchema.EnsureAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+        client = factory.CreateClient(new() { BaseAddress = new Uri(Issuer), AllowAutoRedirect = false });
+    }
+    private void User(string name) => client.DefaultRequestHeaders.Authorization = new("Bearer", $"eyJ{name}.session.signature");
+    private AuthorizationRequest Request(string scope = "vault:read vault:write vault:manage") => new("mindspace-chatgpt", Callback, "code", OAuthService.Challenge(Verifier), "S256", scope, "keep-state", Issuer + "/mcp");
+    private async Task<(Guid id, string name)> Vault(string user) { User(user); var r = await client.GetFromJsonAsync<JsonElement>("/api/vaults"); return (r[0].GetProperty("id").GetGuid(), r[0].GetProperty("name").GetString()!); }
+    private async Task<string> Code(string user = "alice", string scope = "vault:read vault:write vault:manage")
+    {
+        var v = await Vault(user); var response = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = Request(scope), vaultIds = new[] { v.id } }); response.EnsureSuccessStatusCode();
+        var redirect = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("redirect").GetString()!;
+        var q = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(redirect).Query); Assert.Equal("keep-state", q["state"]); Assert.Equal(Issuer, q["iss"]); return q["code"].ToString();
+    }
+    private Task<HttpResponseMessage> Exchange(string code, string verifier = Verifier, string resource = Issuer + "/mcp") => client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", "mindspace-chatgpt" }, { "grant_type", "authorization_code" }, { "code", code }, { "redirect_uri", Callback }, { "code_verifier", verifier }, { "resource", resource } }));
+    private Task<HttpResponseMessage> Refresh(string token) => client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", "mindspace-chatgpt" }, { "grant_type", "refresh_token" }, { "refresh_token", token }, { "resource", Issuer + "/mcp" } }));
+    private async Task<JsonElement> Mcp(string token, string tool, object? args = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = tool, arguments = args ?? new { } } }) };
+        request.Headers.Authorization = new("Bearer", token); request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        using var response = await client.SendAsync(request); response.EnsureSuccessStatusCode(); var raw = await response.Content.ReadAsStringAsync();
+        var data = raw.Contains("data:") ? raw.Split('\n').First(x => x.StartsWith("data:"))[5..].Trim() : raw;
+        return JsonDocument.Parse(data).RootElement.Clone();
+    }
+    private static bool Error(JsonElement reply) => reply.TryGetProperty("error", out _) || reply.GetProperty("result").TryGetProperty("isError", out var e) && e.GetBoolean();
+
+    [Fact]
+    public async Task Discovery_advertises_pkce_and_audience_and_invalid_callbacks_are_not_redirected()
+    {
+        var metadata = await client.GetFromJsonAsync<JsonElement>("/.well-known/oauth-authorization-server"); Assert.Equal("S256", metadata.GetProperty("code_challenge_methods_supported")[0].GetString());
+        using var unauth = await client.GetAsync("/mcp"); Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode); Assert.Contains("oauth-protected-resource", unauth.Headers.WwwAuthenticate.ToString());
+        var query = "?client_id=mindspace-chatgpt&redirect_uri=https%3A%2F%2Fevil.example%2F&response_type=code&code_challenge=" + OAuthService.Challenge(Verifier) + "&code_challenge_method=S256&scope=vault%3Aread&state=x&resource=" + Uri.EscapeDataString(Issuer + "/mcp");
+        using var bad = await client.GetAsync("/oauth/authorize" + query); Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode); Assert.Null(bad.Headers.Location);
+    }
+    [Fact]
+    public async Task Consent_requires_account_and_only_owned_or_shared_vaults()
+    {
+        var alice = await Vault("alice"); await Vault("bob"); using var wrong = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = Request(), vaultIds = new[] { alice.id } }); Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+        User("alice"); client.DefaultRequestHeaders.Add("Origin", "https://evil.example"); using var csrf = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = Request(), vaultIds = new[] { alice.id } }); Assert.Equal(HttpStatusCode.Forbidden, csrf.StatusCode);
+    }
+    [Fact]
+    public async Task Codes_require_pkce_resource_and_single_use()
+    {
+        var code = await Code(); using var wrong = await Exchange(code, new string('x', 64)); Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        using var target = await Exchange(code, Verifier, "https://tandem.example/mcp"); Assert.Equal(HttpStatusCode.BadRequest, target.StatusCode);
+        using var ok = await Exchange(code); Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        using var replay = await Exchange(code); Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+    [Fact]
+    public async Task Connection_is_account_scoped_and_cannot_use_web_api_or_consent()
+    {
+        var alice = await Vault("alice"); var bob = await Vault("bob"); using var response = await Exchange(await Code()); var tokens = await response.Content.ReadFromJsonAsync<JsonElement>(); var token = tokens.GetProperty("access_token").GetString()!;
+        var profile = await Mcp(token, "get_profile"); Assert.False(Error(profile)); Assert.Equal("alice", profile.GetProperty("result").GetProperty("structuredContent").GetProperty("id").GetString());
+        Assert.True(Error(await Mcp(token, "list_files", new { vault = bob.name })));
+        Assert.False(Error(await Mcp(token, "create_note", new { path = "Test.md", content = "# Personal", vault = alice.name })));
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token); using var api = await client.GetAsync("/api/vaults"); Assert.Equal(HttpStatusCode.Unauthorized, api.StatusCode);
+        using var query = await client.GetAsync("/mcp?access_token=" + token); client.DefaultRequestHeaders.Authorization = null;
+        using var queryOnly = await client.GetAsync("/mcp?access_token=" + token); Assert.Equal(HttpStatusCode.Unauthorized, queryOnly.StatusCode);
+        using var dbScope = factory.Services.CreateScope(); var grant = await dbScope.ServiceProvider.GetRequiredService<AppDbContext>().OAuthGrants.SingleAsync(); Assert.NotEqual(token, grant.AccessHash); Assert.DoesNotContain("mso_", grant.AccessHash);
+    }
+    [Fact]
+    public async Task Readonly_scope_prevents_writes_and_admin_tokens()
+    {
+        using var response = await Exchange(await Code(scope: "vault:read")); var tokens = await response.Content.ReadFromJsonAsync<JsonElement>(); var token = tokens.GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(token, "create_note", new { path = "No.md", content = "Denied" })));
+        Assert.True(Error(await Mcp(token, "create_vault", new { name = "Denied" })));
+        Assert.True(Error(await Mcp(token, "create_server_token", new { name = "Escalate" })));
+        Assert.False(Error(await Mcp(token, "list_files")));
+    }
+    [Fact]
+    public async Task Refresh_rotates_and_revoke_invalidates_access_and_refresh()
+    {
+        using var first = await Exchange(await Code()); var initial = await first.Content.ReadFromJsonAsync<JsonElement>(); var refresh = initial.GetProperty("refresh_token").GetString()!;
+        using var next = await Refresh(refresh); Assert.Equal(HttpStatusCode.OK, next.StatusCode); var rotated = await next.Content.ReadFromJsonAsync<JsonElement>();
+        using var replay = await Refresh(refresh); Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        var token = rotated.GetProperty("access_token").GetString()!; Assert.False(Error(await Mcp(token, "get_profile")));
+        using var revoke = await client.PostAsync("/oauth/revoke", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", "mindspace-chatgpt" }, { "token", rotated.GetProperty("refresh_token").GetString()! } })); Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token); using var denied = await client.GetAsync("/mcp"); Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        using var expired = await Refresh(rotated.GetProperty("refresh_token").GetString()!); Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+    }
+    [Fact]
+    public async Task Revocation_is_owned_by_the_account_and_immediate()
+    {
+        using var exchange = await Exchange(await Code()); var tokens = await exchange.Content.ReadFromJsonAsync<JsonElement>(); User("alice"); var grants = await client.GetFromJsonAsync<JsonElement>("/api/oauth/connections"); var id = grants[0].GetProperty("id").GetGuid();
+        User("bob"); var bob = await client.GetFromJsonAsync<JsonElement>("/api/oauth/connections"); Assert.Equal(0, bob.GetArrayLength()); await client.DeleteAsync("/api/oauth/connections/" + id);
+        Assert.False(Error(await Mcp(tokens.GetProperty("access_token").GetString()!, "get_profile")));
+        User("alice"); await client.DeleteAsync("/api/oauth/connections/" + id); client.DefaultRequestHeaders.Authorization = new("Bearer", tokens.GetProperty("access_token").GetString()); using var denied = await client.GetAsync("/mcp"); Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
+
+    [Fact]
+    public async Task Selected_vaults_are_an_additional_boundary_even_for_the_owner()
+    {
+        var personal = await Vault("alice");
+        using var created = await client.PostAsJsonAsync("/api/vaults", new { name = "Unapproved" }); created.EnsureSuccessStatusCode();
+        var hidden = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("name").GetString()!;
+        using var exchange = await Exchange(await Code()); var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(token, "list_files", new { vault = hidden })));
+        var listed = (await Mcp(token, "list_vaults")).ToString(); Assert.Contains(personal.name, listed); Assert.DoesNotContain(hidden, listed);
+    }
+    [Fact]
+    public async Task Shared_viewer_cannot_write_and_membership_revocation_is_rechecked()
+    {
+        var owner = await Vault("alice"); User("alice");
+        using var invite = await client.PostAsJsonAsync("/api/vault/sharing/invites", new { vault = owner.name, email = "bob@example.test", role = "viewer" }); invite.EnsureSuccessStatusCode();
+        var inviteCode = (await invite.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+        User("bob"); using var accepted = await client.PostAsJsonAsync("/api/vault/sharing/accept", new { code = inviteCode }); accepted.EnsureSuccessStatusCode();
+        using var approval = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = Request(), vaultIds = new[] { owner.id } }); approval.EnsureSuccessStatusCode();
+        var uri = (await approval.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("redirect").GetString()!;
+        var code = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(uri).Query)["code"].ToString();
+        using var exchange = await Exchange(code); var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token, "list_files", new { vault = owner.name })));
+        Assert.True(Error(await Mcp(token, "create_note", new { vault = owner.name, path = "Forbidden.md", content = "No" })));
+        User("alice"); using var removed = await client.DeleteAsync("/api/vault/sharing/members/bob?vault=" + owner.name); removed.EnsureSuccessStatusCode();
+        Assert.True(Error(await Mcp(token, "list_files", new { vault = owner.name })));
+    }
+    [Fact]
+    public async Task Tool_catalog_has_complete_file_database_sharing_and_profile_contracts()
+    {
+        using var exchange = await Exchange(await Code()); var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list" }) }; request.Headers.Authorization = new("Bearer", token); request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        using var reply = await client.SendAsync(request); reply.EnsureSuccessStatusCode(); var raw = await reply.Content.ReadAsStringAsync(); var json = raw.Contains("data:") ? raw.Split('\n').First(x => x.StartsWith("data:"))[5..].Trim() : raw;
+        var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
+        foreach (var name in new[] { "read_file", "write_file", "delete_file", "move_file", "export_vault", "import_vault_zip", "get_vault_snapshot", "get_vault_changes", "read_database", "write_database", "create_database", "update_database_item", "query_database", "export_database_csv", "import_database_csv", "read_inline_fields", "evaluate_formula", "get_profile", "list_vault_sharing", "invite_vault_member", "accept_vault_invitation", "remove_vault_member", "revoke_vault_invitation", "list_connections", "disconnect_connection", "disconnect_current_connection", "list_server_tokens", "create_server_token", "revoke_server_token" }) Assert.Contains(tools, t => t.GetProperty("name").GetString() == name);
+        var profile = tools.Single(t => t.GetProperty("name").GetString() == "get_profile"); Assert.True(profile.GetProperty("_meta").GetProperty("openai/profile").GetBoolean());
+        Assert.Empty(profile.GetProperty("inputSchema").GetProperty("properties").EnumerateObject()); Assert.Equal("object", profile.GetProperty("outputSchema").GetProperty("type").GetString());
+        var formula = await Mcp(token, "evaluate_formula", new { expression = "2 + 3" }); Assert.False(Error(formula));
+    }
+
+    [Fact] public async Task Expired_credentials_and_concurrent_replays_are_rejected(){
+        var code=await Code();var results=await Task.WhenAll(Exchange(code),Exchange(code));Assert.Single(results,r=>r.StatusCode==HttpStatusCode.OK);Assert.Single(results,r=>r.StatusCode==HttpStatusCode.BadRequest);
+        var tokens=await results.Single(r=>r.IsSuccessStatusCode).Content.ReadFromJsonAsync<JsonElement>();var token=tokens.GetProperty("access_token").GetString()!;
+        using(var scope=factory.Services.CreateScope()){var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();await db.OAuthGrants.ExecuteUpdateAsync(s=>s.SetProperty(g=>g.AccessExpiresAt,DateTimeOffset.UtcNow.AddMinutes(-1)).SetProperty(g=>g.RefreshExpiresAt,DateTimeOffset.UtcNow.AddMinutes(-1)));}
+        client.DefaultRequestHeaders.Authorization=new("Bearer",token);using var denied=await client.GetAsync("/mcp");Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
+        using var refreshed=await Refresh(tokens.GetProperty("refresh_token").GetString()!);Assert.Equal(HttpStatusCode.BadRequest,refreshed.StatusCode);
+        foreach(var result in results)result.Dispose();
+    }
+
+    [Fact] public async Task Expanded_tools_create_evaluate_and_conflict_check_saved_content(){
+        using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"create_database",new{path="Trips.database.json",name="Trips"})));
+        var read=await Mcp(token,"read_database",new{path="Trips.database.json"});Assert.False(Error(read));
+        var document=read.GetProperty("result").GetProperty("structuredContent").GetProperty("result");var revision=document.GetProperty("revision").GetInt64();
+        Assert.False(Error(await Mcp(token,"update_database_item",new{path="Trips.database.json",collection="properties",id="price",expected_revision=revision,item_json="{\"id\":\"price\",\"name\":\"Price\",\"type\":\"number\"}"})));
+        Assert.True(Error(await Mcp(token,"update_database_item",new{path="Trips.database.json",collection="properties",id="price",expected_revision=revision,item_json="{\"id\":\"price\",\"name\":\"Price\",\"type\":\"text\"}"})));
+        Assert.False(Error(await Mcp(token,"query_database",new{path="Trips.database.json"})));
+        Assert.False(Error(await Mcp(token,"write_file",new{path="Media/test.bin",base64="AQIDBA==",content_type="application/octet-stream"})));
+        Assert.Contains("AQIDBA==",(await Mcp(token,"read_file",new{path="Media/test.bin"})).ToString());
+        Assert.True(Error(await Mcp(token,"delete_file",new{path="Media/test.bin",confirm=false})));
+        Assert.False(Error(await Mcp(token,"delete_file",new{path="Media/test.bin",confirm=true})));
+    }
+    public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
+    private sealed class Identity : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) { var raw = request.Headers.Authorization?.Parameter ?? ""; var subject = raw.Contains("bob") ? "bob" : "alice"; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { subject, email = subject + "@example.test", name = subject, expiresAt = DateTimeOffset.UtcNow.AddHours(1) }) }); }
+    }
+}

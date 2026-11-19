@@ -1,4 +1,5 @@
 import { Component, DestroyRef, ElementRef, HostListener, inject, input, output, signal, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { IconComponent } from './icon.component';
 import { VaultService } from './vault.service';
@@ -16,6 +17,7 @@ import { VaultService } from './vault.service';
       @if (open()) {
         <div id="profile-panel" class="profile-panel">
           <p>{{ auth.account() ? 'Mindspace account' : 'Server token' }}</p>
+          @if (auth.account()) { <button type="button" [disabled]="busy()" (click)="openConnections()">Connected apps</button> }
           <button type="button" [disabled]="busy()" (click)="signOut()">
             <app-icon name="logout" />
             {{ busy() ? 'Signing out…' : 'Sign out' }}
@@ -46,6 +48,7 @@ import { VaultService } from './vault.service';
       box-shadow: var(--shadow);
     }
     .profile-panel p { margin: 0; padding: 7px 9px; color: var(--muted); font-size: 0.8rem; }
+    .profile-panel a { display:block; padding:9px; color:var(--ink); text-decoration:none; border-radius:6px; }
     .profile-panel button {
       display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px;
       padding: 6px 9px; text-align: start; border-radius: 6px;
@@ -57,6 +60,8 @@ import { VaultService } from './vault.service';
 export class ProfileMenuComponent {
   readonly mobile = input(false);
   readonly signedOut = output<void>();
+  readonly beforeNavigation = output<void>();
+  private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
   protected readonly open = signal(false);
   protected readonly busy = signal(false);
@@ -80,6 +85,17 @@ export class ProfileMenuComponent {
     event.stopPropagation();
     this.open.set(false);
     this.trigger().nativeElement.focus();
+  }
+
+  protected async openConnections(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true); this.error.set('');
+    try {
+      this.beforeNavigation.emit();
+      await this.vault.prepareNavigation();
+      await this.router.navigateByUrl('/settings/connections');
+    } catch (error) { this.error.set(error instanceof Error ? error.message : 'Could not open connected apps.'); }
+    finally { this.busy.set(false); }
   }
 
   protected async signOut(): Promise<void> {

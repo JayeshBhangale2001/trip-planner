@@ -4,6 +4,7 @@ namespace Mindspace.Infrastructure.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
     public DbSet<VaultFile> VaultFiles => Set<VaultFile>();
@@ -13,6 +14,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<OAuthGrant>(entity =>
+        {
+            entity.HasIndex(g => g.CodeHash).IsUnique();
+            entity.HasIndex(g => g.Subject);
+            entity.HasIndex(g => g.AccessHash);
+            entity.HasIndex(g => g.RefreshHash);
+        });
+
         modelBuilder.Entity<PersonalAccessToken>(entity =>
         {
             entity.HasIndex(token => token.TokenHash).IsUnique();

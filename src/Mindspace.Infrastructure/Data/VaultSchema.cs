@@ -48,6 +48,10 @@ public static class VaultSchema
 
     private static readonly string[] PostgresStatements =
     [
+        """CREATE TABLE IF NOT EXISTS "OAuthGrants" ("Id" uuid PRIMARY KEY, "Subject" text NOT NULL, "Email" text NOT NULL, "Name" text NOT NULL, "ClientId" text NOT NULL, "RedirectUri" text NOT NULL, "Resource" text NOT NULL, "Scope" text NOT NULL, "VaultIdsJson" text NOT NULL, "CodeHash" text NOT NULL UNIQUE, "Challenge" text NOT NULL, "CodeExpiresAt" timestamp with time zone NOT NULL, "CodeUsed" boolean NOT NULL, "AccessHash" text NOT NULL, "AccessExpiresAt" timestamp with time zone NOT NULL, "RefreshHash" text NOT NULL, "RefreshExpiresAt" timestamp with time zone NOT NULL, "CreatedAt" timestamp with time zone NOT NULL, "RevokedAt" timestamp with time zone NULL);""",
+        """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_AccessHash" ON "OAuthGrants" ("AccessHash");""",
+        """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_RefreshHash" ON "OAuthGrants" ("RefreshHash");""",
+        """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_Subject" ON "OAuthGrants" ("Subject");""",
         """
         CREATE TABLE IF NOT EXISTS "PersonalAccessTokens" (
             "Id" uuid NOT NULL,
