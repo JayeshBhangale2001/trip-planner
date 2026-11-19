@@ -156,7 +156,7 @@ function parseNode(value: unknown, index: number): CanvasNode {
   const kept = extra && Object.keys(extra).length ? extra : undefined;
   const withExtras = { ...base, ...(shape ? { shape } : {}), ...(kept ? { extra: kept } : {}) };
   if (type === 'text') {
-    return { ...withExtras, type, text: expectString(node['text'], `Text node ${base.id} text`) };
+    return { ...withExtras, type, text: expectText(node['text'], `Text node ${base.id} text`) };
   }
   if (type === 'file') {
     const file = expectString(node['file'], `File node ${base.id} file`);
@@ -249,6 +249,12 @@ function expectRecord(value: unknown, label: string): Record<string, unknown> {
     throw new CanvasParseError(`${label} must be an object.`);
   }
   return value as Record<string, unknown>;
+}
+
+// Empty and whitespace-only text cards are valid JSON Canvas content.
+function expectText(value: unknown, label: string): string {
+  if (typeof value !== 'string') throw new CanvasParseError(`${label} must be a string.`);
+  return value;
 }
 
 function expectString(value: unknown, label: string): string {
