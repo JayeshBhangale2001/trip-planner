@@ -69,7 +69,8 @@ async function pickNote(graph: Locator, name: string): Promise<void> {
 }
 
 async function edgePoint(path: Locator, fraction: number, offset = 0): Promise<{ x: number; y: number }> {
-  return path.evaluate((element, { fraction, offset }) => {
+  return path.evaluate(async (element, { fraction, offset }) => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const edge = element as unknown as SVGPathElement;
     const position = edge.getPointAtLength(edge.getTotalLength() * fraction).matrixTransform(edge.getScreenCTM()!);
     return { x: position.x, y: position.y + offset };
@@ -152,6 +153,8 @@ test('canvas connectors offer a forgiving target and editable labels at either z
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(view.y + view.height);
   }
 
+  // Dismiss the previous connector's floating controls before targeting the edge beneath them.
+  await canvas.locator('.canvas-viewport').press('Escape');
   const crossing = canvas.locator('path[data-edge="crossing"]');
   const other = await edgePoint(crossing, 0.82);
   await page.mouse.click(other.x + 7, other.y);

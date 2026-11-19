@@ -41,7 +41,11 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var vaultName = CleanName(name);
         if (vaultName == DefaultName)
         {
-            if (access?.Subject is { } subject) return await PersonalVaultAsync(subject, ct);
+            if (access?.Subject is { } subject) {
+                var personal = await PersonalVaultAsync(subject, ct);
+                if (access.VaultIds is not null && !access.VaultIds.Contains(personal.Id)) throw new VaultAccessDeniedException();
+                return personal;
+            }
             var legacy = await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == vaultName, ct);
             return legacy ?? await InsertAsync(vaultName, ct);
         }
@@ -51,6 +55,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
 
     public async Task<Data.Vault> RequireOwnerAsync(string? name, CancellationToken ct)
     {
+        access?.RequireScope("vault:manage");
         var vault = await OpenAsync(name, ct);
         if (Role(vault) != "owner") throw new VaultAccessDeniedException();
         return vault;
@@ -58,6 +63,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
 
     private async Task<Data.Vault> RequireWriterAsync(string? name, CancellationToken ct)
     {
+        access?.RequireScope("vault:write");
         var vault = await OpenAsync(name, ct);
         if (Role(vault) == "viewer") throw new VaultAccessDeniedException();
         return vault;
@@ -66,10 +72,12 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     private IQueryable<Data.Vault> VisibleVaults()
     {
         var subject = access?.Subject;
-        return subject is null
+        var allowed = access?.VaultIds;
+        var visible = subject is null
             ? db.Vaults.Where(vault => vault.OwnerSubject == null)
             : db.Vaults.Where(vault => vault.OwnerSubject == subject || vault.Members.Any(member => member.Subject == subject))
                 .Include(vault => vault.Members.Where(member => member.Subject == subject));
+        return allowed is null ? visible : visible.Where(vault => allowed.Contains(vault.Id));
     }
 
     private string Role(Data.Vault vault)
@@ -81,6 +89,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var key = "personal-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subject))).ToLowerInvariant();
         var current = await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == key, ct);
         if (current is not null) return current;
+        if (access?.GrantId is not null) throw new VaultAccessDeniedException();
         try
         {
             return await InsertAsync(key, ct, "Personal");
@@ -97,7 +106,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
 
     public async Task<IReadOnlyList<VaultSummary>> ListVaultsAsync(CancellationToken ct)
     {
-        if (access?.Subject is { } subject) await PersonalVaultAsync(subject, ct);
+        if (access?.Subject is { } subject && access.GrantId is null) await PersonalVaultAsync(subject, ct);
         var vaults = await VisibleVaults().AsNoTracking().OrderBy(vault => vault.DisplayName ?? vault.Name).ToListAsync(ct);
         var counts = await db.VaultFiles.AsNoTracking()
             .Where(file => !file.IsFolder && VisibleVaults().Select(vault => vault.Id).Contains(file.VaultId))
@@ -110,8 +119,19 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
 
     public async Task<Data.Vault> CreateAsync(string name, CancellationToken ct)
     {
+        access?.RequireScope("vault:manage");
         var vaultName = ExplicitName(name);
-        if (access?.Subject is not null) return await InsertAsync($"vault-{Guid.CreateVersion7():N}", ct, vaultName);
+        if (access?.Subject is not null) {
+            var created = await InsertAsync($"vault-{Guid.CreateVersion7():N}", ct, vaultName);
+            if (access.GrantId is Guid grantId) {
+                var grant = await db.OAuthGrants.SingleAsync(g => g.Id == grantId, ct);
+                var ids = (access.VaultIds ?? []).Append(created.Id).ToArray();
+                grant.VaultIdsJson = System.Text.Json.JsonSerializer.Serialize(ids);
+                await db.SaveChangesAsync(ct);
+                access.SetActor(new Actor(Guid.Empty, "", false, access.Subject, access.Email, grantId, access.Scope, ids));
+            }
+            return created;
+        }
         RejectReservedKey(vaultName);
         if (await db.Vaults.AnyAsync(item => item.Name == vaultName, ct)) throw new VaultExistsException(vaultName);
         return await InsertAsync(vaultName, ct);

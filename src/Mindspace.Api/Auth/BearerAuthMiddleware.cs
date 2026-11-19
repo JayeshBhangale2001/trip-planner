@@ -1,10 +1,11 @@
 using Mindspace.Infrastructure.Auth;
+using Mindspace.Api.OAuth;
 
 namespace Mindspace.Api.Auth;
 
 public sealed class BearerAuthMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, TokenService tokens, SharedAuthApi sharedAuth, VaultAccessContext access)
+    public async Task InvokeAsync(HttpContext context, TokenService tokens, SharedAuthApi sharedAuth, VaultAccessContext access, OAuthService oauth)
     {
         var path = context.Request.Path;
         var requiresAuth = path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp");
@@ -22,7 +23,13 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
         }
 
         Actor? actor;
-        if (sharedAuth.Enabled && !tokens.IsConfiguredAdmin(raw) && raw.StartsWith("eyJ", StringComparison.Ordinal) && raw.Count(ch => ch == '.') == 2)
+        if (raw.StartsWith("mso_", StringComparison.Ordinal) && !tokens.IsConfiguredAdmin(raw))
+        {
+            // Delegated tokens are only valid for MCP; never for web APIs or consent.
+            if (!path.StartsWithSegments("/mcp") || !context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) { await Deny(context); return; }
+            actor = await oauth.Resolve(raw, context.RequestAborted);
+        }
+        else if (sharedAuth.Enabled && !tokens.IsConfiguredAdmin(raw) && raw.StartsWith("eyJ", StringComparison.Ordinal) && raw.Count(ch => ch == '.') == 2)
         {
             if (!context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
@@ -75,7 +82,9 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
     private static async Task Deny(HttpContext context)
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        context.Response.Headers.WWWAuthenticate = "Bearer";
+        var oauth = context.RequestServices.GetRequiredService<OAuthService>();
+        context.Response.Headers.WWWAuthenticate = context.Request.Path.StartsWithSegments("/mcp") && oauth.Enabled
+            ? $"Bearer resource_metadata=\"{oauth.Issuer}/.well-known/oauth-protected-resource\"" : "Bearer";
         await context.Response.WriteAsJsonAsync(new { title = "A bearer token is required.", status = 401 });
     }
 }

@@ -30,16 +30,31 @@ public static class McpJson
 
     public static IMcpServerBuilder AddVaultTools(this IMcpServerBuilder builder)
     {
-        foreach (var method in typeof(VaultTools).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        foreach (var method in new[] { typeof(VaultTools), typeof(AccountTools), typeof(FileTools), typeof(DatabaseTools) }.SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)))
         {
             if (method.GetCustomAttribute<McpServerToolAttribute>() is null) continue;
             var captured = method;
             builder.Services.AddSingleton<McpServerTool>(services =>
-                McpServerTool.Create(
+            {
+                var options = ToolOptions(services);
+                var attribute = captured.GetCustomAttribute<McpServerToolAttribute>()!;
+                var management = new[] { "create_vault", "rename_vault", "delete_vault", "list_vault_sharing", "invite_vault_member", "accept_vault_invitation", "revoke_vault_invitation", "remove_vault_member", "disconnect_connection" }.Contains(attribute.Name);
+                var scope = management ? "vault:manage" : attribute.ReadOnly || attribute.Name == "disconnect_current_connection" ? "vault:read" : "vault:write";
+                options.Meta = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["securitySchemes"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["type"] = "oauth2",
+                        ["scopes"] = scope == "vault:read" ? new System.Text.Json.Nodes.JsonArray("vault:read") : new System.Text.Json.Nodes.JsonArray("vault:read", scope)
+                    })
+                };
+                if (captured.Name == "GetProfile") options.Meta["openai/profile"] = true;
+                return McpServerTool.Create(
                     captured,
-                    static (RequestContext<CallToolRequestParams> context) =>
-                        ActivatorUtilities.CreateInstance<VaultTools>(context.Services!),
-                    ToolOptions(services)));
+                    (RequestContext<CallToolRequestParams> context) =>
+                        ActivatorUtilities.CreateInstance(context.Services!, captured.DeclaringType!),
+                    options);
+            });
         }
 
         return builder;

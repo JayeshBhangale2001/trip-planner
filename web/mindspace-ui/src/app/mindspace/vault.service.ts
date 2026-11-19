@@ -351,6 +351,10 @@ export class VaultService {
     return dest;
   }
 
+  async prepareNavigation(): Promise<void> {
+    await this.saveBeforeLeaving('Save or resolve unsaved changes before opening connected apps.');
+  }
+
   async signOut(): Promise<void> {
     await this.saveBeforeLeaving('Save or resolve unsaved changes before signing out.');
     localStorage.removeItem(storageKeys.LAST_VAULT);

@@ -162,6 +162,19 @@ Canvas features:
 - Relative Markdown links resolve from the current note; bare names retain vault-wide lookup. Folder breadcrumbs open a keyboard-accessible list of immediate children. The workspace breadcrumb opens the vault root.
 - Saved server connections resume on reload; explicitly closing a workspace keeps the connection screen open until the user reconnects. Active tabs and heading URLs stay synchronized.
 
+
+## Per-user ChatGPT and MCP coverage
+
+- Preserve the shared Tandem account directory and account IDs. Mindspace hosts a dedicated OAuth delegation layer backed by its own Postgres table rather than modifying Tandem's signing keys, tokens or deployments. This adapts the earlier proposal to avoid coupling two production releases.
+- One configured public client ID is reused for all users, with exact HTTPS redirect allowlists and authorization-code/S256 PKCE. Pre-registered clients match the existing Tandem setup; DCR/CIMD are not advertised.
+- No vault is selected by default. Read scope is required; write and management remain separate and never override sharing roles. A newly created vault is added to the creating management grant; joining an invitation does not automatically expand it.
+- Expose all existing saved-content/account API operations through MCP. Pages, blocks, covers and embeds retain Markdown/frontmatter; complete database definitions support every stored view/property/template feature. Browser-local navigation, themes and pointer state are not remote-controlled. Password/verification/initial consent remain real-user flows.
+- Database/formula/inline-field behavior is shared with the frontend using a generated, bounded interpreter bundle, without a Node production dependency or CLR/network/filesystem access.
+- Keep legacy server tokens separate and enforce server-administrator checks on token administration. Private account connections never receive administrator access.
+- Leave runtime OAuth disabled until a canonical public URL and the actual ChatGPT callback are configured. Real production sign-in and ChatGPT linking require that deployment setup; synthetic tests do not assert they occurred.
+- The connector regression uncovered during this work is fixed by measuring its rendered toolbar size. No canvas document schema or stored data changes.
+- Shared-auth account offboarding is not yet pushed into this separate grant store. Document the need to revoke grants on account disable/deletion rather than claiming immediate directory-wide revocation.
+
 ## Blank canvas text cards
 
 - Empty and whitespace-only text are valid JSON Canvas strings and must round-trip unchanged. Required IDs, file paths and URLs remain non-empty.

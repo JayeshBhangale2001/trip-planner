@@ -251,7 +251,7 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
         } @else if (!useConnectorDock()) {
           @if (selectedConnector(); as connector) {
             @if (connectorToolbarPosition(); as position) {
-              <div class="canvas-connector-toolbar" [style.left.px]="position.x" [style.top.px]="position.y">
+              <div #connectorToolbar class="canvas-connector-toolbar" [style.left.px]="position.x" [style.top.px]="position.y">
                 <ng-container *ngTemplateOutlet="connectorControls; context: { $implicit: connector }" />
               </div>
             }
@@ -441,6 +441,8 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   private readonly cardEditors = viewChildren(EditorComponent);
   private readonly viewport = viewChild<ElementRef<HTMLElement>>('viewport');
   private readonly finder = viewChild<ElementRef<HTMLInputElement>>('finder');
+  private readonly connectorToolbar = viewChild<ElementRef<HTMLElement>>('connectorToolbar');
+  private readonly connectorToolbarSize = signal({ w: 330, h: 96 });
   private readonly connectorLabel = viewChild<ElementRef<HTMLInputElement>>('connectorLabel');
   private readonly origin = `canvas:${crypto.randomUUID()}`;
   protected readonly doc = signal<CanvasFile>({ nodes: [], edges: [] });
@@ -556,8 +558,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     const point = this.selectedEdgePoint();
     if (!point) return null;
     const { w, h } = this.viewSize();
-    const toolbarWidth = 330;
-    const toolbarHeight = 46;
+    const { w: toolbarWidth, h: toolbarHeight } = this.connectorToolbarSize();
     return {
       x: Math.max(8, Math.min(point.x - toolbarWidth / 2, w - toolbarWidth - 8)),
       y: Math.max(8, Math.min(point.y > toolbarHeight + 16 ? point.y - toolbarHeight - 8 : point.y + 18, h - toolbarHeight - 8))
@@ -581,6 +582,15 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }));
 
   constructor() {
+    effect(onCleanup => {
+      const toolbar = this.connectorToolbar()?.nativeElement;
+      if (!toolbar) return;
+      const measure = () => this.connectorToolbarSize.set({ w: toolbar.offsetWidth, h: toolbar.offsetHeight });
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(toolbar);
+      onCleanup(() => observer.disconnect());
+    });
     effect(() => {
       const path = this.path();
       const text = this.vault.text(path);

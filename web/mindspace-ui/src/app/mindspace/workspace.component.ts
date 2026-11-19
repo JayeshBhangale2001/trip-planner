@@ -179,7 +179,7 @@ interface ToastNote {
                     <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                   </div>
                   @if (last && vault.kind() === 'server') {
-                    <app-profile-menu (signedOut)="closeVault()" />
+                    <app-profile-menu (beforeNavigation)="saveAll()" (signedOut)="closeVault()" />
                   }
                 </div>
                 @if (fileTab(pane); as file) {

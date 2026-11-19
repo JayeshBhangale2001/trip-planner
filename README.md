@@ -170,7 +170,7 @@ Free-plan limits still apply: the web service sleeps after about 15 minutes with
 
 ## Connect an assistant
 
-The MCP endpoint is Streamable HTTP at `https://<your-host>/mcp`. Send `Authorization: Bearer <token>`.
+The MCP endpoint is Streamable HTTP at `https://<your-host>/mcp`. **ChatGPT uses per-user OAuth account linking**, vault consent, scoped access and revocable rotating credentials. See [ChatGPT setup and the complete 51-tool coverage guide](docs/CHATGPT.md). Manual MCP clients can continue to send `Authorization: Bearer <token>` for their supported token type.
 
 The server name is `mindspace`. Tools:
 
@@ -186,7 +186,7 @@ curl -sS https://<host>/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Grok, Cursor, Claude, and ChatGPT each take the same remote MCP URL and bearer header. Refresh the connector after this change so the tool list updates.
+Use the same remote MCP URL in supported clients. ChatGPT discovers OAuth from the endpoint; it does not use a custom pasted server-token header. Existing server-token clients retain legacy vault access. Refresh existing connections to discover the expanded file, database, sharing and account tools.
 
 ## Layout
 
