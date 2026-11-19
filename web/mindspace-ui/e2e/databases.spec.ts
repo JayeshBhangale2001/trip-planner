@@ -97,6 +97,7 @@ async function setup(page: Page, mobile: boolean) {
     return route.fulfill({ json: {} });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
   if (mobile) {
     await page.getByTestId('server-url').fill('http://127.0.0.1:4321');
     await page.getByTestId('access-token').fill('test-token');

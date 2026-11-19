@@ -41,22 +41,13 @@ interface TreeRow {
   imports: [AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
-      <section class="mobile-app setup" data-testid="mobile-setup">
-        <p class="kicker">Mindspace</p>
-        <h1 data-testid="setup-title">Connect your vault.</h1>
-        <p class="lede">The notes stay on your server. This phone only keeps the address and the access token.</p>
-        <form (submit)="saveSetup($event)">
-          <label for="server-url">Server URL</label>
-          <input id="server-url" name="url" (input)="accountServer.set($any($event.target).value)" type="url" inputmode="url" autocomplete="url" required [value]="accountDefaultServer()" data-testid="server-url" />
-          <label for="access-token">Access token</label>
-          <input id="access-token" name="token" type="password" autocomplete="current-password" required [value]="auth.token()" data-testid="access-token" />
-          <button type="submit" class="primary" data-testid="save-setup" [disabled]="vault.loading()">{{ vault.loading() ? 'Connecting…' : 'Continue' }}</button>
-        </form>
-        <app-account-sign-in [endpoint]="config.accountEndpoint(accountServer() || accountDefaultServer())" (signedIn)="openAccountVault()" />
-        @if (formError()) {
-          <p class="error" role="alert">{{ formError() }}</p>
-        }
-        <button type="button" class="quiet-btn" data-testid="try-welcome" (click)="tryWelcome()" [disabled]="vault.loading()">Try the Welcome vault on this device</button>
+      <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
+        <app-account-sign-in [serverUrl]="accountDefaultServer()" [connectAccount]="openAccountVault" [connectToken]="connectServerToken">
+          <div class="sign-in-local-actions">
+            <button type="button" class="sign-in-local-action" data-testid="try-welcome" (click)="tryWelcome()" [disabled]="vault.loading()">Try the Welcome vault</button>
+          </div>
+          @if (formError()) { <p class="error" role="alert">{{ formError() }}</p> }
+        </app-account-sign-in>
       </section>
     } @else {
       <div class="mobile-app" [attr.data-screen]="screen()" data-testid="mobile-app">
@@ -373,7 +364,6 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly expanded = signal<Set<string>>(new Set());
   protected readonly query = signal('');
   protected readonly formError = signal('');
-  protected readonly accountServer = signal('');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly recents = signal<string[]>([]);
   protected readonly newSheet = signal(false);
@@ -518,34 +508,35 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     return isNativeApp() || this.config.configured() ? this.config.url() : location.origin;
   }
 
-  protected async openAccountVault(): Promise<void> {
-    await this.config.useAccountServer(this.accountServer() || this.accountDefaultServer());
+  protected readonly openAccountVault = async (server: string): Promise<void> => {
+    await this.config.useAccountServer(server);
     const route = this.route.snapshot.paramMap.get('vault');
     await this.vault.openServer(route || DEFAULT_VAULT);
     if (!this.vault.ready() && route && route !== DEFAULT_VAULT) await this.vault.openServer(DEFAULT_VAULT);
-    if (!this.vault.ready()) {
-      this.formError.set(this.vault.error() || 'Could not open your personal vault.');
-      return;
-    }
+    if (!this.vault.ready()) throw new Error(this.vault.error() || 'Could not open your personal vault.');
     this.formError.set('');
     this.syncRoute();
-  }
+  };
+
+  protected readonly connectServerToken = async (token: string, server: string): Promise<void> => {
+    const problem = await this.config.save(server, token);
+    if (problem) throw new Error(problem);
+    await this.vault.openServer(localStorage.getItem(storageKeys.LAST_VAULT) || DEFAULT_VAULT);
+    if (!this.vault.ready()) throw new Error(this.vault.error() || 'Could not reach that server.');
+    this.formError.set('');
+    this.syncRoute();
+  };
 
   protected async saveSetup(event: Event): Promise<void> {
     event.preventDefault();
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     const data = new FormData(form);
-    const problem = await this.config.save(String(data.get('url') ?? ''), String(data.get('token') ?? ''));
-    this.formError.set(problem);
-    if (problem) return;
-    await this.vault.openServer(localStorage.getItem(storageKeys.LAST_VAULT) || DEFAULT_VAULT);
-    if (!this.vault.ready()) {
-      this.formError.set(this.vault.error() || 'Could not reach that server.');
-      return;
+    try {
+      await this.connectServerToken(String(data.get('token') ?? ''), String(data.get('url') ?? ''));
+    } catch (error) {
+      this.formError.set(error instanceof Error ? error.message : 'Could not reach that server.');
     }
-    this.formError.set('');
-    this.syncRoute();
   }
 
   protected async tryWelcome(): Promise<void> {

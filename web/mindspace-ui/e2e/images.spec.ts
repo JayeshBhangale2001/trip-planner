@@ -19,8 +19,9 @@ for (const mobile of [false, true]) {
       ...paths.map(path => ({ path, kind: 'file', revision: 1, size: 1000 }))
     ];
     await page.route('**/api/**', async route => {
-      expect(route.request().headers()['authorization']).toBe('Bearer image-test-token');
       const u = new URL(route.request().url());
+      if (u.pathname === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+      expect(route.request().headers()['authorization']).toBe('Bearer image-test-token');
       if (u.pathname === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
       if (u.pathname === '/api/vaults') return route.fulfill({ json: [{ id: 'test', name: 'Mindspace', revision: 1, files: files.length }] });
       if (u.pathname === '/api/vault/snapshot') return route.fulfill({ json: { id: 'test', name: 'Mindspace', revision: 1, files } });
@@ -33,6 +34,7 @@ for (const mobile of [false, true]) {
       }
       throw new Error(`Unexpected API request: ${u.pathname}`);
     });
+    await page.getByRole('button', { name: 'Use a server token', exact: true }).click();
     if (mobile) {
       await page.getByTestId('server-url').fill('http://127.0.0.1:4321');
       await page.getByTestId('access-token').fill('image-test-token');

@@ -15,7 +15,7 @@ import { VaultService } from './vault.service';
       </button>
       @if (open()) {
         <div id="profile-panel" class="profile-panel">
-          <p>{{ auth.account() ? 'Tandem account' : 'Server token' }}</p>
+          <p>{{ auth.account() ? 'Mindspace account' : 'Server token' }}</p>
           <button type="button" [disabled]="busy()" (click)="signOut()">
             <app-icon name="logout" />
             {{ busy() ? 'Signing out…' : 'Sign out' }}
