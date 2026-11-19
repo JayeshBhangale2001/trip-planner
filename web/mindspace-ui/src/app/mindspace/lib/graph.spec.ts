@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGraph,
   filterGraph,
+  graphDistances,
+  graphHighlight,
   labelAlpha,
   localGraph,
   matchesGroup,
@@ -269,3 +271,51 @@ function openFilter() {
     showOrphans: true
   };
 }
+
+describe('graph levels and selection highlights', () => {
+  const model = buildGraph(texts({
+    'Root.md': '[[B]] [[A]] #shared',
+    'A.md': '[[C]] [[B]]',
+    'B.md': '[[C]] [[D]]',
+    'C.md': '[[Root]]',
+    'D.md': 'An endpoint',
+    'Backlink.md': '[[Root]]',
+    'Disconnected.md': '#shared [[Missing]]'
+  }));
+  const outgoing = { incoming: false, outgoing: true };
+  const key = ({ source, target }: { source: string; target: string }) => `${source}>${target}`;
+
+  it('keeps shortest levels in cycles and chooses equal-length routes by path', () => {
+    const distance = graphDistances(model, 'Root.md', outgoing);
+    expect(Object.fromEntries(distance.levels)).toEqual({
+      'Root.md': 0, 'A.md': 1, 'B.md': 1, 'C.md': 2, 'D.md': 2
+    });
+    expect(distance.parents.get('C.md')?.node).toBe('A.md');
+    const both = graphDistances(model, 'Root.md', { incoming: true, outgoing: true });
+    expect(both.levels.get('C.md')).toBe(1);
+    expect(both.levels.get('Backlink.md')).toBe(1);
+    expect(both.levels.has('Disconnected.md')).toBe(false);
+  });
+
+  it('respects traversal direction, depth and removed links', () => {
+    const near = graphDistances(model, 'Root.md', outgoing, 1);
+    expect(near.levels.has('C.md')).toBe(false);
+    const backward = graphDistances(model, 'Root.md', { incoming: true, outgoing: false }, 1);
+    expect([...backward.levels.keys()]).toEqual(['Root.md', 'Backlink.md', 'C.md']);
+    const filtered = { ...model, links: model.links.filter((edge) => edge.target !== 'C.md') };
+    expect(graphDistances(filtered, 'Root.md', outgoing).levels.has('C.md')).toBe(false);
+  });
+
+  it('highlights existing peer links, the selected note’s next-level links and its trace independently', () => {
+    const distances = graphDistances(model, 'Root.md', outgoing);
+    const all = graphHighlight(model, distances, 'A.md', { sameLevel: true, nextLevel: true, trace: true });
+    expect([...all.nodes].sort()).toEqual(['A.md', 'B.md', 'C.md', 'Root.md']);
+    expect([...all.links].map(key).sort()).toEqual(['A.md>B.md', 'A.md>C.md', 'Root.md>A.md']);
+    expect([...all.trace].map(key)).toEqual(['Root.md>A.md']);
+    const traceOnly = graphHighlight(model, distances, 'C.md', { sameLevel: false, nextLevel: false, trace: true });
+    expect([...traceOnly.links].map(key)).toEqual(['A.md>C.md', 'Root.md>A.md']);
+    const unconnected = graphHighlight(model, distances, 'Disconnected.md', { sameLevel: true, nextLevel: true, trace: true });
+    expect([...unconnected.nodes]).toEqual(['Disconnected.md']);
+    expect(unconnected.links.size).toBe(0);
+  });
+});

@@ -46,6 +46,12 @@ interface Link {
   color: string;
 }
 
+interface BranchFocus {
+  id: string;
+  folds: Set<string>;
+  viewport: { x: number; y: number; scale: number };
+}
+
 interface Gesture {
   kind: 'pan' | 'node';
   id: string;
@@ -68,6 +74,11 @@ const ROOT_COLOR = '#8b909a';
         <span class="quiet mind-title">{{ stem(path()) }}</span>
         <button type="button" class="icon-btn" title="Fit to view" (click)="fit()"><app-icon name="scan" /></button>
         <button type="button" class="icon-btn" title="Centre on the selected node" (click)="centre()"><app-icon name="focus" /></button>
+        @if (branchFocus()) {
+          <button type="button" class="view-control" (click)="showAllBranches()">Show all</button>
+        } @else {
+          <button type="button" class="view-control" (click)="focusBranch()">Focus branch</button>
+        }
         <button type="button" class="icon-btn" title="Zoom in" (click)="zoom(1.15)"><app-icon name="zoom-in" /></button>
         <button type="button" class="icon-btn" title="Zoom out" (click)="zoom(1 / 1.15)"><app-icon name="zoom-out" /></button>
         <button type="button" class="icon-btn" title="Expand all branches" (click)="expandAll()"><app-icon name="chevrons" /></button>
@@ -94,12 +105,13 @@ const ROOT_COLOR = '#8b909a';
       >
         <g class="mind-camera" [style.transform]="'translate(' + panX() + 'px, ' + panY() + 'px) scale(' + scale() + ')'">
           @for (link of links(); track link.id) {
-            <path [attr.d]="linkPath(link)" class="mind-link" [attr.stroke]="link.color" />
+            <path [attr.d]="linkPath(link)" class="mind-link" [class.is-muted]="!inFocusedBranch(link.from) || !inFocusedBranch(link.to)" [attr.stroke]="link.color" />
           }
           @for (box of flat(); track box.id) {
             <g
               class="mind-node"
               [class.is-selected]="box.id === selected()"
+              [class.is-muted]="!inFocusedBranch(box.id)"
               [class.is-drop]="box.id === dropTarget()"
               [attr.transform]="'translate(' + xOf(box) + ' ' + yOf(box) + ')'"
               [attr.data-id]="box.id"
@@ -156,6 +168,7 @@ export class MindMapComponent implements OnDestroy {
   protected readonly levels = [1, 2, 3, 4, 5, 6];
   protected readonly collapsed = signal<Set<string>>(new Set());
   protected readonly selected = signal('root');
+  protected readonly branchFocus = signal<BranchFocus | null>(null);
   protected readonly scale = signal(1);
   protected readonly panX = signal(48);
   protected readonly panY = signal(48);
@@ -166,7 +179,23 @@ export class MindMapComponent implements OnDestroy {
   protected readonly anim = signal(1);
 
   private readonly tree = computed(() => buildMindMap(this.vault.text(this.path()), stem(this.path())));
-  private readonly laid = computed(() => layoutTree(this.tree(), this.collapsed(), 0, ROOT_COLOR, '', this.platform.mobile()));
+  private readonly visibleFolds = computed(() => this.branchFocus()?.folds ?? this.collapsed());
+  private readonly focusedNodes = computed(() => {
+    const focus = this.branchFocus();
+    if (!focus) return null;
+    const tree = this.tree();
+    const selected = findMindNode(tree, focus.id);
+    if (!selected) return null;
+    const nodes = new Set<string>();
+    const addBranch = (node: MindNode) => {
+      nodes.add(node.id);
+      for (const child of node.children) addBranch(child);
+    };
+    addBranch(selected);
+    for (let parent = findParent(tree, selected.id); parent; parent = findParent(tree, parent.id)) nodes.add(parent.id);
+    return nodes;
+  });
+  private readonly laid = computed(() => layoutTree(this.tree(), this.visibleFolds(), 0, ROOT_COLOR, '', this.platform.mobile()));
   protected readonly flat = computed(() => flatten(this.laid()));
   protected readonly links = computed(() => linksOf(this.laid()));
   protected readonly html = computed(() => {
@@ -199,6 +228,7 @@ export class MindMapComponent implements OnDestroy {
       untracked(() => {
         if (this.foldKeyLoaded === key) return;
         this.foldKeyLoaded = key;
+        this.branchFocus.set(null);
         this.collapsed.set(readFolds(key));
         this.fittedFor = '';
       });
@@ -212,6 +242,8 @@ export class MindMapComponent implements OnDestroy {
       const path = this.path();
       untracked(() => {
         if (!findMindNode(built, this.selected())) this.selected.set(built.id);
+        const focus = this.branchFocus();
+        if (focus && !findMindNode(built, focus.id)) this.showAllBranches();
         if (this.fittedFor === path) return;
         this.fittedFor = path;
         queueMicrotask(() => this.fit());
@@ -238,9 +270,9 @@ export class MindMapComponent implements OnDestroy {
       const svg = this.svgEl()?.nativeElement;
       if (!request || request.path !== path || !svg) return;
       const node = nodeAtLine(this.tree(), request.line);
-      if (!node) return;
+      if (!node || !untracked(() => this.inFocusedBranch(node.id))) return;
       this.selected.set(node.id);
-      queueMicrotask(() => this.centreOn(node.id, false, true));
+      queueMicrotask(() => this.ensureNodeVisible(node.id));
     });
     effect((onCleanup) => {
       const svg = this.svgEl()?.nativeElement;
@@ -251,7 +283,8 @@ export class MindMapComponent implements OnDestroy {
         if (width === svg.clientWidth && height === svg.clientHeight) return;
         width = svg.clientWidth;
         height = svg.clientHeight;
-        this.centreOn(this.selected(), false, true);
+        if (this.branchFocus()) this.fit();
+        else this.ensureNodeVisible(this.selected());
       });
       observer.observe(svg);
       onCleanup(() => observer.disconnect());
@@ -264,9 +297,9 @@ export class MindMapComponent implements OnDestroy {
       const node = nodeAtLine(built, cursor.line);
       if (!node) return;
       untracked(() => {
-        if (this.holdCursor || this.selected() === node.id) return;
+        if (this.holdCursor || this.selected() === node.id || !this.inFocusedBranch(node.id)) return;
         this.selected.set(node.id);
-        this.centreOn(node.id, false);
+        this.ensureNodeVisible(node.id);
       });
     });
   }
@@ -308,16 +341,48 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected foldLabel(box: Box): string {
-    return this.collapsed().has(box.id) ? String(box.descendants) : '–';
+    return this.visibleFolds().has(box.id) ? String(box.descendants) : '–';
   }
 
   protected zoom(factor: number): void {
     this.scale.update((value) => clamp(value * factor));
   }
 
+  protected inFocusedBranch(id: string): boolean {
+    return this.focusedNodes()?.has(id) ?? true;
+  }
+
+  protected focusBranch(): void {
+    const tree = this.tree();
+    const id = this.selected();
+    if (!findMindNode(tree, id)) return;
+    const folds = new Set(this.collapsed());
+    folds.delete(id);
+    for (let parent = findParent(tree, id); parent; parent = findParent(tree, parent.id)) folds.delete(parent.id);
+    this.branchFocus.set({ id, folds, viewport: { x: this.panX(), y: this.panY(), scale: this.scale() } });
+    this.fit();
+  }
+
+  protected showAllBranches(): void {
+    const focus = this.branchFocus();
+    if (!focus) return;
+    this.branchFocus.set(null);
+    if (!this.flat().some((box) => box.id === this.selected())) {
+      const visible = new Set(this.flat().map((box) => box.id));
+      const tree = this.tree();
+      let node = findMindNode(tree, this.selected());
+      while (node && !visible.has(node.id)) node = findParent(tree, node.id);
+      this.selected.set(node?.id ?? tree.id);
+    }
+    this.glide();
+    this.panX.set(focus.viewport.x);
+    this.panY.set(focus.viewport.y);
+    this.scale.set(focus.viewport.scale);
+  }
+
   protected fit(): void {
     const svg = this.svgEl()?.nativeElement;
-    const boxes = this.flat();
+    const boxes = this.flat().filter((box) => this.inFocusedBranch(box.id));
     if (!svg || !boxes.length) return;
     const minX = Math.min(...boxes.map((box) => box.x));
     const minY = Math.min(...boxes.map((box) => box.y));
@@ -573,9 +638,11 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected onMapKey(event: KeyboardEvent): void {
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select, button, a')) return;
     const key = event.key;
-    if (key === 'ArrowDown') {
+    if (key === 'Escape' && this.branchFocus()) {
+      this.showAllBranches();
+    } else if (key === 'ArrowDown') {
       event.preventDefault();
       this.moveSibling(1);
     } else if (key === 'ArrowUp') {
@@ -657,7 +724,7 @@ export class MindMapComponent implements OnDestroy {
     const node = findMindNode(this.tree(), id);
     if (!node) return;
     this.selected.set(id);
-    this.centreOn(id, false, true);
+    this.ensureNodeVisible(id);
     const action: MindActivation = this.jumpToSource() && (linkIndex == null || linkIndex < 0)
       ? { type: 'source', line: Math.max(1, node.line), target: '', split }
       : activationForClick(node, { split, linkIndex });
@@ -769,11 +836,11 @@ export class MindMapComponent implements OnDestroy {
   private toggleId(id: string): void {
     const node = findMindNode(this.tree(), id);
     if (!node?.children.length) return;
-    this.selected.set(id);
-    const next = new Set(this.collapsed());
+    const next = new Set(this.visibleFolds());
     if (next.has(id)) next.delete(id);
     else next.add(id);
     this.setCollapsed(next);
+    if (!this.flat().some((box) => box.id === this.selected())) this.selected.set(id);
   }
 
   private moveSibling(delta: number): void {
@@ -793,7 +860,7 @@ export class MindMapComponent implements OnDestroy {
   private moveInto(): void {
     const node = findMindNode(this.tree(), this.selected());
     if (!node?.children.length) return;
-    if (this.collapsed().has(node.id)) this.toggleId(node.id);
+    if (this.visibleFolds().has(node.id)) this.toggleId(node.id);
     const first = node.children[0];
     if (first) this.select(first.id);
   }
@@ -801,7 +868,7 @@ export class MindMapComponent implements OnDestroy {
   private moveOut(): void {
     const node = findMindNode(this.tree(), this.selected());
     if (!node) return;
-    if (node.children.length && !this.collapsed().has(node.id)) {
+    if (node.children.length && !this.visibleFolds().has(node.id)) {
       this.toggleId(node.id);
       return;
     }
@@ -817,8 +884,20 @@ export class MindMapComponent implements OnDestroy {
   private isVisible(node: MindNode): boolean {
     const parent = findParent(this.tree(), node.id);
     if (!parent) return true;
-    if (this.collapsed().has(parent.id)) return false;
+    if (this.visibleFolds().has(parent.id)) return false;
     return this.isVisible(parent);
+  }
+
+  private ensureNodeVisible(id: string): void {
+    const svg = this.svgEl()?.nativeElement;
+    const box = this.flat().find((item) => item.id === id);
+    if (!svg || !box) return;
+    const scale = this.scale();
+    const x = box.x * scale + this.panX();
+    const y = box.y * scale + this.panY();
+    if (x < 8 || y < 8 || x + box.w * scale > svg.clientWidth - 8 || y + box.h * scale > svg.clientHeight - 8) {
+      this.centreOn(id, false, true);
+    }
   }
 
   private centreOn(id: string, glide: boolean, fitNode = false): void {
@@ -841,6 +920,13 @@ export class MindMapComponent implements OnDestroy {
   }
 
   private setCollapsed(next: Set<string>): void {
+    const focus = this.branchFocus();
+    if (focus) {
+      const tree = this.tree();
+      for (let parent = findParent(tree, focus.id); parent; parent = findParent(tree, parent.id)) next.delete(parent.id);
+      this.branchFocus.set({ ...focus, folds: next });
+      return;
+    }
     this.collapsed.set(next);
     if (!this.foldKeyLoaded) return;
     try {

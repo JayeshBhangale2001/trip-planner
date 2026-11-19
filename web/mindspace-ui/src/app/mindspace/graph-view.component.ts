@@ -1,8 +1,8 @@
 import { compileGraphQuery } from './lib/graph-query';
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, NgZone, OnDestroy, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, NgZone, OnDestroy, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { GraphSettingsService } from './graph-settings.service';
-import { buildGraph, labelAlpha, nodeColor, projectGraph, type DisplayModel, type DisplayNode, type GraphLink, type GraphThemeColors } from './lib/graph';
+import { buildGraph, graphDistances, graphHighlight, labelAlpha, nodeColor, projectGraph, type DisplayModel, type DisplayNode, type GraphLink, type GraphThemeColors } from './lib/graph';
 import { GraphSimulation, type ForceTuning } from './lib/graph-simulation';
 import type { GraphSections, GraphSettings } from './lib/graph-settings';
 import { PointerSession, applyPinch, pointerDistance, pointerMidpoint } from './lib/pinch';
@@ -14,6 +14,8 @@ export interface GraphOpenRequest {
   newTab: boolean;
 }
 
+const LEVEL_COLORS = ['#5274e8', '#008d82', '#b06817', '#9b58b9', '#ca5369', '#647628', '#297caf', '#a35439'];
+
 type CheckKey = 'showTags' | 'showAttachments' | 'existingFilesOnly' | 'showOrphans' | 'arrows' | 'incoming' | 'outgoing' | 'neighborLinks';
 type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'repelForce' | 'linkForce' | 'linkDistance' | 'depth';
 
@@ -22,9 +24,9 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="graph-view" data-testid="graph-view">
+    <div class="graph-view" data-testid="graph-view" (keydown.escape)="clearSelection()">
       <div class="graph-stage" #stage>
-        <canvas #surface data-testid="graph-canvas" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="up($event)" (pointerleave)="leave()"></canvas>
+        <canvas #surface data-testid="graph-canvas" (pointerdown)="down($event)" (pointermove)="move($event)" (pointerup)="up($event)" (pointercancel)="up($event)" aria-label="Note connection graph" tabindex="0" (pointerleave)="leave()"></canvas>
         @if (notice()) {
           <p class="graph-empty">{{ notice() }}</p>
         }
@@ -32,6 +34,57 @@ type RangeKey = 'textFade' | 'nodeSize' | 'linkThickness' | 'centerForce' | 'rep
           <div class="graph-timelapse" data-testid="graph-timelapse">
             <span>{{ timelapseLabel() }}</span>
             <div class="graph-timelapse-bar"><span [style.width.%]="timelapseProgress()"></span></div>
+          </div>
+        }
+        @if (model().nodes.length) {
+          <div class="graph-explorer">
+            <div class="graph-explorer-row">
+              <button type="button" class="view-control" [attr.aria-expanded]="pickerOpen()" (click)="togglePicker()">Find note</button>
+              <label class="graph-color-mode">Color
+                <select aria-label="Graph color mode" [value]="colorMode()" (change)="setColorMode($event)">
+                  <option value="levels">Levels</option>
+                  <option value="groups">Groups</option>
+                </select>
+              </label>
+            </div>
+            @if (pickerOpen()) {
+              <div class="graph-note-picker" data-testid="graph-note-picker">
+                <input #noteFinder type="search" aria-label="Find a graph note" placeholder="Note name or path"
+                  [value]="pickerQuery()" (input)="pickerQuery.set(noteFinder.value)" (keydown.enter)="openFirstMatch($event)" />
+                <div class="graph-note-results" aria-label="Matching notes">
+                  @for (note of pickerResults(); track note.id) {
+                    <button type="button" (click)="activate(note, $event.ctrlKey || $event.metaKey)">{{ note.path }}</button>
+                  } @empty { <p class="quiet">No matching notes.</p> }
+                </div>
+              </div>
+            }
+            @if (colorMode() === 'levels' && (legend().length || disconnected())) {
+              <div class="graph-level-legend" aria-label="Link distance from focus">
+                @for (level of legend(); track level) {
+                  <span><i [style.background]="levelColor(level)"></i>{{ level === 0 ? '0 · Focus' : 'Level ' + level }}</span>
+                }
+                @if (disconnected()) { <span><i class="graph-disconnected"></i>Unconnected</span> }
+              </div>
+            }
+            @if (selectedNote(); as note) {
+              <section class="graph-selection-card" aria-label="Selected graph note" data-testid="graph-selection">
+                <strong>{{ note.label }}</strong>
+                <small>{{ levelLabel(note.id) }} · {{ connectionCount(note.id) }} connections</small>
+                <div class="graph-explorer-row">
+                  @if (note.kind === 'note') {
+                    <button type="button" class="view-control" (click)="focusHere(note.id)">Focus here</button>
+                  }
+                  <button type="button" class="view-control" (click)="centerSelected(note.id)">Center</button>
+                </div>
+                @if (distances().levels.has(note.id)) {
+                  <div class="graph-highlight-options">
+                    <label><input #peers type="checkbox" [checked]="sameLevel()" (change)="sameLevel.set(peers.checked)" /> Same level</label>
+                    <label><input #children type="checkbox" [checked]="nextLevel()" (change)="nextLevel.set(children.checked)" /> Next level</label>
+                    <label><input #trace type="checkbox" [checked]="traceFocus()" (change)="traceFocus.set(trace.checked)" /> Trace to focus</label>
+                  </div>
+                }
+              </section>
+            }
           </div>
         }
         @if (!panelOpen()) {
@@ -125,6 +178,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private readonly stage = viewChild<ElementRef<HTMLElement>>('stage');
+  private readonly noteFinder = viewChild<ElementRef<HTMLInputElement>>('noteFinder');
   private readonly vault = inject(VaultService);
   private readonly zone = inject(NgZone);
   private readonly platform = inject(PlatformService);
@@ -134,6 +188,43 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly base = computed(() => buildGraph(this.vault.texts(), this.vault.filePaths()));
   private readonly sim = new GraphSimulation();
   protected readonly queryHelp = signal(false);
+  private readonly requestedRoot = signal<string | null>(null);
+  private readonly selectedId = signal<string | null>(null);
+  protected readonly sameLevel = signal(true);
+  protected readonly nextLevel = signal(true);
+  protected readonly traceFocus = signal(false);
+  protected readonly colorMode = signal<'levels' | 'groups'>('levels');
+  protected readonly pickerOpen = signal(false);
+  protected readonly pickerQuery = signal('');
+  private readonly rootRequest = computed(() => this.requestedRoot() ?? this.focusPath());
+  protected readonly model = computed(() => projectGraph(this.base(), this.settings.state(), this.scope(), this.rootRequest()));
+  private readonly noteOptions = computed(() => this.model().nodes.filter((node) => node.kind === 'note' && node.path)
+    .sort((a, b) => a.path!.localeCompare(b.path!)));
+  private readonly rootId = computed(() => {
+    const focus = this.rootRequest();
+    const notes = this.noteOptions();
+    return notes.find((node) => node.path === focus)?.id ?? (this.scope() === 'vault' ? notes[0]?.id ?? null : null);
+  });
+  protected readonly distances = computed(() => {
+    const local = this.scope() === 'local';
+    const settings = this.settings.state();
+    return graphDistances(this.model(), this.rootId(), local ? settings : { incoming: true, outgoing: true }, local ? settings.depth : Infinity);
+  });
+  protected readonly legend = computed(() => [...new Set(this.distances().levels.values())].sort((a, b) => a - b));
+  protected readonly disconnected = computed(() => this.noteOptions().length > this.distances().levels.size);
+  protected readonly selectedNote = computed(() => this.model().nodes.find((node) => node.id === this.selectedId()));
+  private readonly selectionHighlight = computed(() => {
+    const selected = this.selectedNote();
+    return selected ? graphHighlight(this.model(), this.distances(), selected.id, {
+      sameLevel: this.sameLevel(),
+      nextLevel: this.nextLevel(),
+      trace: this.traceFocus()
+    }) : null;
+  });
+  protected readonly pickerResults = computed(() => {
+    const query = this.pickerQuery().trim().toLowerCase();
+    return this.noteOptions().filter((note) => note.path!.toLowerCase().includes(query));
+  });
   protected queryError(query: string): string | null { return compileGraphQuery(query).error; }
   protected readonly panelOpen = signal(true);
   protected readonly notice = signal('');
@@ -166,13 +257,14 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private observer: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
   private font = 'ui-sans-serif, system-ui, sans-serif';
+  private viewportSize = { width: 0, height: 0 };
 
   constructor() {
     effect(() => {
-      const built = this.base();
+      const model = this.model();
       const options = this.settings.state();
       const scope = this.scope();
-      const focus = this.focusPath();
+      const focus = this.rootRequest();
       if (scope !== this.seenScope || focus !== this.seenFocus) {
         this.seenScope = scope;
         this.seenFocus = focus;
@@ -180,13 +272,83 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
         this.fitted = false;
         this.scopeChanged = true;
       }
-      this.full = projectGraph(built, options, scope, focus);
-      this.visuals = new Map(this.full.nodes.map((node) => [node.id, node]));
+      this.full = model;
+      this.visuals = new Map(model.nodes.map((node) => [node.id, node]));
       if (this.hoverId && !this.visuals.has(this.hoverId)) this.hoverId = null;
+      if (untracked(this.selectedId) && !untracked(this.selectedNote)) this.selectedId.set(null);
       this.publishNotice();
       this.publishSummary();
-      this.apply(this.full, forcesOf(options));
+      untracked(() => this.apply(model, forcesOf(options)));
     });
+    effect(() => {
+      this.selectionHighlight();
+      this.colorMode();
+      untracked(() => this.draw());
+    });
+  }
+
+  protected levelColor(level: number): string {
+    return LEVEL_COLORS[level % LEVEL_COLORS.length]!;
+  }
+
+  protected levelLabel(id: string): string {
+    const level = this.distances().levels.get(id);
+    return level === undefined ? 'Unconnected' : `Level ${level}`;
+  }
+
+  protected connectionCount(id: string): number {
+    return this.neighbors.get(id)?.size ?? 0;
+  }
+
+  protected setColorMode(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    this.colorMode.set(select.value === 'groups' ? 'groups' : 'levels');
+  }
+
+  protected togglePicker(): void {
+    this.pickerOpen.update((open) => !open);
+    if (!this.pickerOpen()) return;
+    this.pickerQuery.set('');
+    requestAnimationFrame(() => this.noteFinder()?.nativeElement.focus());
+  }
+
+  protected openFirstMatch(event: Event): void {
+    event.preventDefault();
+    const note = this.pickerResults()[0];
+    if (note) this.activate(note, false);
+  }
+
+  protected activate(node: DisplayNode, newTab: boolean): void {
+    this.selectedId.set(node.id);
+    if (this.pickerOpen()) this.surface()?.nativeElement.focus({ preventScroll: true });
+    this.pickerOpen.set(false);
+    this.userMoved = true;
+    if (this.animating && !this.shown(node)) this.toggleAnimate();
+    if (node.path && !node.unresolved && node.kind !== 'tag') {
+      this.openPath.emit({ path: node.path, newTab });
+    }
+  }
+
+  protected clearSelection(): void {
+    this.selectedId.set(null);
+    this.pickerOpen.set(false);
+    this.hoverId = null;
+    this.draw();
+  }
+
+  protected focusHere(id: string): void {
+    const node = this.visuals.get(id);
+    if (node?.kind === 'note' && node.path) this.requestedRoot.set(node.path);
+  }
+
+  protected centerSelected(id: string): void {
+    const stage = this.stage()?.nativeElement;
+    const node = this.sim.nodes().find((item) => item.id === id);
+    if (!stage || node?.x == null || node.y == null) return;
+    this.userMoved = true;
+    this.panX = stage.clientWidth / 2 - node.x * this.scale;
+    this.panY = stage.clientHeight / 2 - node.y * this.scale;
+    this.draw();
   }
 
   ngOnInit(): void {
@@ -290,6 +452,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     if (event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
     if (this.pointers.pinching) {
       this.drag = null;
+      this.tapTarget = null;
       const pair = this.pointers.pair();
       if (!pair) return;
       const center = pointerMidpoint(pair[0], pair[1]);
@@ -297,6 +460,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     if (event.button !== 0) return;
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true });
     const hit = this.hit(event);
     this.tapTarget = hit;
     const dragNode = this.platform.mobile() ? null : hit;
@@ -356,9 +520,10 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     const tapped = drag && !drag.moved ? (drag.kind === 'node' && drag.id ? this.visuals.get(drag.id) : this.platform.mobile() ? this.tapTarget : null) : null;
-    if (tapped?.path && !tapped.unresolved && tapped.kind !== 'tag') {
-      this.openPath.emit({ path: tapped.path, newTab: event.metaKey || event.ctrlKey });
-    }
+    this.tapTarget = null;
+    if (event.type === 'pointercancel') return;
+    if (tapped) this.activate(tapped, event.metaKey || event.ctrlKey);
+    else if (drag && !drag.moved) this.clearSelection();
     this.hover(event);
   }
 
@@ -468,7 +633,7 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private publishNotice(): void {
     const model = this.full;
-    if (this.scope() === 'local' && !this.focusPath()) {
+    if (this.scope() === 'local' && !this.rootRequest()) {
       this.notice.set('Open a note to see its local graph.');
       return;
     }
@@ -507,10 +672,14 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     canvas.style.height = `${height}px`;
     this.font = getComputedStyle(canvas).fontFamily || this.font;
     if (!this.userMoved && this.fitted) this.fit();
-    else if (this.panX === 0 && this.panY === 0) {
+    else if (this.userMoved && this.viewportSize.width && this.viewportSize.height) {
+      this.panX += (width - this.viewportSize.width) / 2;
+      this.panY += (height - this.viewportSize.height) / 2;
+    } else if (this.panX === 0 && this.panY === 0) {
       this.panX = width / 2;
       this.panY = height / 2;
     }
+    this.viewportSize = { width, height };
     this.draw();
   }
 
@@ -605,8 +774,9 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     const top = -this.panY / this.scale;
     const right = left + width / this.scale;
     const bottom = top + height / this.scale;
-    const highlight = this.highlight();
-    const focus = this.focusNodeId();
+    const selected = this.selectionHighlight();
+    const highlight = selected?.nodes ?? this.highlight();
+    const focus = this.rootId();
     const placed = new Map(this.sim.nodes().map((node) => [node.id, node]));
     const visible = (id: string): { x: number; y: number; visual: DisplayNode } | null => {
       const visual = this.visuals.get(id);
@@ -616,9 +786,17 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
     };
     ctx.lineCap = 'round';
     ctx.lineWidth = Math.max(0.35, settings.linkThickness) / this.scale;
-    this.strokeLinks(ctx, theme, highlight, visible, left, top, right, bottom, false);
-    if (highlight) this.strokeLinks(ctx, theme, highlight, visible, left, top, right, bottom, true);
-    if (settings.arrows) this.drawArrows(ctx, theme, highlight, visible, left, top, right, bottom);
+    const highlightedLink = (link: GraphLink) => selected ? selected.links.has(link) :
+      Boolean(highlight?.has(link.source) && highlight.has(link.target));
+    this.strokeLinks(ctx, theme, highlightedLink, Boolean(highlight), visible, left, top, right, bottom, false);
+    if (highlight) this.strokeLinks(ctx, theme, highlightedLink, true, visible, left, top, right, bottom, true);
+    if (selected?.trace.size) {
+      ctx.lineWidth = 2.5 / this.scale;
+      ctx.setLineDash([5 / this.scale, 3 / this.scale]);
+      this.strokeLinks(ctx, theme, (link) => selected.trace.has(link), true, visible, left, top, right, bottom, true, theme.focus);
+      ctx.setLineDash([]);
+    }
+    if (settings.arrows) this.drawArrows(ctx, theme, highlightedLink, Boolean(highlight), visible, left, top, right, bottom);
     this.drawNodes(ctx, theme, settings, highlight, focus, false, left, top, right, bottom);
     this.drawNodes(ctx, theme, settings, highlight, focus, true, left, top, right, bottom);
     const fade = labelAlpha(this.scale, settings.textFade);
@@ -629,23 +807,24 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private strokeLinks(
     ctx: CanvasRenderingContext2D,
     theme: GraphThemeColors,
-    highlight: Set<string> | null,
+    highlightedLink: (link: GraphLink) => boolean,
+    hasHighlight: boolean,
     visible: (id: string) => { x: number; y: number; visual: DisplayNode } | null,
     left: number,
     top: number,
     right: number,
     bottom: number,
-    hot: boolean
+    hot: boolean,
+    color = hot ? theme.label : theme.link
   ): void {
     ctx.beginPath();
-    ctx.strokeStyle = hot ? theme.label : theme.link;
-    ctx.globalAlpha = hot ? 0.95 : highlight ? 0.06 : 1;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = hot ? 0.95 : hasHighlight ? 0.16 : 1;
     for (const link of this.full?.links ?? []) {
       const a = visible(link.source);
       const b = visible(link.target);
       if (!a || !b) continue;
-      const linked = highlight?.has(a.visual.id) && highlight.has(b.visual.id);
-      if (hot !== Boolean(linked)) continue;
+      if (hot !== highlightedLink(link)) continue;
       if (!intersects(a.x, a.y, b.x, b.y, left, top, right, bottom)) continue;
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -656,7 +835,8 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
   private drawArrows(
     ctx: CanvasRenderingContext2D,
     theme: GraphThemeColors,
-    highlight: Set<string> | null,
+    highlightedLink: (link: GraphLink) => boolean,
+    hasHighlight: boolean,
     visible: (id: string) => { x: number; y: number; visual: DisplayNode } | null,
     left: number,
     top: number,
@@ -668,8 +848,8 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       const a = visible(link.source);
       const b = visible(link.target);
       if (!a || !b || !intersects(a.x, a.y, b.x, b.y, left, top, right, bottom)) continue;
-      const linked = Boolean(highlight && highlight.has(a.visual.id) && highlight.has(b.visual.id));
-      ctx.globalAlpha = highlight ? (linked ? 0.95 : 0.12) : 0.8;
+      const linked = highlightedLink(link);
+      ctx.globalAlpha = hasHighlight ? (linked ? 0.95 : 0.16) : 0.8;
       ctx.fillStyle = linked ? theme.label : theme.link;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
@@ -705,8 +885,10 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
       const isHot = !highlight || highlight.has(node.id);
       if (hot !== isHot) continue;
       if (node.x < left - 40 || node.x > right + 40 || node.y < top - 40 || node.y > bottom + 40) continue;
-      ctx.globalAlpha = (isHot ? 1 : 0.045) * (visual.unresolved ? 0.45 : 1);
-      ctx.fillStyle = nodeColor(visual, settings.groups, theme);
+      ctx.globalAlpha = (isHot ? 1 : 0.22) * (visual.unresolved ? 0.45 : 1);
+      const level = this.distances().levels.get(node.id);
+      ctx.fillStyle = this.colorMode() === 'groups' ? nodeColor(visual, settings.groups, theme) :
+        level === undefined ? nodeColor(visual, [], theme) : this.levelColor(level);
       ctx.beginPath();
       ctx.arc(node.x, node.y, visual.radius, 0, Math.PI * 2);
       ctx.fill();
@@ -715,12 +897,13 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
         ctx.strokeStyle = theme.bg;
         ctx.stroke();
       }
-      if (node.id === focus || (isHot && highlight && node.id === this.hoverId)) {
-        ctx.globalAlpha = isHot ? 1 : 0.25;
+      const selected = node.id === this.selectedId();
+      if (node.id === focus || selected || (isHot && highlight && node.id === this.hoverId)) {
+        ctx.globalAlpha = isHot ? 1 : 0.5;
         ctx.beginPath();
         ctx.arc(node.x, node.y, visual.radius + 3.2 / this.scale, 0, Math.PI * 2);
-        ctx.strokeStyle = node.id === this.hoverId ? theme.label : theme.focus;
-        ctx.lineWidth = 1.6 / this.scale;
+        ctx.strokeStyle = selected || node.id === this.hoverId ? theme.label : theme.focus;
+        ctx.lineWidth = (selected ? 2.4 : 1.6) / this.scale;
         ctx.stroke();
       }
     }
@@ -756,20 +939,9 @@ export class GraphViewComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private highlight(): Set<string> | null {
     if (!this.hoverId) return null;
-    const set = new Set<string>([this.hoverId]);
-    for (const id of this.neighbors.get(this.hoverId) ?? []) {
-      const visual = this.visuals.get(id);
-      if (visual && this.shown(visual)) set.add(id);
-    }
-    return set;
+    return new Set([this.hoverId, ...(this.neighbors.get(this.hoverId) ?? [])]);
   }
 
-  private focusNodeId(): string | null {
-    if (this.scope() !== 'local' || !this.full) return null;
-    const focus = this.focusPath();
-    if (!focus) return null;
-    return this.full.nodes.find((node) => node.id === focus || node.path === focus)?.id ?? null;
-  }
 }
 
 function forcesOf(settings: GraphSettings): ForceTuning {

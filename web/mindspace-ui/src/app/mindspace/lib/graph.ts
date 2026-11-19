@@ -258,6 +258,97 @@ export function projectGraph(model: GraphModel, options: ProjectOptions, scope: 
   return { nodes, links: scoped.links };
 }
 
+export interface GraphDistances {
+  levels: ReadonlyMap<string, number>;
+  parents: ReadonlyMap<string, { node: string; link: GraphLink }>;
+}
+
+/** Breadth-first levels from the focus over the visible note-to-note links. */
+export function graphDistances(
+  model: GraphModel,
+  focus: string | null,
+  direction: Pick<LocalGraphOptions, 'incoming' | 'outgoing'>,
+  depth = Infinity
+): GraphDistances {
+  const levels = new Map<string, number>();
+  const parents = new Map<string, { node: string; link: GraphLink }>();
+  const notes = new Set(model.nodes.filter((node) => node.kind === 'note').map((node) => node.id));
+  if (!focus || !notes.has(focus)) return { levels, parents };
+
+  const adjacent = new Map<string, Array<{ node: string; link: GraphLink }>>();
+  const add = (from: string, to: string, link: GraphLink) => {
+    const steps = adjacent.get(from) ?? [];
+    steps.push({ node: to, link });
+    adjacent.set(from, steps);
+  };
+  for (const link of model.links) {
+    if (!notes.has(link.source) || !notes.has(link.target)) continue;
+    if (direction.outgoing) add(link.source, link.target, link);
+    if (direction.incoming) add(link.target, link.source, link);
+  }
+
+  levels.set(focus, 0);
+  const queue: string[] = [focus];
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i]!;
+    const level = levels.get(node)!;
+    if (level >= depth) continue;
+    const steps = adjacent.get(node) ?? [];
+    steps.sort((a, b) => a.node.localeCompare(b.node) || a.link.source.localeCompare(b.link.source));
+    for (const step of steps) {
+      if (levels.has(step.node)) continue;
+      levels.set(step.node, level + 1);
+      parents.set(step.node, { node, link: step.link });
+      queue.push(step.node);
+    }
+  }
+  return { levels, parents };
+}
+
+export interface GraphHighlight {
+  nodes: Set<string>;
+  links: Set<GraphLink>;
+  trace: Set<GraphLink>;
+}
+
+export function graphHighlight(
+  model: GraphModel,
+  distances: GraphDistances,
+  selected: string,
+  options: { sameLevel: boolean; nextLevel: boolean; trace: boolean }
+): GraphHighlight {
+  const { levels, parents } = distances;
+  const level = levels.get(selected);
+  const nodes = new Set([selected]);
+  const links = new Set<GraphLink>();
+  const trace = new Set<GraphLink>();
+  if (level === undefined) return { nodes, links, trace };
+  if (options.sameLevel) {
+    for (const [id, distance] of levels) {
+      if (distance === level) nodes.add(id);
+    }
+  }
+  for (const link of model.links) {
+    const source = levels.get(link.source);
+    const target = levels.get(link.target);
+    if (options.sameLevel && source === level && target === level) links.add(link);
+    if (!options.nextLevel) continue;
+    const neighbor = link.source === selected ? link.target : link.target === selected ? link.source : null;
+    if (neighbor && levels.get(neighbor) === level + 1) {
+      nodes.add(neighbor);
+      links.add(link);
+    }
+  }
+  if (options.trace) {
+    for (let cursor = parents.get(selected); cursor; cursor = parents.get(cursor.node)) {
+      nodes.add(cursor.node);
+      links.add(cursor.link);
+      trace.add(cursor.link);
+    }
+  }
+  return { nodes, links, trace };
+}
+
 export function matchesQuery(node: QueryDocument, query: string): boolean {
   return compileGraphQuery(query).matches(node);
 }
