@@ -13,6 +13,7 @@ import { EditorComponent } from './editor.component';
 import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
 import { IconComponent } from './icon.component';
 import { MindMapComponent } from './mind-map.component';
+import { ProfileMenuComponent } from './profile-menu.component';
 import { PropertiesComponent } from './properties.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
@@ -37,7 +38,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [AccountSignInComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup" data-testid="mobile-setup">
@@ -64,6 +65,9 @@ interface TreeRow {
           <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">{{ vault.displayName() }}</button>
           @if (screen() === 'page') {
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
+          }
+          @if (vault.kind() === 'server') {
+            <app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
           }
         </header>
 
@@ -553,6 +557,12 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     }
     await this.router.navigate(['/']);
     this.screen.set('home');
+  }
+
+  protected async finishSignOut(): Promise<void> {
+    this.vault.close();
+    this.formError.set('');
+    await this.router.navigate(['/'], { replaceUrl: true });
   }
 
   protected async disconnect(): Promise<void> {
