@@ -8,6 +8,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Vault> Vaults => Set<Vault>();
     public DbSet<VaultFile> VaultFiles => Set<VaultFile>();
     public DbSet<VaultChange> VaultChanges => Set<VaultChange>();
+    public DbSet<VaultMember> VaultMembers => Set<VaultMember>();
+    public DbSet<VaultInvitation> VaultInvitations => Set<VaultInvitation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,6 +25,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             entity.HasIndex(vault => vault.Name).IsUnique();
             entity.Property(vault => vault.Name).HasMaxLength(120);
+        });
+
+        modelBuilder.Entity<VaultMember>(entity =>
+        {
+            entity.HasKey(member => new { member.VaultId, member.Subject });
+            entity.HasIndex(member => member.Subject);
+            entity.HasOne<Vault>().WithMany(vault => vault.Members).HasForeignKey(member => member.VaultId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<VaultInvitation>(entity =>
+        {
+            entity.HasIndex(invite => invite.CodeHash).IsUnique();
+            entity.Property(invite => invite.AcceptedBy).IsConcurrencyToken();
+            entity.HasOne<Vault>().WithMany().HasForeignKey(invite => invite.VaultId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<VaultFile>(entity =>

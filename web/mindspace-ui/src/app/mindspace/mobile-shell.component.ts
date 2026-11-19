@@ -1,3 +1,4 @@
+import { AccountSignInComponent } from './account-sign-in.component';
 import { resolveVaultLink } from './lib/note-navigation';
 import { displayPageName } from './lib/presentation';
 import { VaultSwitcherComponent } from './vault-switcher.component';
@@ -34,7 +35,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [AccountSignInComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup" data-testid="mobile-setup">
@@ -43,11 +44,12 @@ interface TreeRow {
         <p class="lede">The notes stay on your server. This phone only keeps the address and the access token.</p>
         <form (submit)="saveSetup($event)">
           <label for="server-url">Server URL</label>
-          <input id="server-url" name="url" type="url" inputmode="url" autocomplete="url" required [value]="config.url()" data-testid="server-url" />
+          <input id="server-url" name="url" (input)="accountServer.set($any($event.target).value)" type="url" inputmode="url" autocomplete="url" required [value]="accountDefaultServer()" data-testid="server-url" />
           <label for="access-token">Access token</label>
           <input id="access-token" name="token" type="password" autocomplete="current-password" required [value]="auth.token()" data-testid="access-token" />
           <button type="submit" class="primary" data-testid="save-setup" [disabled]="vault.loading()">{{ vault.loading() ? 'Connecting…' : 'Continue' }}</button>
         </form>
+        <app-account-sign-in [endpoint]="config.accountEndpoint(accountServer() || accountDefaultServer())" (signedIn)="openAccountVault()" />
         @if (formError()) {
           <p class="error" role="alert">{{ formError() }}</p>
         }
@@ -57,7 +59,7 @@ interface TreeRow {
       <div class="mobile-app" [attr.data-screen]="screen()" data-testid="mobile-app">
         <header class="mobile-top">
           <button type="button" class="icon-hit" data-testid="open-drawer" aria-label="Pages" (click)="drawer.set(true)"><app-icon name="menu" /></button>
-          <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">{{ vault.name() }}</button>
+          <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">{{ vault.displayName() }}</button>
           @if (screen() === 'page') {
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
           }
@@ -111,7 +113,7 @@ interface TreeRow {
                 <label for="settings-url">Server URL</label>
                 <input id="settings-url" name="url" type="url" [value]="config.url()" />
                 <label for="settings-token">Access token</label>
-                <input id="settings-token" name="token" type="password" [value]="auth.token()" />
+                <input id="settings-token" name="token" type="password" [value]="auth.account() ? '' : auth.token()" />
                 <button type="submit" class="primary">Save and reconnect</button>
               </form>
               @if (formError()) { <p class="error" role="alert">{{ formError() }}</p> }
@@ -280,7 +282,7 @@ interface TreeRow {
               <header><strong>Vaults / workspaces</strong></header>
               <app-vault-switcher [managerOnly]="true" (opened)="vaultSheet.set(false); go('home')" />
               @for (item of vault.vaults(); track item.id) {
-                <button type="button" class="sheet-row" (click)="switchVault(item.name)">{{ item.name }}</button>
+                <button type="button" class="sheet-row" (click)="switchVault(item.name)">{{ item.displayName || item.name }}</button>
               } @empty {
                 <p class="quiet">{{ vault.name() }}</p>
               }
@@ -346,6 +348,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly expanded = signal<Set<string>>(new Set());
   protected readonly query = signal('');
   protected readonly formError = signal('');
+  protected readonly accountServer = signal('');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly recents = signal<string[]>([]);
   protected readonly newSheet = signal(false);
@@ -486,6 +489,23 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
 
+  protected accountDefaultServer(): string {
+    return isNativeApp() || this.config.configured() ? this.config.url() : location.origin;
+  }
+
+  protected async openAccountVault(): Promise<void> {
+    await this.config.useAccountServer(this.accountServer() || this.accountDefaultServer());
+    const route = this.route.snapshot.paramMap.get('vault');
+    await this.vault.openServer(route || DEFAULT_VAULT);
+    if (!this.vault.ready() && route && route !== DEFAULT_VAULT) await this.vault.openServer(DEFAULT_VAULT);
+    if (!this.vault.ready()) {
+      this.formError.set(this.vault.error() || 'Could not open your personal vault.');
+      return;
+    }
+    this.formError.set('');
+    this.syncRoute();
+  }
+
   protected async saveSetup(event: Event): Promise<void> {
     event.preventDefault();
     const form = event.target;
@@ -515,6 +535,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected async disconnect(): Promise<void> {
+    if (this.auth.account()) localStorage.removeItem(storageKeys.LAST_VAULT);
     await this.config.clear();
     this.vault.close();
     this.formError.set('');

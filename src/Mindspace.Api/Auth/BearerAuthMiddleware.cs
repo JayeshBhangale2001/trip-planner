@@ -4,11 +4,11 @@ namespace Mindspace.Api.Auth;
 
 public sealed class BearerAuthMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, TokenService tokens)
+    public async Task InvokeAsync(HttpContext context, TokenService tokens, SharedAuthApi sharedAuth, VaultAccessContext access)
     {
         var path = context.Request.Path;
         var requiresAuth = path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp");
-        if (!requiresAuth)
+        if (!requiresAuth || path.StartsWithSegments("/api/auth"))
         {
             await next(context);
             return;
@@ -21,7 +21,27 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
             return;
         }
 
-        var actor = await tokens.ResolveAsync(raw, context.RequestAborted);
+        Actor? actor;
+        if (sharedAuth.Enabled && !tokens.IsConfiguredAdmin(raw) && raw.StartsWith("eyJ", StringComparison.Ordinal) && raw.Count(ch => ch == '.') == 2)
+        {
+            if (!context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                await Deny(context);
+                return;
+            }
+            var result = await sharedAuth.ResolveAsync(raw, context.RequestAborted);
+            if (result.Status is 429 or >= 500)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                await context.Response.WriteAsJsonAsync(new { title = "The sign-in service is temporarily unavailable." });
+                return;
+            }
+            actor = result.Value;
+        }
+        else
+        {
+            actor = await tokens.ResolveAsync(raw, context.RequestAborted);
+        }
         if (actor is null)
         {
             await Deny(context);
@@ -29,6 +49,7 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
         }
 
         context.Items["actor"] = actor;
+        access.SetActor(actor);
         await next(context);
     }
 

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using Mindspace.Infrastructure.Auth;
 using System.IO.Compression;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -5,7 +7,7 @@ using Mindspace.Infrastructure.Data;
 
 namespace Mindspace.Infrastructure.Vault;
 
-public sealed record VaultSummary(Guid Id, string Name, long Revision, int Files, DateTimeOffset CreatedAt);
+public sealed record VaultSummary(Guid Id, string Name, long Revision, int Files, DateTimeOffset CreatedAt, string? DisplayName = null, string Role = "owner");
 
 public sealed record IncomingFile(string Path, string? Text, byte[]? Bytes);
 
@@ -15,7 +17,7 @@ public sealed record ImportBatchResult(int Imported, int Skipped, int Renamed, i
 
 public sealed record VaultFileInfo(string Path, string Kind, long Revision, DateTimeOffset UpdatedAt, long Size, string? ContentType, string? Text, string? Base64, bool Deleted = false);
 
-public sealed record VaultSnapshot(Guid Id, string Name, long Revision, IReadOnlyList<VaultFileInfo> Files);
+public sealed record VaultSnapshot(Guid Id, string Name, long Revision, IReadOnlyList<VaultFileInfo> Files, string? DisplayName = null, string Role = "owner");
 
 public sealed record VaultDelta(long Revision, bool Reset, IReadOnlyList<VaultFileInfo> Files);
 
@@ -25,7 +27,7 @@ public sealed record TagHit(string Tag, IReadOnlyList<string> Paths);
 
 public sealed record BacklinkHit(string Path, int Line, string Snippet);
 
-public sealed class VaultService(AppDbContext db)
+public sealed class VaultService(AppDbContext db, VaultAccessContext? access = null)
 {
     public const string DefaultName = "Mindspace";
     public const int MaxTextBytes = 1_500_000;
@@ -37,27 +39,80 @@ public sealed class VaultService(AppDbContext db)
     public async Task<Data.Vault> OpenAsync(string? name, CancellationToken ct)
     {
         var vaultName = CleanName(name);
-        var vault = await db.Vaults.FirstOrDefaultAsync(item => item.Name == vaultName, ct);
-        if (vault is not null) return vault;
-        if (vaultName == DefaultName) return await InsertAsync(vaultName, ct);
-        throw new VaultNotFoundException(vaultName);
+        if (vaultName == DefaultName)
+        {
+            if (access?.Subject is { } subject) return await PersonalVaultAsync(subject, ct);
+            var legacy = await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == vaultName, ct);
+            return legacy ?? await InsertAsync(vaultName, ct);
+        }
+        return await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == vaultName, ct)
+            ?? throw new VaultNotFoundException(vaultName);
+    }
+
+    public async Task<Data.Vault> RequireOwnerAsync(string? name, CancellationToken ct)
+    {
+        var vault = await OpenAsync(name, ct);
+        if (Role(vault) != "owner") throw new VaultAccessDeniedException();
+        return vault;
+    }
+
+    private async Task<Data.Vault> RequireWriterAsync(string? name, CancellationToken ct)
+    {
+        var vault = await OpenAsync(name, ct);
+        if (Role(vault) == "viewer") throw new VaultAccessDeniedException();
+        return vault;
+    }
+
+    private IQueryable<Data.Vault> VisibleVaults()
+    {
+        var subject = access?.Subject;
+        return subject is null
+            ? db.Vaults.Where(vault => vault.OwnerSubject == null)
+            : db.Vaults.Where(vault => vault.OwnerSubject == subject || vault.Members.Any(member => member.Subject == subject))
+                .Include(vault => vault.Members.Where(member => member.Subject == subject));
+    }
+
+    private string Role(Data.Vault vault)
+        => vault.OwnerSubject == access?.Subject ? "owner"
+            : vault.Members.Single(member => member.Subject == access?.Subject).Role;
+
+    private async Task<Data.Vault> PersonalVaultAsync(string subject, CancellationToken ct)
+    {
+        var key = "personal-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subject))).ToLowerInvariant();
+        var current = await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == key, ct);
+        if (current is not null) return current;
+        try
+        {
+            return await InsertAsync(key, ct, "Personal");
+        }
+        catch (DbUpdateException)
+        {
+            var pending = db.ChangeTracker.Entries<Data.Vault>().SingleOrDefault(row => row.Entity.Name == key && row.State == EntityState.Added);
+            if (pending is not null) pending.State = EntityState.Detached;
+            var existing = await VisibleVaults().FirstOrDefaultAsync(vault => vault.Name == key, ct);
+            if (existing is null) throw;
+            return existing;
+        }
     }
 
     public async Task<IReadOnlyList<VaultSummary>> ListVaultsAsync(CancellationToken ct)
     {
-        var vaults = await db.Vaults.AsNoTracking().OrderBy(vault => vault.Name).ToListAsync(ct);
+        if (access?.Subject is { } subject) await PersonalVaultAsync(subject, ct);
+        var vaults = await VisibleVaults().AsNoTracking().OrderBy(vault => vault.DisplayName ?? vault.Name).ToListAsync(ct);
         var counts = await db.VaultFiles.AsNoTracking()
-            .Where(file => !file.IsFolder)
+            .Where(file => !file.IsFolder && VisibleVaults().Select(vault => vault.Id).Contains(file.VaultId))
             .GroupBy(file => file.VaultId)
             .Select(group => new { Id = group.Key, Count = group.Count() })
             .ToListAsync(ct);
         var map = counts.ToDictionary(row => row.Id, row => row.Count);
-        return vaults.Select(vault => new VaultSummary(vault.Id, vault.Name, vault.Revision, map.GetValueOrDefault(vault.Id), vault.CreatedAt)).ToList();
+        return vaults.Select(vault => new VaultSummary(vault.Id, vault.Name, vault.Revision, map.GetValueOrDefault(vault.Id), vault.CreatedAt, vault.DisplayName, Role(vault))).ToList();
     }
 
     public async Task<Data.Vault> CreateAsync(string name, CancellationToken ct)
     {
         var vaultName = ExplicitName(name);
+        if (access?.Subject is not null) return await InsertAsync($"vault-{Guid.CreateVersion7():N}", ct, vaultName);
+        RejectReservedKey(vaultName);
         if (await db.Vaults.AnyAsync(item => item.Name == vaultName, ct)) throw new VaultExistsException(vaultName);
         return await InsertAsync(vaultName, ct);
     }
@@ -66,8 +121,15 @@ public sealed class VaultService(AppDbContext db)
     {
         var sourceName = ExplicitName(from);
         var targetName = ExplicitName(to);
-        var vault = await db.Vaults.FirstOrDefaultAsync(item => item.Name == sourceName, ct) ?? throw new VaultNotFoundException(sourceName);
+        var vault = await RequireOwnerAsync(sourceName, ct);
+        if (vault.OwnerSubject is not null)
+        {
+            vault.DisplayName = targetName;
+            await db.SaveChangesAsync(ct);
+            return vault;
+        }
         if (sourceName == targetName) return vault;
+        RejectReservedKey(targetName);
         if (await db.Vaults.AnyAsync(item => item.Name == targetName, ct)) throw new VaultExistsException(targetName);
         vault.Name = targetName;
         await db.SaveChangesAsync(ct);
@@ -78,19 +140,27 @@ public sealed class VaultService(AppDbContext db)
     {
         if (!confirm) throw new VaultException("Set confirm to true to delete a vault. This removes its notes.");
         var vaultName = ExplicitName(name);
-        var vault = await db.Vaults.FirstOrDefaultAsync(item => item.Name == vaultName, ct) ?? throw new VaultNotFoundException(vaultName);
+        var vault = await RequireOwnerAsync(vaultName, ct);
         var changes = await db.VaultChanges.Where(change => change.VaultId == vault.Id).ToListAsync(ct);
         if (changes.Count > 0) db.VaultChanges.RemoveRange(changes);
         db.Vaults.Remove(vault);
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task<Data.Vault> InsertAsync(string vaultName, CancellationToken ct)
+    private static void RejectReservedKey(string name)
+    {
+        if (name.StartsWith("personal-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("vault-", StringComparison.OrdinalIgnoreCase))
+            throw new VaultException("That vault name is reserved.");
+    }
+
+    private async Task<Data.Vault> InsertAsync(string vaultName, CancellationToken ct, string? displayName = null)
     {
         var vault = new Data.Vault
         {
             Id = Guid.CreateVersion7(),
             Name = vaultName,
+            OwnerSubject = access?.Subject,
+            DisplayName = displayName,
             Revision = 0,
             CreatedAt = DateTimeOffset.UtcNow
         };
@@ -103,7 +173,7 @@ public sealed class VaultService(AppDbContext db)
     {
         var vault = await OpenAsync(name, ct);
         var files = await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).OrderBy(file => file.Path).ToListAsync(ct);
-        return new VaultSnapshot(vault.Id, vault.Name, vault.Revision, files.Select(ToInfo).ToList());
+        return new VaultSnapshot(vault.Id, vault.Name, vault.Revision, files.Select(ToInfo).ToList(), vault.DisplayName, Role(vault));
     }
 
     public async Task<VaultDelta> ChangesAsync(string? name, long since, CancellationToken ct)
@@ -178,7 +248,7 @@ public sealed class VaultService(AppDbContext db)
 
     public async Task<VaultFile> AppendAsync(string? vaultName, string path, string content, CancellationToken ct)
     {
-        var vault = await OpenAsync(vaultName, ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var normal = NotePath(path);
         var existing = await db.VaultFiles.FirstOrDefaultAsync(file => file.VaultId == vault.Id && file.Path == normal, ct);
         var prior = existing?.Text ?? "";
@@ -210,7 +280,7 @@ public sealed class VaultService(AppDbContext db)
 
     public async Task MoveAsync(string? vaultName, string from, string to, CancellationToken ct)
     {
-        var vault = await OpenAsync(vaultName, ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var source = Normalize(from);
         var dest = Normalize(to);
         if (source == dest) return;
@@ -255,7 +325,7 @@ public sealed class VaultService(AppDbContext db)
 
     public async Task DeleteAsync(string? vaultName, string path, CancellationToken ct)
     {
-        var vault = await OpenAsync(vaultName, ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var normal = Normalize(path);
         var prefix = normal + "/";
         var files = await db.VaultFiles.Where(file => file.VaultId == vault.Id && (file.Path == normal || file.Path.StartsWith(prefix))).ToListAsync(ct);
@@ -267,7 +337,7 @@ public sealed class VaultService(AppDbContext db)
 
     public async Task<VaultFile> CreateFolderAsync(string? vaultName, string path, CancellationToken ct)
     {
-        var vault = await OpenAsync(vaultName, ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var normal = Normalize(path);
         var existing = await db.VaultFiles.FirstOrDefaultAsync(file => file.VaultId == vault.Id && file.Path == normal, ct);
         if (existing is not null) return existing;
@@ -427,8 +497,7 @@ public sealed class VaultService(AppDbContext db)
         }
 
         if (total > MaxBulkBytes) throw new VaultException("That upload is larger than 8 MB. Send a smaller batch.");
-        await OpenAsync(vaultName, ct);
-        var vault = await db.Vaults.AsNoTracking().FirstAsync(item => item.Name == CleanName(vaultName), ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var existing = await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).Select(file => file.Path).ToListAsync(ct);
         var occupied = existing.ToHashSet(StringComparer.Ordinal);
         var prefix = string.IsNullOrWhiteSpace(folder) ? "" : Normalize(folder);
@@ -589,7 +658,7 @@ public sealed class VaultService(AppDbContext db)
 
     private async Task<VaultFile> SaveAsync(string? vaultName, string path, string? text, byte[]? bytes, string? contentType, bool folder, long? expectedRevision, bool createOnly, CancellationToken ct)
     {
-        var vault = await OpenAsync(vaultName, ct);
+        var vault = await RequireWriterAsync(vaultName, ct);
         var normal = folder ? Normalize(path) : Normalize(path);
         if (!folder && IsNotePath(normal) && LinkRewriter.Extension(normal).Length == 0) normal += ".md";
         var existing = await db.VaultFiles.FirstOrDefaultAsync(file => file.VaultId == vault.Id && file.Path == normal, ct);

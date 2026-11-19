@@ -1,6 +1,12 @@
 import { AuthService } from './auth.service';
 import { resolveApiUrl } from './lib/server-config';
 
+export class VaultRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export class VaultConflict extends Error {
   constructor(
     readonly path: string,
@@ -28,6 +34,8 @@ export interface Snapshot {
   name: string;
   revision: number;
   files: SnapshotFile[];
+  displayName?: string;
+  role?: VaultRole;
 }
 
 export interface Delta {
@@ -36,12 +44,21 @@ export interface Delta {
   files: SnapshotFile[];
 }
 
+export type VaultRole = 'owner' | 'editor' | 'viewer';
+
+export interface VaultShares {
+  members: { subject: string; email: string; role: VaultRole }[];
+  invitations: { id: string; email: string; role: VaultRole; expiresAt: string }[];
+}
+
 export interface VaultSummary {
   id: string;
   name: string;
   revision: number;
   files: number;
   createdAt: string;
+  displayName?: string;
+  role?: VaultRole;
 }
 
 export interface UploadFilePayload {
@@ -152,6 +169,22 @@ export class VaultApi {
     return this.sendJson('/api/vault/files', { vault, ...body });
   }
 
+  shares(vault: string): Promise<VaultShares> {
+    return this.json(`/api/vault/sharing?vault=${encodeURIComponent(vault)}`);
+  }
+
+  invite(vault: string, email: string, role: 'viewer' | 'editor'): Promise<{ code: string; expiresAt: string }> {
+    return this.sendJson('/api/vault/sharing/invites', { vault, email, role });
+  }
+
+  acceptInvite(code: string): Promise<{ name: string; displayName?: string }> {
+    return this.sendJson('/api/vault/sharing/accept', { code });
+  }
+
+  async revokeShare(vault: string, kind: 'invites' | 'members', id: string): Promise<void> {
+    await this.send(`/api/vault/sharing/${kind}/${encodeURIComponent(id)}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
+  }
+
   private sendJson<T>(url: string, body: unknown): Promise<T> {
     return this.send(url, {
       method: 'POST',
@@ -166,11 +199,16 @@ export class VaultApi {
   }
 
   private async send(url: string, init: RequestInit = {}): Promise<Response> {
-    const token = this.auth.token();
+    const endpoint = resolveApiUrl(url);
+    const token = await this.auth.getToken();
     const headers = new Headers(init.headers);
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    const response = await fetch(resolveApiUrl(url), { ...init, headers });
-    if (response.status === 401) throw new Error('That token was not accepted. Use ADMIN_TOKEN or a personal access token.');
+    let response = await fetch(endpoint, { ...init, headers });
+    if (response.status === 401 && await this.auth.renew(token)) {
+      headers.set('Authorization', `Bearer ${this.auth.token()}`);
+      response = await fetch(endpoint, { ...init, headers });
+    }
+    if (response.status === 401) throw new VaultRequestError(401, 'Sign in again or use an active server token.');
     if (response.status === 409) return response;
     if (!response.ok) {
       let title = `Request failed (${response.status}).`;
@@ -180,7 +218,7 @@ export class VaultApi {
       } catch {
         /* ignore */
       }
-      throw new Error(title);
+      throw new VaultRequestError(response.status, title);
     }
     return response;
   }

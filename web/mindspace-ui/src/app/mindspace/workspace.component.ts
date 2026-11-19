@@ -1,3 +1,5 @@
+import { currentApiBase } from './lib/server-config';
+import { AccountSignInComponent } from './account-sign-in.component';
 import { combineLatest } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { folderEntries, resolveVaultLink, type FolderEntry } from './lib/note-navigation';
@@ -77,13 +79,14 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [AccountSignInComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
         <p class="kicker">Mindspace</p>
         <h1>Open a server vault.</h1>
         <p class="lede">Notes and canvases live in a server vault, so you and an assistant on /mcp edit the same files. You can keep more than one vault, and upload a folder into the one that is open.</p>
+        <app-account-sign-in [endpoint]="accountEndpoint" (signedIn)="openAccountVault()" />
         <form class="token-form" (submit)="connectServer($event)">
           <input name="token" type="password" autocomplete="current-password" placeholder="Server token" [value]="auth.token()" />
           <button type="submit" class="btn primary" [disabled]="vault.loading()">Open server vault</button>
@@ -379,7 +382,11 @@ interface ToastNote {
             </select>
           </label>
           <label class="check"><input type="checkbox" [checked]="editorToolbar()" (change)="toggleToolbar()" /> Show editor toolbar</label>
-          <label>Server token<input type="password" [value]="auth.token()" (change)="auth.set($any($event.target).value)" /></label>
+          @if (auth.account()) {
+            <button type="button" class="btn" (click)="signOutAccount()">Sign out of Mindspace</button>
+          } @else {
+            <label>Server token<input type="password" [value]="auth.token()" (change)="auth.set($any($event.target).value)" /></label>
+          }
           <label>Vault name<input [value]="serverVaultName()" (input)="serverVaultName.set($any($event.target).value)" /></label>
           <button type="button" class="btn" (click)="connectNamed()">Open that server vault</button>
           @if (vault.kind() === 'server') {
@@ -566,8 +573,15 @@ export class WorkspaceComponent {
     { id: 'reveal', title: 'File explorer: Reveal current file', run: () => this.reveal(this.activePath() ?? '') }
   ]);
 
+  protected readonly accountEndpoint = currentApiBase();
+
   constructor() {
     migrateBrowserStorage(sessionStorage);
+    void this.auth.hydrate().then(() => {
+      if (!this.auth.account() || !this.auth.token()) return;
+      const params = this.route.snapshot.paramMap;
+      void this.followRoute(params.get('vault'), params.get('file') ?? '', this.route.snapshot.queryParamMap.get('heading') ?? undefined);
+    });
     combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed()).subscribe(([params,query]) => {
       void this.followRoute(params.get('vault'), params.get('file') ?? '', query.get('heading') ?? undefined);
     });
@@ -812,6 +826,18 @@ export class WorkspaceComponent {
     this.palette.set(null);
   }
 
+  protected async openAccountVault(): Promise<void> {
+    const route = this.route.snapshot.paramMap.get('vault');
+    await this.openNamedVault(route || 'Mindspace');
+    if (!this.vault.ready() && route && route !== 'Mindspace') await this.openNamedVault('Mindspace');
+  }
+
+  protected async signOutAccount(): Promise<void> {
+    await this.auth.signOut();
+    localStorage.removeItem(storageKeys.LAST_VAULT);
+    await this.closeVault();
+  }
+
   protected async connectServer(event: Event): Promise<void> {
     event.preventDefault();
     const form = event.target;
@@ -857,7 +883,8 @@ export class WorkspaceComponent {
       await opening.task;
       if (this.routeOpening === opening) this.routeOpening = null;
     }
-    if (request !== this.routeRequest || !this.vault.ready() || this.vault.name() !== name) return;
+    if (request !== this.routeRequest || !this.vault.ready()) return;
+    if (this.vault.name() !== name && !(this.auth.account() && name === 'Mindspace' && this.vault.name().startsWith('personal-'))) return;
     this.initializeWorkspace();
     if (file) {
       if (this.vault.filePaths().includes(file)) {

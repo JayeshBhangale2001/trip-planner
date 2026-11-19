@@ -1,4 +1,6 @@
-import { Component, inject, signal, input, output } from '@angular/core';
+import { AuthService } from './auth.service';
+import { VaultSharingComponent } from './vault-sharing.component';
+import { Component, DestroyRef, inject, signal, input, output } from '@angular/core';
 import { Router } from '@angular/router';
 import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
@@ -6,13 +8,13 @@ import { VaultService } from './vault.service';
 
 @Component({
   selector: 'app-vault-switcher',
-  imports: [IconComponent],
+  imports: [IconComponent, VaultSharingComponent],
   template: `
     <div class="vault-switch">
       @if (menu()) {
         <div class="vault-menu" data-testid="vault-menu">
           @for (item of vault.vaults(); track item.id) {
-            <button type="button" [class.active]="item.name === vault.name()" (click)="open(item.name)">{{ item.name }}</button>
+            <button type="button" [class.active]="item.name === vault.name()" (click)="open(item.name)">{{ item.displayName || item.name }}</button>
           }
           <button type="button" data-testid="manage-vaults" (click)="openManage()">Manage vaults</button>
         </div>
@@ -20,7 +22,7 @@ import { VaultService } from './vault.service';
       @if (managerOnly()) { <button type="button" (click)="openManage()">Manage workspaces</button> }
       @else { <button type="button" class="vault-current" data-testid="vault-switcher" (click)="toggle()">
         <app-icon name="vault" />
-        <span>{{ vault.name() }}</span>
+        <span>{{ vault.displayName() }}</span>
         <app-icon name="chevrons" />
       </button>
       }
@@ -33,25 +35,33 @@ import { VaultService } from './vault.service';
           <ul class="vault-list">
             @for (item of vault.vaults(); track item.id) {
               <li>
-                <button type="button" (click)="open(item.name)">{{ item.name }}</button>
-                <small>{{ item.files }} files</small>
-                @if (renaming() === item.name) {
-                  <form (submit)="rename(item.name, $event)">
-                    <input name="name" [value]="item.name" required />
-                    <button type="submit" class="btn">Save</button>
-                  </form>
-                } @else {
-                  <button type="button" (click)="renaming.set(item.name)">Rename</button>
+                <button type="button" (click)="open(item.name)">{{ item.displayName || item.name }}</button>
+                <small>{{ item.files }} files @if (item.role && auth.account()) { · {{ item.role }} }</small>
+                @if (auth.account() && item.role === 'owner') {
+                  <button type="button" (click)="sharing.set(item.name)">Share</button>
+                }
+                @if (!item.role || item.role === 'owner') {
+                  @if (renaming() === item.name) {
+                    <form (submit)="rename(item.name, $event)">
+                      <input name="name" [value]="item.displayName || item.name" required />
+                      <button type="submit" class="btn">Save</button>
+                    </form>
+                  } @else {
+                    <button type="button" (click)="renaming.set(item.name)">Rename</button>
+                  }
+                  @if (confirming() === item.name) {
+                    <button type="button" class="danger" [attr.data-testid]="'delete-' + item.name" (click)="remove(item.name)">Delete {{ item.displayName || item.name }} permanently</button>
+                  } @else {
+                    <button type="button" (click)="confirming.set(item.name)">Delete</button>
+                  }
                 }
                 <button type="button" (click)="download(item.name)">Export zip</button>
-                @if (confirming() === item.name) {
-                  <button type="button" class="danger" [attr.data-testid]="'delete-' + item.name" (click)="remove(item.name)">Delete {{ item.name }} permanently</button>
-                } @else {
-                  <button type="button" (click)="confirming.set(item.name)">Delete</button>
-                }
               </li>
             }
           </ul>
+          @if (auth.account()) {
+            <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
+          }
           <form class="create-vault" (submit)="create($event)">
             <label>New vault<input name="name" required placeholder="Vault name" data-testid="new-vault-name" /></label>
             <label>Start
@@ -73,7 +83,10 @@ export class VaultSwitcherComponent {
   readonly managerOnly = input(false);
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
+  protected readonly auth = inject(AuthService);
+  protected readonly sharing = signal('');
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   private folderPicker?: HTMLInputElement;
   private pendingName = '';
   protected readonly menu = signal(false);
@@ -88,6 +101,7 @@ export class VaultSwitcherComponent {
 
   protected async openManage(): Promise<void> {
     this.menu.set(false);
+    this.sharing.set('');
     await this.vault.refreshVaults();
     this.manage.set(true);
   }
@@ -98,7 +112,7 @@ export class VaultSwitcherComponent {
     await this.vault.openServer(name);
     if (this.vault.name() !== name) return;
     await this.router.navigate(['/v', name]);
-    this.opened.emit(name);
+    if (!this.destroyRef.destroyed) this.opened.emit(name);
   }
 
   protected async rename(from: string, event: Event): Promise<void> {
@@ -155,9 +169,9 @@ export class VaultSwitcherComponent {
       }
       return;
     }
-    await this.vault.createVault(name, template === 'welcome' ? 'welcome' : 'empty');
+    const key = await this.vault.createVault(name, template === 'welcome' ? 'welcome' : 'empty');
     form.reset();
-    await this.open(name);
+    await this.open(key);
   }
 
   protected async createFromFolder(event: Event): Promise<void> {
@@ -172,14 +186,14 @@ export class VaultSwitcherComponent {
       const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
       files.push({ path, bytes: new Uint8Array(await file.arrayBuffer()) });
     }
-    await this.vault.createVault(name, 'empty');
-    await this.vault.openServer(name);
+    const key = await this.vault.createVault(name, 'empty');
+    await this.vault.openServer(key);
     const prepared = prepareUpload(files, false);
     if (prepared.kept.length) {
       await this.vault.uploadLocalFiles(prepared.kept, { folder: '', includeHidden: false, conflict: 'overwrite' });
     }
-    await this.router.navigate(['/v', name]);
-    this.opened.emit(name);
+    await this.router.navigate(['/v', key]);
+    if (!this.destroyRef.destroyed) this.opened.emit(key);
     this.manage.set(false);
   }
 }

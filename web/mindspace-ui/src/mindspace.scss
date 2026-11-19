@@ -821,3 +821,16 @@ html.mobile-shell [data-mindspace-columns] { grid-template-columns: 1fr; }
   overscroll-behavior: contain;
 }
 .mind-note-dialog .reading { height: auto; }
+
+.account-sign-in, .vault-sharing, .vault-invite-accept {
+  display: grid;
+  gap: .55rem;
+}
+.account-sign-in { margin: .6rem 0; }
+.account-sign-in label, .vault-sharing label, .vault-invite-accept label { display: grid; gap: .2rem; }
+.account-sign-in input, .vault-sharing input, .vault-invite-accept input { width: 100%; }
+.vault-sharing { border-top: 1px solid var(--line); padding-top: .65rem; }
+.vault-sharing form { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
+.vault-sharing ul { margin: 0; padding: 0; list-style: none; }
+.vault-sharing li { display: flex; justify-content: space-between; gap: .5rem; margin-block: .3rem; }
+.vault-sharing li > span { overflow-wrap: anywhere; }

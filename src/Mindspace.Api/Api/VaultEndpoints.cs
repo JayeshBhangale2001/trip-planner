@@ -12,13 +12,13 @@ public static class VaultEndpoints
         app.MapGet("/api/session", (HttpContext context) =>
         {
             var actor = BearerAuthMiddleware.GetActor(context);
-            return Results.Ok(new { name = actor.Name, isAdmin = actor.IsAdmin });
+            return Results.Ok(new { name = actor.Name, isAdmin = actor.IsAdmin, account = actor.Subject is not null });
         });
 
         app.MapGet("/api/vaults", async (VaultService vaults, CancellationToken ct) =>
         {
             var rows = await vaults.ListVaultsAsync(ct);
-            return Results.Ok(rows.Select(vault => new { id = vault.Id, name = vault.Name, revision = vault.Revision, files = vault.Files, createdAt = vault.CreatedAt }));
+            return Results.Ok(rows.Select(vault => new { id = vault.Id, name = vault.Name, revision = vault.Revision, files = vault.Files, createdAt = vault.CreatedAt, displayName = vault.DisplayName, role = vault.Role }));
         });
 
         app.MapPost("/api/vaults", async (CreateVaultBody body, VaultService vaults, WelcomeSeeder seeder, CancellationToken ct) =>
@@ -27,13 +27,13 @@ public static class VaultEndpoints
             if (template is not ("empty" or "welcome")) throw new VaultException("template must be empty or welcome.");
             var vault = await vaults.CreateAsync(body.Name, ct);
             if (template == "welcome") await seeder.SeedVaultAsync(vault.Name, ct);
-            return Results.Ok(new { id = vault.Id, name = vault.Name, revision = vault.Revision });
+            return Results.Ok(new { id = vault.Id, name = vault.Name, revision = vault.Revision, displayName = vault.DisplayName, role = "owner" });
         });
 
         app.MapPost("/api/vaults/rename", async (RenameVaultBody body, VaultService vaults, CancellationToken ct) =>
         {
             var vault = await vaults.RenameVaultAsync(body.From, body.To, ct);
-            return Results.Ok(new { id = vault.Id, name = vault.Name, revision = vault.Revision });
+            return Results.Ok(new { id = vault.Id, name = vault.Name, revision = vault.Revision, displayName = vault.DisplayName, role = "owner" });
         });
 
         app.MapDelete("/api/vaults", async (string name, bool confirm, VaultService vaults, CancellationToken ct) =>

@@ -17,6 +17,9 @@ public sealed class Vault
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
+    public string? OwnerSubject { get; set; }
+    public string? DisplayName { get; set; }
+    public List<VaultMember> Members { get; set; } = [];
     public long Revision { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public List<VaultFile> Files { get; set; } = [];
@@ -45,4 +48,23 @@ public sealed class VaultChange
     public bool Deleted { get; set; }
     public long FileRevision { get; set; }
     public DateTimeOffset At { get; set; }
+}
+
+public sealed class VaultMember
+{
+    public Guid VaultId { get; set; }
+    public string Subject { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Role { get; set; } = "";
+}
+
+public sealed class VaultInvitation
+{
+    public Guid Id { get; set; }
+    public Guid VaultId { get; set; }
+    public string Email { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string CodeHash { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+    public string? AcceptedBy { get; set; }
 }
