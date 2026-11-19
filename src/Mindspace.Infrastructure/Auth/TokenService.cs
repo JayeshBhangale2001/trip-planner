@@ -16,8 +16,7 @@ public sealed class TokenService(AppDbContext db, IConfiguration configuration)
 
     public async Task<Actor?> ResolveAsync(string rawToken, CancellationToken ct)
     {
-        var admin = configuration[AdminConfigKey];
-        if (!string.IsNullOrEmpty(admin) && FixedEquals(admin, rawToken))
+        if (IsConfiguredAdmin(rawToken))
         {
             return new Actor(Guid.Empty, "Admin", true);
         }
@@ -67,6 +66,12 @@ public sealed class TokenService(AppDbContext db, IConfiguration configuration)
         token.RevokedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    public bool IsConfiguredAdmin(string rawToken)
+    {
+        var admin = configuration[AdminConfigKey];
+        return !string.IsNullOrEmpty(admin) && FixedEquals(admin, rawToken);
     }
 
     public static string Hash(string raw) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));

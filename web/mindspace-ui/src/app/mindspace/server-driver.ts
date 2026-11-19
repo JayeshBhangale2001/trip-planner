@@ -4,7 +4,7 @@ import { VaultApi, VaultConflict, type Snapshot, type SnapshotFile } from './vau
 
 export class ServerDriver implements VaultDriver {
   readonly kind = 'server' as const;
-  readonly writable = true;
+  readonly writable: boolean;
   readonly name: string;
   vaultName: string;
   vaultRevision = 0;
@@ -18,7 +18,8 @@ export class ServerDriver implements VaultDriver {
     vaultName: string,
     snapshot?: Snapshot
   ) {
-    this.vaultName = vaultName;
+    this.vaultName = snapshot?.name || vaultName;
+    this.writable = snapshot?.role !== 'viewer';
     this.name = snapshot?.name || vaultName;
     if (snapshot) this.applySnapshot(snapshot);
   }

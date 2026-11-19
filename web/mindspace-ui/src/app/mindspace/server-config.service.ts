@@ -44,9 +44,20 @@ export class ServerConfigService {
     return '';
   }
 
+  accountEndpoint(url: string): string {
+    return apiBaseFor({ native: isNativeApp(), storedUrl: url, pageOrigin: location.origin });
+  }
+
+  async useAccountServer(url: string): Promise<void> {
+    this.url.set(normalizeServerUrl(url) || location.origin);
+    this.configured.set(true);
+    this.applyBase();
+    await this.persist();
+  }
+
   async clear(): Promise<void> {
     this.configured.set(false);
-    this.auth.set('');
+    await this.auth.signOut();
     this.applyBase();
     await this.persist();
   }

@@ -73,6 +73,30 @@ public static class VaultSchema
         );
         """,
         """CREATE UNIQUE INDEX IF NOT EXISTS "IX_Vaults_Name" ON "Vaults" ("Name");""",
+        """ALTER TABLE "Vaults" ADD COLUMN IF NOT EXISTS "OwnerSubject" text NULL;""",
+        """ALTER TABLE "Vaults" ADD COLUMN IF NOT EXISTS "DisplayName" text NULL;""",
+        """
+        CREATE TABLE IF NOT EXISTS "VaultMembers" (
+            "VaultId" uuid NOT NULL REFERENCES "Vaults" ("Id") ON DELETE CASCADE,
+            "Subject" text NOT NULL,
+            "Email" text NOT NULL,
+            "Role" text NOT NULL,
+            PRIMARY KEY ("VaultId", "Subject")
+        );
+        """,
+        """CREATE INDEX IF NOT EXISTS "IX_VaultMembers_Subject" ON "VaultMembers" ("Subject");""",
+        """
+        CREATE TABLE IF NOT EXISTS "VaultInvitations" (
+            "Id" uuid PRIMARY KEY,
+            "VaultId" uuid NOT NULL REFERENCES "Vaults" ("Id") ON DELETE CASCADE,
+            "Email" text NOT NULL,
+            "Role" text NOT NULL,
+            "CodeHash" text NOT NULL,
+            "ExpiresAt" timestamp with time zone NOT NULL,
+            "AcceptedBy" text NULL
+        );
+        """,
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_VaultInvitations_CodeHash" ON "VaultInvitations" ("CodeHash");""",
         """
         CREATE TABLE IF NOT EXISTS "VaultFiles" (
             "Id" uuid NOT NULL,

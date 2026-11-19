@@ -3,7 +3,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { AuthService } from './auth.service';
 import { FileSystemDriver, MemoryDriver, commonRoot, type VaultDriver, type VaultFile } from './drivers';
 import { ServerDriver } from './server-driver';
-import { VaultApi, VaultConflict } from './vault-api';
+import { VaultApi, VaultConflict, VaultRequestError } from './vault-api';
 import { parseWikiInner, resolveLinkTarget } from './lib/wikilinks';
 import { basename, dirname, encodeVaultPath, extname, isImagePath, isTextPath, mimeType, normalizePath, stem } from './lib/paths';
 import { forgetVault, listRecentVaults, migrateVaultDb, rememberVault, type RecentVault } from './vault-db';
@@ -29,6 +29,7 @@ export class VaultService {
   readonly urls = signal<Record<string, string>>({});
   readonly name = signal('');
   readonly writable = signal(false);
+  readonly displayName = computed(() => this.vaults().find((item) => item.name === this.name())?.displayName || this.name());
   readonly kind = signal<'filesystem' | 'memory' | 'server' | null>(null);
   readonly conflict = signal<{ path: string; serverText: string; serverRevision: number; localText: string } | null>(null);
   readonly ready = signal(false);
@@ -203,6 +204,7 @@ export class VaultService {
     this.texts.set(new Map());
     this.ready.set(false);
     this.name.set('');
+    this.vaults.set([]);
     this.kind.set(null);
     this.writable.set(false);
     this.saveState.set('idle');
@@ -249,10 +251,12 @@ export class VaultService {
 
   async ensureUrl(path: string): Promise<string | null> {
     const existing = this.urls()[path];
-    if (existing || !this.driver) return existing ?? null;
+    const driver = this.driver;
+    if (existing || !driver) return existing ?? null;
     if (!this.filePaths().includes(path)) return null;
     try {
-      const bytes = await this.driver.read(path);
+      const bytes = await driver.read(path);
+      if (this.driver !== driver) return null;
       const url = URL.createObjectURL(new Blob([bytes.slice()], { type: mimeType(path) }));
       this.urls.update((current) => ({ ...current, [path]: url }));
       return url;
@@ -372,19 +376,36 @@ export class VaultService {
     this.vaults.set(await this.api.listVaults());
   }
 
-  async createVault(name: string, template: 'empty' | 'welcome'): Promise<void> {
-    await this.api.createVault(name, template);
+  async createVault(name: string, template: 'empty' | 'welcome'): Promise<string> {
+    const created = await this.api.createVault(name, template);
     await this.refreshVaults();
+    return created.name || name;
   }
 
   async renameVault(from: string, to: string): Promise<void> {
-    await this.api.renameVault(from, to);
+    const { name } = await this.api.renameVault(from, to);
     if (this.driver instanceof ServerDriver && this.driver.vaultName === from) {
-      this.driver.vaultName = to;
-      this.name.set(to);
-      localStorage.setItem(storageKeys.LAST_VAULT, to);
+      this.driver.vaultName = name || to;
+      this.name.set(name || to);
+      localStorage.setItem(storageKeys.LAST_VAULT, name || to);
     }
     await this.refreshVaults();
+  }
+
+  listShares(name: string) { return this.api.shares(name); }
+
+  inviteToVault(name: string, email: string, role: 'viewer' | 'editor') {
+    return this.api.invite(name, email, role);
+  }
+
+  async acceptVaultInvite(code: string): Promise<string> {
+    const { name } = await this.api.acceptInvite(code);
+    await this.refreshVaults();
+    return name;
+  }
+
+  revokeVaultShare(name: string, kind: 'invites' | 'members', id: string) {
+    return this.api.revokeShare(name, kind, id);
   }
 
   async deleteVault(name: string): Promise<void> {
@@ -533,6 +554,7 @@ export class VaultService {
     this.writable.set(driver.writable);
     this.kind.set(driver.kind);
     const files = await driver.list();
+    if (this.driver !== driver) return;
     this.files.set(files);
     const texts = new Map<string, string>();
     const readable = files.filter((file) => file.kind === 'file' && isTextPath(file.path));
@@ -543,26 +565,31 @@ export class VaultService {
         /* skip unreadable files */
       }
     });
+    if (this.driver !== driver) return;
     this.texts.set(texts);
     const images = files.filter((file) => file.kind === 'file' && isImagePath(file.path));
     await pooled(images, 6, async (file) => {
       await this.ensureUrl(file.path);
     });
+    if (this.driver !== driver) return;
     this.ready.set(true);
     this.saveState.set(driver.writable ? 'saved' : 'readonly');
     this.applySnippets();
   }
 
   private async refreshList(): Promise<void> {
-    if (!this.driver) return;
-    this.files.set(await this.driver.list());
+    const driver = this.driver;
+    if (!driver) return;
+    const files = await driver.list();
+    if (this.driver === driver) this.files.set(files);
   }
 
   private async refreshServer(): Promise<void> {
-    if (!(this.driver instanceof ServerDriver)) return;
-    const snapshot = await this.api.snapshot(this.driver.vaultName);
-    const driver = new ServerDriver(this.api, this.driver.vaultName, snapshot);
-    await this.use(driver);
+    const driver = this.driver;
+    if (!(driver instanceof ServerDriver)) return;
+    const snapshot = await this.api.snapshot(driver.vaultName);
+    if (this.driver !== driver) return;
+    await this.use(new ServerDriver(this.api, driver.vaultName, snapshot));
   }
 
   private startPoll(): void {
@@ -578,9 +605,11 @@ export class VaultService {
   private async poll(): Promise<void> {
     if (!(this.driver instanceof ServerDriver) || this.polling) return;
     const driver = this.driver;
+    const account = this.auth.account();
     this.polling = true;
     try {
       const delta = await this.api.changes(driver.vaultRevision, driver.vaultName);
+      if (this.driver !== driver) return;
       if (delta.reset) {
         await this.refreshServer();
         return;
@@ -628,8 +657,12 @@ export class VaultService {
         this.texts.set(next);
         this.files.set(driver.listedFiles());
       }
-    } catch {
-      /* a blip should not wipe the open note */
+    } catch (error) {
+      if (account && this.driver === driver && error instanceof VaultRequestError && [401, 403, 404].includes(error.status)) {
+        this.close();
+        localStorage.removeItem(storageKeys.LAST_VAULT);
+        this.error.set(error.status === 401 ? error.message : 'Your account no longer has access to this vault.');
+      }
     } finally {
       this.polling = false;
     }

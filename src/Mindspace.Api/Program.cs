@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
 using ModelContextProtocol.Protocol;
@@ -17,6 +19,16 @@ if (!string.IsNullOrWhiteSpace(port))
 }
 
 builder.Services.AddMindspace(builder.Configuration);
+builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddMemoryCache();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("account-auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
 builder.Services.AddCors(options =>
@@ -64,6 +76,7 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
     {
         VaultNotFoundException => (StatusCodes.Status404NotFound, error.Message),
         VaultExistsException => (StatusCodes.Status409Conflict, error.Message),
+        VaultAccessDeniedException => (StatusCodes.Status403Forbidden, error.Message),
         VaultException => (StatusCodes.Status400BadRequest, error.Message),
         _ => (StatusCodes.Status500InternalServerError, "Something went wrong.")
     };
@@ -71,7 +84,9 @@ app.UseExceptionHandler(handler => handler.Run(async context =>
     await context.Response.WriteAsJsonAsync(new { title, status });
 }));
 
+app.UseRouting();
 app.UseCors("capacitor");
+app.UseRateLimiter();
 app.UseMiddleware<BearerAuthMiddleware>();
 
 var spaDist = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "..", "web", "mindspace-ui", "dist", "mindspace-ui", "browser"));
@@ -95,6 +110,8 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 });
 
 app.MapVaultEndpoints();
+app.MapSharedAuthEndpoints();
+app.MapVaultSharingEndpoints();
 app.MapMcp("/mcp");
 // MapFallback skips paths that look like files, so /v/Mindspace/Welcome.md needs its own route.
 app.MapGet("/v/{**rest}", ServeSpa);

@@ -22,6 +22,8 @@ public static class DependencyInjection
         var connectionString = PostgresConnection.Normalize(raw);
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<TokenService>();
+        services.AddScoped<VaultAccessContext>();
+        services.AddScoped<VaultSharingService>();
         services.AddScoped<VaultService>();
         services.AddScoped<WelcomeSeeder>();
         return services;

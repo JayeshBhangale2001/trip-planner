@@ -18,3 +18,5 @@ public sealed class VaultConflictException(string path, long revision, string? t
     public long Revision { get; } = revision;
     public string? Text { get; } = text;
 }
+
+public sealed class VaultAccessDeniedException() : VaultException("You do not have permission to change this vault.");
