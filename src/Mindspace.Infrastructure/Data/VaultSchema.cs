@@ -79,6 +79,8 @@ public static class VaultSchema
         """CREATE UNIQUE INDEX IF NOT EXISTS "IX_Vaults_Name" ON "Vaults" ("Name");""",
         """ALTER TABLE "Vaults" ADD COLUMN IF NOT EXISTS "OwnerSubject" text NULL;""",
         """ALTER TABLE "Vaults" ADD COLUMN IF NOT EXISTS "DisplayName" text NULL;""",
+        """CREATE TABLE IF NOT EXISTS "Reminders" ("Id" uuid PRIMARY KEY, "VaultId" uuid NOT NULL REFERENCES "Vaults" ("Id") ON DELETE CASCADE, "Subject" text NOT NULL, "Path" text NOT NULL, "Title" text NOT NULL, "LocalDateTime" text NOT NULL, "TimeZone" text NOT NULL, "Repeat" text NOT NULL, "Property" text NULL, "RowId" text NULL, "OffsetMinutes" integer NOT NULL, "DismissedThrough" timestamp with time zone NULL, "Revision" bigint NOT NULL);""",
+        """CREATE INDEX IF NOT EXISTS "IX_Reminders_Subject_VaultId" ON "Reminders" ("Subject", "VaultId");""",
         """
         CREATE TABLE IF NOT EXISTS "VaultMembers" (
             "VaultId" uuid NOT NULL REFERENCES "Vaults" ("Id") ON DELETE CASCADE,

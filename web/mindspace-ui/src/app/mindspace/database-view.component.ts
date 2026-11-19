@@ -1,3 +1,4 @@
+import { RemindersComponent } from './reminders.component';
 import { IconComponent } from './icon.component';
 import { propertyIcon, viewIcon, statusTone } from './lib/presentation';
 import {
@@ -43,7 +44,7 @@ import { dirname, joinPath, isImagePath } from './lib/paths';
 
 @Component({
   selector: 'app-database-view',
-  imports: [NgTemplateOutlet, FormsModule, IconComponent],
+  imports: [RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
 })

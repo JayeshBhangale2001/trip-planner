@@ -153,7 +153,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list" }) }; request.Headers.Authorization = new("Bearer", token); request.Headers.Accept.ParseAdd("application/json, text/event-stream");
         using var reply = await client.SendAsync(request); reply.EnsureSuccessStatusCode(); var raw = await reply.Content.ReadAsStringAsync(); var json = raw.Contains("data:") ? raw.Split('\n').First(x => x.StartsWith("data:"))[5..].Trim() : raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        foreach (var name in new[] { "read_file", "write_file", "delete_file", "move_file", "export_vault", "import_vault_zip", "get_vault_snapshot", "get_vault_changes", "read_database", "write_database", "create_database", "update_database_item", "query_database", "export_database_csv", "import_database_csv", "read_inline_fields", "evaluate_formula", "get_profile", "list_vault_sharing", "invite_vault_member", "accept_vault_invitation", "remove_vault_member", "revoke_vault_invitation", "list_connections", "disconnect_connection", "disconnect_current_connection", "list_server_tokens", "create_server_token", "revoke_server_token" }) Assert.Contains(tools, t => t.GetProperty("name").GetString() == name);
+        foreach (var name in new[] { "list_reminders", "save_reminder", "dismiss_reminder", "delete_reminder", "read_file", "write_file", "delete_file", "move_file", "export_vault", "import_vault_zip", "get_vault_snapshot", "get_vault_changes", "read_database", "write_database", "create_database", "update_database_item", "query_database", "export_database_csv", "import_database_csv", "read_inline_fields", "evaluate_formula", "get_profile", "list_vault_sharing", "invite_vault_member", "accept_vault_invitation", "remove_vault_member", "revoke_vault_invitation", "list_connections", "disconnect_connection", "disconnect_current_connection", "list_server_tokens", "create_server_token", "revoke_server_token" }) Assert.Contains(tools, t => t.GetProperty("name").GetString() == name);
         var profile = tools.Single(t => t.GetProperty("name").GetString() == "get_profile"); Assert.True(profile.GetProperty("_meta").GetProperty("openai/profile").GetBoolean());
         Assert.Empty(profile.GetProperty("inputSchema").GetProperty("properties").EnumerateObject()); Assert.Equal("object", profile.GetProperty("outputSchema").GetProperty("type").GetString());
         var formula = await Mcp(token, "evaluate_formula", new { expression = "2 + 3" }); Assert.False(Error(formula));
@@ -180,6 +180,27 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.Contains("AQIDBA==",(await Mcp(token,"read_file",new{path="Media/test.bin"})).ToString());
         Assert.True(Error(await Mcp(token,"delete_file",new{path="Media/test.bin",confirm=false})));
         Assert.False(Error(await Mcp(token,"delete_file",new{path="Media/test.bin",confirm=true})));
+    }
+    [Fact] public async Task Reminder_tools_round_trip_with_account_and_scope_isolation()
+    {
+        var vault=await Vault("alice");
+        using var exchange=await Exchange(await Code());
+        var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"create_note",new {vault=vault.name,path="Reminder.md",content="# Reminder"})));
+        var input=new {path="Reminder.md",title="Private appointment",localDateTime="2026-01-01T09:00",timeZone="UTC",repeat="weekly",offsetMinutes=10};
+        Assert.False(Error(await Mcp(token,"save_reminder",new {vault=vault.name,input})));
+        Assert.Contains("Private appointment",(await Mcp(token,"list_reminders",new {vault=vault.name})).ToString());
+        Guid id;
+        using(var scope=factory.Services.CreateScope()) {id=(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Reminders.SingleAsync()).Id;}
+        Assert.False(Error(await Mcp(token,"dismiss_reminder",new {vault=vault.name,id,through=DateTimeOffset.UtcNow})));
+        using var readonlyExchange=await Exchange(await Code("alice","vault:read"));
+        var readToken=(await readonlyExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(readToken,"save_reminder",new {vault=vault.name,input})));
+        using var bobExchange=await Exchange(await Code("bob"));
+        var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"list_reminders",new {vault=vault.name})));
+        Assert.False(Error(await Mcp(token,"delete_reminder",new {vault=vault.name,id})));
+        using(var scope=factory.Services.CreateScope()) Assert.Empty(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Reminders.ToListAsync());
     }
     public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
     private sealed class Identity : HttpMessageHandler

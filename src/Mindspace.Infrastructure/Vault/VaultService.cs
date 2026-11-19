@@ -319,6 +319,12 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
             if (occupied.Contains(next)) throw new VaultException($"\"{dest}\" already exists.");
         }
 
+        var reminders = await db.Reminders.Where(r => r.VaultId == vault.Id && (r.Path == source || r.Path.StartsWith(source + "/"))).ToListAsync(ct);
+        foreach (var reminder in reminders)
+        {
+            reminder.Path = reminder.Path == source ? dest : dest + reminder.Path[source.Length..];
+            reminder.Revision++;
+        }
         var universe = files.Select(file => file.Path).ToList();
         foreach (var file in moving)
         {
