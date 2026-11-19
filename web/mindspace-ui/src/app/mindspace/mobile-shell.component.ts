@@ -10,7 +10,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
-import { GraphViewComponent } from './graph-view.component';
+import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
 import { IconComponent } from './icon.component';
 import { MindMapComponent } from './mind-map.component';
 import { PropertiesComponent } from './properties.component';
@@ -19,6 +19,8 @@ import { AuthService } from './auth.service';
 import { applyFrontmatter, parseFrontmatter } from './lib/frontmatter';
 import { isNativeApp } from './lib/platform';
 import { basename, dirname, ensureNotePath, extname, isCanvasPath, isImagePath, isMarkdownPath, joinPath, stem } from './lib/paths';
+import { extractHeadings } from './lib/markdown';
+import { type MindActivation } from './lib/mindmap';
 import { searchDocuments } from './lib/search';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
@@ -122,12 +124,12 @@ interface TreeRow {
             </section>
           } @else if (screen() === 'graph') {
             <section class="stage-screen" data-testid="mobile-graph">
-              <app-graph-view scope="vault" (openPath)="openPath($event.path)" />
+              <app-graph-view scope="vault" [focusPath]="path() || null" (openPath)="previewGraphNote($event)" />
             </section>
           } @else if (screen() === 'mind') {
             <section class="stage-screen" data-testid="mobile-mind">
               @if (mindPath(); as note) {
-                <app-mind-map [path]="note" (activate)="onMind($event)" />
+                <app-mind-map [path]="note" [jumpToSource]="true" (activate)="onMind($event)" />
               } @else {
                 <p class="quiet">Open a note to see its mind map.</p>
               }
@@ -232,6 +234,24 @@ interface TreeRow {
               <button type="button" class="sheet-row" (click)="subpageOf.set(node)">New subpage</button>
               <button type="button" class="sheet-row danger" (click)="deleteTarget.set(node)">Delete</button>
             </div>
+          </div>
+        }
+
+        @if (mapPreview(); as note) {
+          <div class="mind-note-overlay" (click)="mapPreview.set(null)">
+            <section class="mind-note-dialog graph-mobile-preview" role="dialog" aria-modal="true" [attr.aria-label]="screen() === 'graph' ? 'Graph note preview' : 'Mind map note preview'"
+              (click)="$event.stopPropagation()">
+              <header>
+                <strong>{{ label(note.path) }}</strong>
+                <button type="button" class="view-control" (click)="openPath(note.path, false, note.heading)">Open page</button>
+                <button type="button" class="icon-btn" aria-label="Close note preview" (click)="mapPreview.set(null)"><app-icon name="x" /></button>
+              </header>
+              @if (isMarkdownPath(note.path)) {
+                <app-reading [path]="note.path" [heading]="note.heading" (openLink)="followLink($event)" />
+              } @else {
+                <p class="graph-preview-path">{{ note.path }}</p>
+              }
+            </section>
           </div>
         }
 
@@ -343,6 +363,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected readonly screen = signal<Screen>('setup');
   protected readonly path = signal('');
+  protected readonly mapPreview = signal<{ path: string; heading?: string } | null>(null);
   protected readonly editing = signal(false);
   protected readonly drawer = signal(false);
   protected readonly expanded = signal<Set<string>>(new Set());
@@ -554,7 +575,13 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     void this.router.navigate(commands, { queryParams: { view } });
   }
 
+  protected previewGraphNote(request: GraphOpenRequest): void {
+    if (request.newTab) this.openPath(request.path);
+    else this.mapPreview.set({ path: request.path });
+  }
+
   protected openPath(path: string, edit = false, heading?: string): void {
+    this.mapPreview.set(null);
     this.remember(path);
     this.drawer.set(false);
     this.editing.set(edit);
@@ -571,17 +598,16 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     else if (event.heading && this.path()) this.openPath(this.path(), false, event.heading);
   }
 
-  protected onMind(event: { type: string; target: string; path: string; href?: string }): void {
-    if (event.type === 'external' && event.href) {
-      window.open(event.href, '_blank', 'noopener');
-      return;
-    }
-    if (event.type === 'note' && event.target) {
-      const resolved = this.notePaths().find((path) => path === event.target || stem(path) === event.target);
-      if (resolved) this.openPath(resolved);
-      return;
-    }
-    if (event.path) this.openPath(event.path);
+  protected onMind(event: MindActivation & { path: string }): void {
+    const path = event.type === 'note' && event.target
+      ? resolveVaultLink(event.target, { files: this.vault.filePaths(), sourcePath: event.path, vaultName: this.vault.name(), origin: location.origin })?.path
+      : event.path;
+    if (!path) return;
+    const heading = event.heading ?? (path === event.path
+      ? extractHeadings(this.vault.text(path)).filter((item) => item.line <= event.line).at(-1)?.text
+      : undefined);
+    if (event.split) this.openPath(path, false, heading);
+    else this.mapPreview.set({ path, heading });
   }
 
   protected startEdit(event: MouseEvent): void {
@@ -783,6 +809,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     }
     const file = this.route.snapshot.paramMap.get('file') ?? '';
     const view = this.route.snapshot.queryParamMap.get('view');
+    if (view !== this.screen()) this.mapPreview.set(null);
     this.focusHeading.set(this.route.snapshot.queryParamMap.get('heading') ?? undefined);
     this.path.set(file);
     if (view === 'search' || view === 'settings' || view === 'graph') this.screen.set(view);
@@ -819,6 +846,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   private closeTransient(): boolean {
+    if (this.mapPreview()) {
+      this.mapPreview.set(null);
+      return true;
+    }
     if (!document.dispatchEvent(new Event('mindspace-close-database', {cancelable: true}))) return true;
     if (this.database()?.closeTransient()) return true;
     if (this.editor()?.closeTransient()) return true;

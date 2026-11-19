@@ -14,7 +14,7 @@ import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
 import { ExplorerComponent } from './explorer.component';
-import { GraphViewComponent } from './graph-view.component';
+import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
 import { IconComponent } from './icon.component';
 import { MindMapBridge } from './mind-map.bridge';
 import { MindMapComponent } from './mind-map.component';
@@ -48,6 +48,7 @@ interface GraphTab {
   id: string;
   kind: 'graph';
   scope: 'vault' | 'local';
+  focusPath?: string | null;
 }
 
 interface MindTab {
@@ -258,7 +259,7 @@ interface ToastNote {
                   }
                 } @else if (graphTab(pane); as graph) {
                   <div class="pane-body">
-                    <app-graph-view [scope]="graph.scope" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
+                    <app-graph-view [scope]="graph.scope" [focusPath]="graph.focusPath ?? null" (openPath)="openGraphNote(pane.id, $event)" />
                   </div>
                 } @else if (mindTab(pane); as mind) {
                   <div class="pane-body">
@@ -351,7 +352,7 @@ interface ToastNote {
             }
             @if (rightTab() === 'graph') {
               <div class="local-graph">
-                <app-graph-view scope="local" [focusPath]="activePath()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
+                <app-graph-view scope="local" [focusPath]="localGraphFocus()" (openPath)="openFile($event.path, undefined, $event.newTab)" />
               </div>
             }
           </aside>
@@ -448,6 +449,7 @@ export class WorkspaceComponent {
   protected readonly activePaneId = signal('main');
   protected readonly leftOpen = signal(true);
   protected readonly rightOpen = signal(false);
+  protected readonly localGraphFocus = signal<string | null>(null);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
   protected readonly rightTab = signal<'backlinks' | 'outgoing' | 'outline' | 'tags' | 'graph' | 'properties'>('backlinks');
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
@@ -647,12 +649,12 @@ export class WorkspaceComponent {
       return;
     }
     try {
-      const stored = JSON.parse(raw) as Array<{activeIndex?:number;activePath?:string;focused?:boolean; tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local'; mind?: boolean }> }>;
+      const stored = JSON.parse(raw) as Array<{activeIndex?:number;activePath?:string;focused?:boolean; tabs: Array<{ kind: string; path?: string; mode?: EditorMode; scope?: 'vault' | 'local'; mind?: boolean; focusPath?: string | null }> }>;
       const files = new Set(this.vault.filePaths());
       const panes = stored.map((pane, index) => {
         const tabs: WorkspaceTab[] = [];
         for (const tab of pane.tabs) {
-          if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault' });
+          if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault', focusPath: tab.focusPath ?? null });
           else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
           else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live', mind: Boolean(tab.mind) });
         }
@@ -1096,17 +1098,36 @@ export class WorkspaceComponent {
   }
 
   protected openLocalGraph(): void {
+    this.localGraphFocus.set(this.activePath());
     this.rightOpen.set(true);
     this.rightTab.set('graph');
     this.palette.set(null);
   }
 
   protected openGraph(scope: 'vault' | 'local'): void {
-    const tab: GraphTab = { id: uid(), kind: 'graph', scope };
+    const tab: GraphTab = { id: uid(), kind: 'graph', scope, focusPath: this.activePath() };
     const paneId = this.activePaneId();
     this.panes.update((panes) => panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.palette.set(null);
     this.remember();
+  }
+
+  protected openGraphNote(graphPaneId: string, request: GraphOpenRequest): void {
+    const { path, newTab } = request;
+    if (!this.vault.filePaths().includes(path)) return;
+    const panes = this.panes();
+    const adjacent = panes.find((pane) => pane.id !== graphPaneId);
+    const pane = adjacent ?? { id: uid(), tabs: [], activeId: '' };
+    const existing = newTab ? undefined : pane.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
+    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live' };
+    const next = { ...pane, tabs: existing ? pane.tabs : [...pane.tabs, tab], activeId: tab.id };
+    this.closeHoverPreview();
+    this.rememberRecent(path);
+    this.lastFile.set(path);
+    this.panes.set(adjacent ? panes.map((item) => item.id === pane.id ? next : item) : [...panes, next]);
+    this.activePaneId.set(next.id);
+    this.remember();
+    this.publishUrl(path, tab.kind === 'file' ? tab.heading : undefined);
   }
 
   protected activateTab(paneId: string, tabId: string): void {
@@ -1401,7 +1422,7 @@ export class WorkspaceComponent {
       focused:pane.id === this.activePaneId(),
       activeIndex:pane.tabs.findIndex(t => t.id === pane.activeId),
       activePath:(pane.tabs.find(t => t.id === pane.activeId && t.kind === 'file') as FileTab | undefined)?.path,
-      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode, mind: Boolean(tab.mind) } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope })
+      tabs: pane.tabs.map((tab) => tab.kind === 'file' ? { kind: 'file', path: tab.path, mode: tab.mode, mind: Boolean(tab.mind) } : tab.kind === 'mind' ? { kind: 'mind', path: tab.path } : { kind: 'graph', scope: tab.scope, focusPath: tab.focusPath })
     }));
     sessionStorage.setItem(`mindspace-tabs:${name}`, JSON.stringify(payload));
   }

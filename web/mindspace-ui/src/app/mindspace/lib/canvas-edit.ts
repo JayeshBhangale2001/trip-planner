@@ -327,6 +327,30 @@ export function edgePath(from: Point, to: Point, fromSide: CanvasSide, toSide: C
   return `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`;
 }
 
+/** Halfway along a path made of move and straight-line segments. */
+export function polylineMidpoint(path: string): Point {
+  const coordinates = (path.match(/[-+]?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+  const segments: { start: Point; end: Point; length: number }[] = [];
+  let total = 0;
+  for (let i = 2; i + 1 < coordinates.length; i += 2) {
+    const start = { x: coordinates[i - 2]!, y: coordinates[i - 1]! };
+    const end = { x: coordinates[i]!, y: coordinates[i + 1]! };
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    if (length === 0) continue;
+    segments.push({ start, end, length });
+    total += length;
+  }
+  let remaining = total / 2;
+  for (const { start, end, length } of segments) {
+    if (remaining <= length) {
+      const t = remaining / length;
+      return { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
+    }
+    remaining -= length;
+  }
+  return { x: coordinates[0] ?? 0, y: coordinates[1] ?? 0 };
+}
+
 function nudge(point: Point, side: CanvasSide, distance: number): Point {
   if (side === 'top') return { x: point.x, y: point.y - distance };
   if (side === 'bottom') return { x: point.x, y: point.y + distance };
