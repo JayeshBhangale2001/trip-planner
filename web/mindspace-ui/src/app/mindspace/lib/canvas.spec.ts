@@ -54,3 +54,19 @@ describe('parseCanvas', () => {
     expect(() => parseCanvas('{"nodes":[],"edges":[{"id":"e","fromNode":"a","toNode":"b","fromSide":"middle"}]}')).toThrow(/side/);
   });
 });
+
+
+describe('blank canvas text cards', () => {
+  it.each(['', ' ', '\n\t', 'Actual text'])('preserves text %j and the rest of the board', text => {
+    const raw = { nodes: [
+      { id: 'blank', type: 'text', x: 0, y: 0, width: 200, height: 100, text },
+      { id: 'note', type: 'text', x: 250, y: 0, width: 200, height: 100, text: 'Trip board' }
+    ], edges: [{ id: 'e', fromNode: 'blank', toNode: 'note' }] };
+    expect(JSON.parse(serializeCanvas(parseCanvas(JSON.stringify(raw))))).toEqual(raw);
+  });
+  it.each([null, 42, false, {}, []])('still rejects non-string text %j', text => {
+    expect(() => parseCanvas(JSON.stringify({ nodes: [
+      { id: 'bad', type: 'text', x: 0, y: 0, width: 200, height: 100, text }
+    ] }))).toThrow(/text must be a string/);
+  });
+});

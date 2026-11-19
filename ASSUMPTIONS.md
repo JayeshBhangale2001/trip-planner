@@ -161,3 +161,9 @@ Canvas features:
 - The reported screenshot is the server-vault connection screen. Internal note links must navigate inside the connected workspace, preserving the vault and browser history rather than loading a new document.
 - Relative Markdown links resolve from the current note; bare names retain vault-wide lookup. Folder breadcrumbs open a keyboard-accessible list of immediate children. The workspace breadcrumb opens the vault root.
 - Saved server connections resume on reload; explicitly closing a workspace keeps the connection screen open until the user reconnects. Active tabs and heading URLs stay synchronized.
+
+## Blank canvas text cards
+
+- Empty and whitespace-only text are valid JSON Canvas strings and must round-trip unchanged. Required IDs, file paths and URLs remain non-empty.
+- The screenshot's message is also emitted for blank strings by the old frontend validator. The private board itself was not accessed; a synthetic board reproduces this cause on desktop and phone.
+- New API/MCP writes must reject numeric, boolean, null, array and object card content rather than accepting any JSON scalar. This change does not rewrite stored vault files.
