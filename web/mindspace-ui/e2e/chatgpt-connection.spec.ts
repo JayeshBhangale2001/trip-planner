@@ -175,3 +175,18 @@ test('opening connected apps flushes pending note edits first', async ({ page })
   await expect(page.getByRole('heading', { name: 'Connected apps', exact: true })).toBeVisible();
   expect(text).toContain('Keep my pending change.');
 });
+
+
+test('OAuth uses its own host when an older remote server was saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('mindspace-server-url', 'https://other.example.test');
+    localStorage.setItem('mindspace-server-configured', '1');
+  });
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().startsWith('https://other.example.test')) requests.push(request.url()); });
+  await fixture(page);
+  await page.goto('/connect/chatgpt?' + query);
+  await signIn(page);
+  await expect(page.getByLabel('Personal (owner)')).toBeVisible();
+  expect(requests).toEqual([]);
+});

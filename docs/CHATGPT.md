@@ -67,7 +67,7 @@ The complete schema is returned by `read_database`; use `write_database` for coo
 
 ## Validation and deployment limits
 
-The implementation was checked with 297 frontend tests, 35 backend tests and 63 Playwright tests at desktop/phone layouts, including sign-in, consent downgrading, cancellation, connection revocation, unsaved-edit preservation and existing editor/database/canvas regressions. Production build and Capacitor sync pass. Android CI is recorded in the PR.
+The implementation was checked with 297 frontend tests, 35 backend tests and a full 63-test Playwright suite plus a final nine-test OAuth pass (including the added saved-server regression) at desktop/phone layouts, including sign-in, consent downgrading, cancellation, connection revocation, unsaved-edit preservation and existing editor/database/canvas regressions. Production build and Capacitor sync pass. Android CI is recorded in the PR.
 
 Delegations are independent of a browser login/logout. Their account name/email are the verified identity captured at consent; reconnect to update those labels. Directory-wide account deletion/disable events are not currently propagated from the external shared-auth service to Mindspace grants. An operator must revoke affected grants as part of account offboarding; a future shared-auth revocation hook can automate that. This PR does not assert that production ChatGPT linking or native device interaction was tested.
 

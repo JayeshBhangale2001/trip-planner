@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AuthService } from './auth.service';
+import { ServerConfigService } from './server-config.service';
 import { AccountSignInComponent } from './account-sign-in.component';
 import { isNativeApp } from './lib/platform';
 import { currentApiBase, setApiBase } from './lib/server-config';
@@ -130,6 +131,7 @@ interface Connection {
 })
 export class ChatgptConnectionComponent {
   protected readonly auth = inject(AuthService);
+  private readonly config = inject(ServerConfigService);
   private readonly route = inject(ActivatedRoute);
   protected readonly manage = location.pathname === '/settings/connections';
   protected readonly loading = signal(true);
@@ -154,6 +156,7 @@ export class ChatgptConnectionComponent {
   }
   private async initialize() {
     try {
+      await this.config.hydrate();
       if (!this.manage && !isNativeApp()) setApiBase('');
       if (!this.manage) {
         const q = this.route.snapshot.queryParamMap;
@@ -170,6 +173,7 @@ export class ChatgptConnectionComponent {
           );
         this.scope.set((await result.json()).scope);
       }
+      if (!this.manage && !isNativeApp()) await this.config.useAccountServer(location.origin);
       this.valid.set(true);
       await this.auth.hydrate();
       if (this.auth.account()) await this.load();
