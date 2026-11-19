@@ -9,7 +9,7 @@ Date-linked reminders use the current saved date on each refresh. Empty, invalid
 ## Delivery
 
 - Web: the inbox catches up when opened; optional browser notifications fire while Mindspace is open (checked each minute). This is not background web push.
-- Android: Capacitor local notifications run with the app closed and are restored by the plugin after reboot. Timing can be delayed by Android battery settings. The nearest 64 events are queued; reopen regularly to replenish recurring notifications and sync date edits/cancellations from other devices. A device that stays offline cannot learn remote changes.
+- Android: Capacitor local notifications run with the app closed and are restored by the plugin after reboot. Timing can be delayed by Android battery settings. Refresh preserves due alarms already waiting for Android; newly missed occurrences catch up once. The nearest 64 events are queued; reopen regularly to replenish recurring notifications and sync date edits/cancellations from other devices. A device that stays offline cannot learn remote changes.
 - Notifications link back to their source page/database. Notification permission denial does not disable the inbox. Signing out cancels this device's queued reminders.
 
 ## MCP

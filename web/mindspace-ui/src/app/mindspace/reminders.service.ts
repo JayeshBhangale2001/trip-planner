@@ -9,6 +9,7 @@ import { currentApiBase } from './lib/server-config';
 import {
   dueReminders,
   notificationIds,
+  nativeReminderPlan,
   type ReminderInput,
   type ReminderView,
 } from './lib/reminders';
@@ -36,8 +37,8 @@ export class RemindersService {
       this.vault.name();
       const generation = ++this.generation;
       this.items.set([]);
-      this.syncNative([]);
       if (active) void this.refresh(generation);
+      else this.syncNative([]);
     });
     const timer = setInterval(() => {
       this.clock.set(Date.now());
@@ -46,7 +47,12 @@ export class RemindersService {
     }, 60000);
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
     if (isNativeApp())
+      void LocalNotifications.addListener('localNotificationReceived', (event) =>
+        this.rememberNative(event.extra),
+      );
+    if (isNativeApp())
       void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+        this.rememberNative(event.notification.extra);
         this.pendingOpen = String(event.notification.extra?.['reminderId'] ?? '');
         this.openPending();
       });
@@ -154,6 +160,14 @@ export class RemindersService {
       };
     }
   }
+  private rememberNative(extra: Record<string, unknown> | undefined): void {
+    if (
+      extra?.['mindspaceReminder'] &&
+      typeof extra['reminderId'] === 'string' &&
+      typeof extra['at'] === 'string'
+    )
+      localStorage.setItem('mindspace-native-reminder:' + extra['reminderId'], extra['at']);
+  }
   private syncNative(items: ReminderView[]): void {
     if (!isNativeApp()) return;
     const generation = this.generation,
@@ -163,20 +177,50 @@ export class RemindersService {
       .then(async () => {
         if (generation !== this.generation) return;
         const pending = await LocalNotifications.getPending();
-        const ours = pending.notifications.filter((n) => n.extra?.['mindspaceReminder']);
-        if (ours.length)
-          await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
-        if (!items.length || (await LocalNotifications.checkPermissions()).display !== 'granted')
-          return;
-        const events = items
-          .flatMap((item) =>
-            item.occurrences
-              .filter((at) => Date.parse(at) > Date.now())
-              .map((at) => ({ item, at, key: item.reminder.id + ':' + at })),
-          )
-          .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-          .slice(0, 64);
-        const ids = notificationIds(events.map((e) => e.key));
+        const ours = pending.notifications
+          .filter((n) => n.extra?.['mindspaceReminder'])
+          .map((n) => ({
+            id: n.id,
+            reminderId: String(n.extra?.['reminderId'] ?? ''),
+            at: String(n.extra?.['at'] ?? ''),
+          }));
+        let index: Record<string, { reminderId: string; at: string }> = {};
+        try {
+          index = JSON.parse(localStorage.getItem('mindspace-native-delivery-index') ?? '{}') ?? {};
+        } catch {
+          /* Recover from cleared/old device state. */
+        }
+        const granted =
+          items.length && (await LocalNotifications.checkPermissions()).display === 'granted';
+        if (granted) {
+          const delivered = await LocalNotifications.getDeliveredNotifications();
+          const currentKeys = new Set(
+            items.flatMap((item) => item.occurrences.map((at) => item.reminder.id + ':' + at)),
+          );
+          // Android's delivered notification API exposes IDs, not Capacitor's custom extra payload.
+          for (const notification of delivered.notifications) {
+            const entry = index[String(notification.id)];
+            if (entry && currentKeys.has(entry.reminderId + ':' + entry.at))
+              this.rememberNative({ mindspaceReminder: true, ...entry });
+          }
+        }
+        const seen = new Map(
+          items.map((item) => [
+            item.reminder.id,
+            localStorage.getItem('mindspace-native-reminder:' + item.reminder.id) ?? '',
+          ]),
+        );
+        const plan = nativeReminderPlan(granted ? items : [], ours, seen);
+        if (plan.cancel.length)
+          await LocalNotifications.cancel({
+            notifications: plan.cancel.map((n) => ({ id: n.id })),
+          });
+        if (!granted) return;
+        const events = plan.events;
+        const ids = notificationIds(
+          events.map((e) => e.key),
+          plan.keep.map((p) => p.id),
+        );
         if (generation !== this.generation || server !== currentApiBase()) return;
         if (events.length)
           await LocalNotifications.schedule({
@@ -184,15 +228,35 @@ export class RemindersService {
               id: ids.get(e.key)!,
               title: e.item.reminder.title,
               body: e.item.reminder.path,
-              schedule: { at: new Date(e.at) },
+              schedule:
+                Date.parse(e.at) > Date.now()
+                  ? { at: new Date(e.at), allowWhileIdle: true }
+                  : undefined,
               extra: {
                 mindspaceReminder: true,
+                at: e.at,
                 reminderId: e.item.reminder.id,
                 vault: e.item.vault,
                 path: e.item.reminder.path,
               },
             })),
           });
+        for (const e of events)
+          index[String(ids.get(e.key)!)] = { reminderId: e.item.reminder.id, at: e.at };
+        index = Object.fromEntries(
+          Object.entries(index)
+            .filter(([, value]) => value && typeof value.at === 'string')
+            .sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at))
+            .slice(0, 128),
+        );
+        localStorage.setItem('mindspace-native-delivery-index', JSON.stringify(index));
+        for (const e of events)
+          if (Date.parse(e.at) <= Date.now())
+            this.rememberNative({
+              mindspaceReminder: true,
+              reminderId: e.item.reminder.id,
+              at: e.at,
+            });
       })
       .catch(() =>
         this.error.set('Could not schedule Android notifications. Check notification permissions.'),

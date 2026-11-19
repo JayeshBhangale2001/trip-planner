@@ -299,8 +299,15 @@ export class RemindersComponent {
   protected async save(): Promise<void> {
     this.saving.set(true);
     this.error.set('');
+    const target = { vault: this.vault.name(), path: this.path(), rowId: this.rowId() };
     try {
-      await this.vault.flushEditors(this.path());
+      await this.vault.flushEditors(target.path);
+      if (
+        this.vault.name() !== target.vault ||
+        this.path() !== target.path ||
+        this.rowId() !== target.rowId
+      )
+        throw Error('The page changed. Set the reminder again on the page you want.');
       if (this.vault.saveState() === 'error' || this.vault.conflict())
         throw Error('Save the page and resolve conflicts before setting a reminder.');
       if (this.rowId() && !this.property) throw Error('Choose a database date property.');
