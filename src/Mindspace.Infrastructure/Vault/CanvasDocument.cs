@@ -112,11 +112,11 @@ public static class CanvasDocument
         RequiredNumber(obj, "height");
         switch (type)
         {
-            case "text" when obj["text"] is not JsonValue:
+            case "text" when !IsString(obj["text"]):
                 throw new VaultException($"Text node \"{id}\" needs a text string. Markdown and [[wikilinks]] are allowed.");
-            case "file" when obj["file"] is not JsonValue:
+            case "file" when !IsString(obj["file"], nonEmpty: true):
                 throw new VaultException($"File node \"{id}\" needs a file path, for example \"Welcome.md\".");
-            case "link" when obj["url"] is not JsonValue:
+            case "link" when !IsString(obj["url"], nonEmpty: true):
                 throw new VaultException($"Link node \"{id}\" needs a url.");
         }
 
@@ -135,6 +135,10 @@ public static class CanvasDocument
         OptionalSet(obj, "toEnd", Ends, "end");
         return (id, from, to);
     }
+
+    private static bool IsString(JsonNode? node, bool nonEmpty = false)
+        => node is JsonValue value && value.TryGetValue<string>(out var text)
+            && text is not null && (!nonEmpty || !string.IsNullOrWhiteSpace(text));
 
     private static string RequiredString(JsonObject obj, string key)
     {

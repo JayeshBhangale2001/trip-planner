@@ -174,3 +174,9 @@ Canvas features:
 - Leave runtime OAuth disabled until a canonical public URL and the actual ChatGPT callback are configured. Real production sign-in and ChatGPT linking require that deployment setup; synthetic tests do not assert they occurred.
 - The connector regression uncovered during this work is fixed by measuring its rendered toolbar size. No canvas document schema or stored data changes.
 - Shared-auth account offboarding is not yet pushed into this separate grant store. Document the need to revoke grants on account disable/deletion rather than claiming immediate directory-wide revocation.
+
+## Blank canvas text cards
+
+- Empty and whitespace-only text are valid JSON Canvas strings and must round-trip unchanged. Required IDs, file paths and URLs remain non-empty.
+- The screenshot's message is also emitted for blank strings by the old frontend validator. The private board itself was not accessed; a synthetic board reproduces this cause on desktop and phone.
+- New API/MCP writes must reject numeric, boolean, null, array and object card content rather than accepting any JSON scalar. This change does not rewrite stored vault files.
