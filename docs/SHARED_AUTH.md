@@ -18,3 +18,8 @@
 Mindspace account sign-in uses the existing email or phone/password and verification flow. A desktop or mobile browser opens account sign-in from the Mindspace server's own origin. The browser keeps the access token in memory and the refresh token in a Secure, HttpOnly same-site cookie. The installed Android app binds its refresh token to the selected server and uses the Android keystore.
 
 To share content from an existing server-token vault, export it under the original token and import the archive into an account-owned vault before sharing. Existing notes are never moved into an account automatically.
+
+
+### Slow or waking account services
+
+Mindspace waits up to 90 seconds for a shared-auth response instead of cutting login off at 20 seconds. `SharedAuth__TimeoutSeconds` can tune this between 10 and 180 seconds. Account POSTs are not automatically retried: this avoids duplicating verification emails, sessions or single-use refresh exchanges. A failed request records only the operation and failure category/status, never credentials, tokens or response bodies. Caller cancellation is still respected. The sign-in screen shows a wait hint while the request is pending.

@@ -115,6 +115,9 @@ const headings: Record<View, string> = {
         </form>
       }
 
+      @if (pending() === 'login') {
+        <p class="sign-in-hint" role="status">The first sign-in after inactivity may take a minute. Keep this window open.</p>
+      }
       @if (error()) { <p class="sign-in-error" role="alert">{{ error() }}</p> }
     </section>
   `
