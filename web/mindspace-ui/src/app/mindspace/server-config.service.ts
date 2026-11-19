@@ -38,7 +38,7 @@ export class ServerConfigService {
     if (!token.trim()) return 'Enter the access token.';
     this.url.set(normalized);
     this.configured.set(true);
-    this.auth.set(token);
+    await this.auth.set(token);
     this.applyBase();
     await this.persist();
     return '';

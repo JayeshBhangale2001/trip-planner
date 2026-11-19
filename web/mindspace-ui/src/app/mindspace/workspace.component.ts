@@ -25,6 +25,7 @@ import { basename, ensureNotePath, isCanvasPath, isImagePath, isMarkdownPath, st
 import { searchDocuments } from './lib/search';
 import { parseWikiLinks, resolveLinkTarget } from './lib/wikilinks';
 import { PaletteComponent, type PaletteCommand } from './palette.component';
+import { ProfileMenuComponent } from './profile-menu.component';
 import { PropertiesComponent } from './properties.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
@@ -80,7 +81,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [AccountSignInComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome">
@@ -171,23 +172,28 @@ interface ToastNote {
         }
         <section class="stage">
           <div class="panes">
-            @for (pane of panes(); track pane.id) {
+            @for (pane of panes(); track pane.id; let last = $last) {
               <div class="pane" [class.active]="pane.id === activePaneId()" (pointerdown)="activePaneId.set(pane.id)">
-                <div class="tabbar" role="tablist">
-                  @for (tab of pane.tabs; track tab.id) {
-                    <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
-                      <span>{{ tabTitle(tab) }}</span>
-                      <span class="tab-close">
-                        <span class="dirty-dot"></span>
-                        <span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span>
-                      </span>
-                    </button>
+                <div class="pane-toolbar">
+                  <div class="tabbar" role="tablist">
+                    @for (tab of pane.tabs; track tab.id) {
+                      <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
+                        <span>{{ tabTitle(tab) }}</span>
+                        <span class="tab-close">
+                          <span class="dirty-dot"></span>
+                          <span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span>
+                        </span>
+                      </button>
+                    }
+                    <span class="tab-spacer"></span>
+                    @if (zen()) {
+                      <button type="button" class="icon-btn" title="Leave focus mode" (click)="zen.set(false)"><app-icon name="minimize" /></button>
+                    }
+                    <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
+                  </div>
+                  @if (last && vault.kind() === 'server') {
+                    <app-profile-menu (signedOut)="closeVault()" />
                   }
-                  <span class="tab-spacer"></span>
-                  @if (zen()) {
-                    <button type="button" class="icon-btn" title="Leave focus mode" (click)="zen.set(false)"><app-icon name="minimize" /></button>
-                  }
-                  <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                 </div>
                 @if (fileTab(pane); as file) {
                       <header class="note-head">
@@ -835,9 +841,12 @@ export class WorkspaceComponent {
   }
 
   protected async signOutAccount(): Promise<void> {
-    await this.auth.signOut();
-    localStorage.removeItem(storageKeys.LAST_VAULT);
-    await this.closeVault();
+    try {
+      await this.vault.signOut();
+      await this.closeVault();
+    } catch (error) {
+      this.vault.error.set(error instanceof Error ? error.message : 'Could not sign out.');
+    }
   }
 
   protected async connectServer(event: Event): Promise<void> {
@@ -845,7 +854,7 @@ export class WorkspaceComponent {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     const token = String(new FormData(form).get('token') ?? '');
-    if (token.trim()) this.auth.set(token);
+    if (token.trim()) await this.auth.set(token);
     await this.openNamedVault(this.serverVaultName() || 'Mindspace');
   }
 

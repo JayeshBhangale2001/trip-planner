@@ -38,13 +38,13 @@ export class AuthService {
   private refreshRequest: Promise<boolean> | null = null;
   private generation = 0;
 
-  set(token: string): void {
+  async set(token: string): Promise<void> {
     const value = token.trim();
     this.clearAccount();
     this.token.set(value);
     if (isNativeApp()) {
-      void secureSet(storageKeys.TOKEN, value);
       localStorage.removeItem(storageKeys.TOKEN);
+      await Promise.all([secureSet(storageKeys.TOKEN, value), secureSet(NATIVE_REFRESH, '')]);
       return;
     }
     if (value) localStorage.setItem(storageKeys.TOKEN, value);
@@ -122,7 +122,7 @@ export class AuthService {
       try { await this.refreshRequest; } catch { /* Local sign-out is still possible. */ }
     }
     const latest = this.refreshToken || refreshToken;
-    this.set('');
+    await this.set('');
     if (account) {
       try { await this.send(server, 'logout', isNativeApp() ? { refreshToken: latest } : {}); }
       catch { /* Expired or offline sessions have already been cleared here. */ }
@@ -142,7 +142,7 @@ export class AuthService {
         return true;
       } catch (error) {
         if (error instanceof AuthFailure && [401, 403, 404].includes(error.status) && generation === this.generation) {
-          this.set('');
+          await this.set('');
           return false;
         }
         throw error;
@@ -179,7 +179,6 @@ export class AuthService {
     this.refreshToken = '';
     this.expiresAt = 0;
     localStorage.removeItem(ACCOUNT_SESSION);
-    if (isNativeApp()) void secureSet(NATIVE_REFRESH, '');
   }
 
   private origin(server: string): string { return server || location.origin; }

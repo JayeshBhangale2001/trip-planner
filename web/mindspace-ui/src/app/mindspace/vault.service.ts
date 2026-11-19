@@ -351,13 +351,25 @@ export class VaultService {
     return dest;
   }
 
+  async signOut(): Promise<void> {
+    await this.saveBeforeLeaving('Save or resolve unsaved changes before signing out.');
+    localStorage.removeItem(storageKeys.LAST_VAULT);
+    await this.auth.signOut();
+  }
+
+  private async saveBeforeLeaving(message: string): Promise<void> {
+    for (const editor of this.editors.values()) await editor.flush();
+    await Promise.all([...this.inFlightWrites]);
+    if (this.pendingText.size || this.conflict() || [...this.dirtyGen.values()].some(n => n > 0)) {
+      throw new Error(message);
+    }
+  }
+
   async openServer(name = DEFAULT_VAULT): Promise<void> {
     this.loading.set(true);
     this.error.set('');
     try {
-      for (const editor of this.editors.values()) await editor.flush();
-      await Promise.all([...this.inFlightWrites]);
-      if (this.pendingText.size || this.conflict() || [...this.dirtyGen.values()].some(n => n > 0)) throw Error('Save or resolve unsaved changes before switching workspaces.');
+      await this.saveBeforeLeaving('Save or resolve unsaved changes before switching workspaces.');
       await this.api.session();
       const snapshot = await this.api.snapshot(name);
       this.stopPoll();
