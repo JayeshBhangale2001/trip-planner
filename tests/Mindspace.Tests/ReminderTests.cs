@@ -84,6 +84,10 @@ public sealed class ReminderTests
         await Assert.ThrowsAsync<VaultException>(() => service.SaveAsync(vault.Name,input,reminder.Id,0,ct));
         await v.WriteTextAsync(vault.Name,"Tasks.database.json",data.Replace("2027-06-10","2027-07-11"),null,null,false,ct);
         Assert.Equal(Utc("2027-07-11T03:30Z"),Assert.Single(await service.ListAsync(vault.Name,ct)).Occurrences[0]);
+        await v.WriteTextAsync(vault.Name,"Tasks.database.json",data.Replace("2027-06-10","2027-06-10T23:00:00-08:00"),null,null,false,ct);
+        Assert.Equal(Utc("2027-06-10T03:30Z"),Assert.Single(await service.ListAsync(vault.Name,ct)).Occurrences[0]);
+        await v.WriteTextAsync(vault.Name,"Tasks.database.json",data.Replace("2027-06-10","2027-06-10nonsense"),null,null,false,ct);
+        Assert.NotNull(Assert.Single(await service.ListAsync(vault.Name,ct)).Warning);
         await v.WriteTextAsync(vault.Name,"Tasks.database.json","{}",null,null,false,ct);
         Assert.NotNull(Assert.Single(await service.ListAsync(vault.Name,ct)).Warning);
         await Assert.ThrowsAsync<VaultException>(() => service.SaveAsync(vault.Name,input,null,null,ct));

@@ -130,7 +130,12 @@ public sealed class ReminderService(AppDbContext db, VaultService vaults, VaultA
         }
         if (string.IsNullOrEmpty(value)) throw new VaultException("The date property is empty.");
         // Date properties set the calendar date; the reminder supplies the chosen local time.
-        if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) throw new VaultException("Invalid date property.");
+        // ISO date/time values retain their written calendar date, regardless of the server's zone.
+        DateTime date;
+        if (value.Length >= 10 && (value.Length == 10 || DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) && DateOnly.TryParseExact(value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var calendar))
+            date = calendar.ToDateTime(TimeOnly.MinValue);
+        else if (!DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            throw new VaultException("Invalid date property.");
         var time = ReminderSchedule.ParseLocal(reminder.LocalDateTime).TimeOfDay;
         return date.Date.Add(time).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
     }
