@@ -13,7 +13,7 @@ public sealed record AuthVerification(Guid ChallengeId, string MaskedDestination
 public sealed record AuthOutcome(AuthTokens? Tokens, AuthVerification? Verification);
 public sealed record AuthReply<T>(int Status, T? Value, string? Error);
 
-public sealed class SharedAuthApi(HttpClient client, IConfiguration configuration, IHostEnvironment environment, IMemoryCache cache)
+public sealed class SharedAuthApi(HttpClient client, IConfiguration configuration, IHostEnvironment environment, IMemoryCache cache, ILogger<SharedAuthApi> logger)
 {
     private readonly Uri? origin = ReadOrigin(configuration["SharedAuth:BaseUrl"], environment.IsDevelopment());
 
@@ -66,10 +66,15 @@ public sealed class SharedAuthApi(HttpClient client, IConfiguration configuratio
                 var error = await response.Content.ReadFromJsonAsync<AuthFailure>(cancellationToken: ct);
                 return new((int)response.StatusCode, default, error?.Error ?? error?.Message ?? "The sign-in request was not accepted.");
             }
+            logger.LogWarning("Shared sign-in operation {Operation} returned unexpected HTTP status {Status}.", path, (int)response.StatusCode);
         }
-        catch (HttpRequestException) { }
-        catch (JsonException) { }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        catch (HttpRequestException) { logger.LogWarning("Shared sign-in operation {Operation} could not connect to the account service.", path); }
+        catch (JsonException) { logger.LogWarning("Shared sign-in operation {Operation} returned an unreadable response.", path); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Shared sign-in operation {Operation} exceeded its request timeout.", path);
+            return new(503, default, "Account sign-in is taking longer than expected. Please try again.");
+        }
         return new(503, default, "The shared sign-in service is unavailable.");
     }
 

@@ -20,7 +20,8 @@ if (!string.IsNullOrWhiteSpace(port))
 }
 
 builder.Services.AddMindspace(builder.Configuration);
-builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpan.FromSeconds(20))
+builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpan.FromSeconds(
+        Math.Clamp(builder.Configuration.GetValue("SharedAuth:TimeoutSeconds", 90), 10, 180)))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<OAuthService>();

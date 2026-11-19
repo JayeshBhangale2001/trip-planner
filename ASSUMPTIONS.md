@@ -180,3 +180,9 @@ Canvas features:
 - Empty and whitespace-only text are valid JSON Canvas strings and must round-trip unchanged. Required IDs, file paths and URLs remain non-empty.
 - The screenshot's message is also emitted for blank strings by the old frontend validator. The private board itself was not accessed; a synthetic board reproduces this cause on desktop and phone.
 - New API/MCP writes must reject numeric, boolean, null, array and object card content rather than accepting any JSON scalar. This change does not rewrite stored vault files.
+
+## Shared sign-in reliability
+
+- The live auth service and Mindspace login proxy returned the expected 401 for a random nonexistent account during investigation; the user's credentials were neither requested nor tested.
+- The precise earlier upstream failure was not recorded by the old silent catches. A 20-second proxy deadline is shorter than a free service's documented wake-up time, so use a bounded 90-second default and safe failure diagnostics rather than claiming a proven password/account failure.
+- Do not automatically replay login, verification or refresh POSTs. Preserve caller cancellation, token audience boundaries and the existing account directory.
