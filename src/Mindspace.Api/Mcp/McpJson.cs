@@ -48,17 +48,39 @@ public static class McpJson
                         ["scopes"] = scope == "vault:read" ? new System.Text.Json.Nodes.JsonArray("vault:read") : new System.Text.Json.Nodes.JsonArray("vault:read", scope)
                     })
                 };
-                if (captured.Name == "GetProfile") options.Meta["openai/profile"] = true;
-                return McpServerTool.Create(
+                if (captured.Name == "GetProfile")
+                {
+                    options.Meta["openai/profile"] = true;
+                    options.UseStructuredContent = true;
+                    options.OutputSchema = ProfileOutputSchema;
+                }
+                return new ObjectResultTool(McpServerTool.Create(
                     captured,
                     (RequestContext<CallToolRequestParams> context) =>
                         ActivatorUtilities.CreateInstance(context.Services!, captured.DeclaringType!),
-                    options);
+                    options));
             });
         }
 
         return builder;
     }
+
+    // The profile extension requires optional display fields to be strings when present.
+    // Inferring this from the nullable DTO incorrectly advertised email as required and nullable.
+    private static readonly JsonElement ProfileOutputSchema = JsonSerializer.Deserialize<JsonElement>("""
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Stable opaque identity of the authenticated account." },
+            "name": { "type": "string" },
+            "email": { "type": "string" },
+            "nickname": { "type": "string" }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        }
+        """);
 
     private static JsonSerializerOptions CreateSerializer()
     {

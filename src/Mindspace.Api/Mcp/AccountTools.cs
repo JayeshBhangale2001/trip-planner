@@ -12,13 +12,13 @@ namespace Mindspace.Api.Mcp;
 [McpServerToolType]
 public sealed class AccountTools(VaultAccessContext access, VaultSharingService shares, AppDbContext db, IHttpContextAccessor http, TokenService tokens)
 {
-    [McpServerTool(Name = "get_profile", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
+    [McpServerTool(Name = "get_profile", ReadOnly = true, Idempotent = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
     [McpMeta("openai/profile", true)]
     [Description("Identify the account represented by this connection. Does not accept a user selector.")]
     public Profile GetProfile()
     {
         var actor = Mindspace.Api.Auth.BearerAuthMiddleware.GetActor(http.HttpContext!);
-        if (actor.Subject is null) throw new McpException("Account sign-in is required for a profile.");
+        if (string.IsNullOrWhiteSpace(actor.Subject)) throw new McpException("Account sign-in is required for a profile.");
         return new(actor.Subject, actor.Name, actor.Email);
     }
     public sealed record Profile([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("name")] string Name, [property: JsonPropertyName("email"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Email);

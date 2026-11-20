@@ -35,7 +35,7 @@ Every grant includes read scope. Write and management are independent. Sharing r
 
 ## MCP coverage
 
-Existing note/canvas tools remain. There are now **51 tools**, covering the server's user-facing data APIs:
+Existing note/canvas tools remain. There are now **55 tools**, covering the server's user-facing data APIs:
 
 | Feature | Tools / representation |
 | --- | --- |
@@ -48,6 +48,7 @@ Existing note/canvas tools remain. There are now **51 tools**, covering the serv
 | Database definitions, rows, properties, formulas, relations, rollups, templates and all seven view types | `read_database`, `create_database`, `write_database`, `update_database_item` |
 | Calculated values, filters, sorts, saved views and CSV | `query_database`, `export_database_csv`, `import_database_csv`, `evaluate_formula`, `read_inline_fields` |
 | Vault sharing | `list_vault_sharing`, `invite_vault_member`, `accept_vault_invitation`, `revoke_vault_invitation`, `remove_vault_member` |
+| Personal page and date-property reminders | `list_reminders`, `save_reminder`, `dismiss_reminder`, `delete_reminder` |
 | Account identity and connected apps | `get_profile`, `list_connections`, `disconnect_connection`, `disconnect_current_connection` |
 | Legacy server administration | `list_server_tokens`, `create_server_token`, `revoke_server_token`; only an authenticated server administrator can use them |
 
@@ -64,6 +65,16 @@ Database tools validate and calculate using the exact pure TypeScript modules us
 5. `query_database` returns raw rows plus evaluated cells/errors; `export_database_csv` uses the web editor's exporter, including spreadsheet-injection protection.
 
 The complete schema is returned by `read_database`; use `write_database` for coordinated changes affecting multiple properties/views. An update requires the current revision; a missing expected revision is create-only, preventing accidental database replacement.
+
+## Catalog refresh and protocol compatibility
+
+The server registers all 55 tools for both legacy handshake clients and newer per-request clients. MCP SDK 2.4 negotiates the July 2026 protocol for `server/discover` clients. By default that SDK publishes natural array, scalar and boolean schemas for some return types; older handshake clients receive an object envelope instead. Mindspace now keeps the established object schema and `structuredContent.result` envelope consistent across both paths. Typed object responses such as `get_profile` remain at the top level.
+
+The profile descriptor explicitly follows OpenAI's [profile contract](https://developers.openai.com/plugins/build/auth#implement-and-declare-your-profile-tool): a stable non-whitespace `id`, optional string display fields, no additional properties, read-only and closed-world annotations. Missing email is omitted and is not advertised as required or nullable.
+
+If OAuth connects but **Refresh tools** fails, successful login alone does not prove that ChatGPT imported the catalog. Check the MCP client protocol as well as `initialize`, `server/discover`, `tools/list`, and actual calls; direct legacy `tools/list` tests miss protocol-dependent schemas. Server logs of a completed handler are not proof that ChatGPT accepted or enabled its result.
+
+After deploying metadata changes, use **Refresh tools** on the existing plugin and inspect the resulting action list. Do not recreate accounts or widen OAuth permissions as a troubleshooting shortcut. Start a new web conversation, select the installed Mindspace entry from the `@` menu for the message, and ask it to call `get_profile` followed by `list_vaults`. If refresh still fails, collect ChatGPT's failing refresh response/error and the corresponding server timestamps; the server cannot inspect ChatGPT's saved action catalog. See OpenAI's [connection testing guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
 
 ## Validation and deployment limits
 
