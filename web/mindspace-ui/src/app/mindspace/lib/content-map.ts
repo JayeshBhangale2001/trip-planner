@@ -90,13 +90,15 @@ export function recordMarkdown(
   rowId: string,
   files: Record<string, string>,
   track?: (path: string) => void,
+  lookup?: (path: string) => Database,
 ): string {
   const row = db.rows.find((r) => r.id === rowId);
   if (!row) return 'This database record is no longer available.';
+  const load = lookup ?? ((p: string) => parseDatabase(files[p] ?? ''));
   const evaluate = databaseEvaluator((p) => {
     try {
       track?.(p);
-      return parseDatabase(files[p] ?? '');
+      return load(p);
     } catch {
       return null;
     }
@@ -122,9 +124,10 @@ export function recordMarkdown(
   if (row.page) linked.add(row.page);
   for (const prop of db.properties.filter((p) => p.type === 'relation' && p.database)) {
     try {
-      const related = parseDatabase(files[prop.database!] ?? '');
-      track?.(prop.database!);
       const ids = Array.isArray(row.values[prop.id]) ? (row.values[prop.id] as string[]) : [];
+      if (!ids.length) continue;
+      const related = load(prop.database!);
+      track?.(prop.database!);
       for (const r of related.rows.filter((r) => ids.includes(r.id)))
         if (r.page) linked.add(r.page);
     } catch {
@@ -148,6 +151,7 @@ export function buildContentMap(
   files: Record<string, string>,
   revisions: Record<string, number> = {},
   options: MapOptions = {},
+  digests: Record<string, string> = {},
 ): MapDocument {
   if (!Object.hasOwn(files, path)) throw Error('Source file does not exist.');
   const max = Math.max(1, Math.min(300, options.maxNodes ?? 300)),
@@ -156,8 +160,9 @@ export function buildContentMap(
   let count = 0,
     omitted = 0;
   const track = (p: string) => {
+    if (Object.hasOwn(sources, p)) return;
     if (Object.hasOwn(files, p))
-      sources[p] = { revision: revisions[p] ?? 0, digest: contentDigest(files[p]!) };
+      sources[p] = { revision: revisions[p] ?? 0, digest: digests[p] ?? contentDigest(files[p]!) };
   };
   const make = (label: string, kind: string, source: MapSource, body?: string): ContentNode => ({
     id:
@@ -250,7 +255,7 @@ export function buildContentMap(
             label + (badges ? ' — ' + badges : ''),
             'record',
             { path: p, kind: 'record', rowId: row.id, line: 0, endLine: 0, viewId: view.id },
-            recordMarkdown(p, db, row.id, files, track),
+            recordMarkdown(p, db, row.id, files, track, database),
           ),
         );
       }
@@ -444,6 +449,7 @@ export function validateMapDocument(input: unknown, files?: Record<string, strin
   )
     throw Error('Unsupported mind map document.');
   const ids = new Set<string>();
+  const databases = new Map<string,Database>();
   let count = 0;
   const walk = (n: ContentNode, depth: number) => {
     if (
@@ -465,7 +471,8 @@ export function validateMapDocument(input: unknown, files?: Record<string, strin
     if (files && !Object.hasOwn(files, n.source.path))
       throw Error('Map source is unavailable: ' + n.source.path);
     if (files && n.source.rowId) {
-      const db = parseDatabase(files[n.source.path]!);
+      if(!databases.has(n.source.path))databases.set(n.source.path,parseDatabase(files[n.source.path]!));
+      const db = databases.get(n.source.path)!;
       if (!db.rows.some((r) => r.id === n.source.rowId))
         throw Error('Map record no longer exists.');
     }

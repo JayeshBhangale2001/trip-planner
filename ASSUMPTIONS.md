@@ -215,3 +215,4 @@ Canvas features:
 - The architecture library is a separate private vault, created only after the application release is verified. Its inventories describe actual SQL storage, external identity and vault-file formats separately.
 
 - Native drawing regression coverage also runs against the optimized production build. React CommonJS lazy imports must normalize their default/namespace exports, since the development server's interop behavior differs from production bundling.
+- Large map operations have a separate bounded 64 MB/six-second interpreter budget and cached database/source work; ordinary formula operations keep their previous limits. The architecture workspace itself is used to verify build and validation under these bounds.
