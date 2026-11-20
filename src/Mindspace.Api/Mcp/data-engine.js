@@ -1186,14 +1186,15 @@ function cells(line) {
 const tableCell = (v) => String(v ?? '')
     .replace(/\|/g, '\\|')
     .replace(/\r?\n/g, ' · ');
-function recordMarkdown(path, db, rowId, files, track) {
+function recordMarkdown(path, db, rowId, files, track, lookup) {
     const row = db.rows.find((r) => r.id === rowId);
     if (!row)
         return 'This database record is no longer available.';
+    const load = lookup ?? ((p) => (0, database_1.parseDatabase)(files[p] ?? ''));
     const evaluate = (0, database_1.databaseEvaluator)((p) => {
         try {
             track?.(p);
-            return (0, database_1.parseDatabase)(files[p] ?? '');
+            return load(p);
         }
         catch {
             return null;
@@ -1218,9 +1219,11 @@ function recordMarkdown(path, db, rowId, files, track) {
         linked.add(row.page);
     for (const prop of db.properties.filter((p) => p.type === 'relation' && p.database)) {
         try {
-            const related = (0, database_1.parseDatabase)(files[prop.database] ?? '');
-            track?.(prop.database);
             const ids = Array.isArray(row.values[prop.id]) ? row.values[prop.id] : [];
+            if (!ids.length)
+                continue;
+            const related = load(prop.database);
+            track?.(prop.database);
             for (const r of related.rows.filter((r) => ids.includes(r.id)))
                 if (r.page)
                     linked.add(r.page);
@@ -1242,15 +1245,17 @@ function recordMarkdown(path, db, rowId, files, track) {
     }
     return result;
 }
-function buildContentMap(path, files, revisions = {}, options = {}) {
+function buildContentMap(path, files, revisions = {}, options = {}, digests = {}) {
     if (!Object.hasOwn(files, path))
         throw Error('Source file does not exist.');
     const max = Math.max(1, Math.min(300, options.maxNodes ?? 300)), rowLimit = Math.max(1, Math.min(500, options.rowLimit ?? 50));
     const sources = {};
     let count = 0, omitted = 0;
     const track = (p) => {
+        if (Object.hasOwn(sources, p))
+            return;
         if (Object.hasOwn(files, p))
-            sources[p] = { revision: revisions[p] ?? 0, digest: contentDigest(files[p]) };
+            sources[p] = { revision: revisions[p] ?? 0, digest: digests[p] ?? contentDigest(files[p]) };
     };
     const make = (label, kind, source, body) => ({
         id: kind === 'root'
@@ -1326,7 +1331,7 @@ function buildContentMap(path, files, revisions = {}, options = {}) {
                     .slice(0, 3)
                     .map((c) => c.name + ': ' + (0, formula_1.formatFormula)(evaluate(p, db, row, c.id).value))
                     .join(' · ');
-                add(target, make(label + (badges ? ' — ' + badges : ''), 'record', { path: p, kind: 'record', rowId: row.id, line: 0, endLine: 0, viewId: view.id }, recordMarkdown(p, db, row.id, files, track)));
+                add(target, make(label + (badges ? ' — ' + badges : ''), 'record', { path: p, kind: 'record', rowId: row.id, line: 0, endLine: 0, viewId: view.id }, recordMarkdown(p, db, row.id, files, track, database)));
             }
             omitted += Math.max(0, rows.length - rowLimit);
         }
@@ -1498,6 +1503,7 @@ function validateMapDocument(input, files) {
         !['local', 'curated', 'ai'].includes(d.origin))
         throw Error('Unsupported mind map document.');
     const ids = new Set();
+    const databases = new Map();
     let count = 0;
     const walk = (n, depth) => {
         if (++count > 300 ||
@@ -1517,7 +1523,9 @@ function validateMapDocument(input, files) {
         if (files && !Object.hasOwn(files, n.source.path))
             throw Error('Map source is unavailable: ' + n.source.path);
         if (files && n.source.rowId) {
-            const db = (0, database_1.parseDatabase)(files[n.source.path]);
+            if (!databases.has(n.source.path))
+                databases.set(n.source.path, (0, database_1.parseDatabase)(files[n.source.path]));
+            const db = databases.get(n.source.path);
             if (!db.rows.some((r) => r.id === n.source.rowId))
                 throw Error('Map record no longer exists.');
         }
@@ -1586,4 +1594,4 @@ function sourceMarkdown(node, files) {
         .join('\n');
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

@@ -130,7 +130,7 @@ public static class VaultEndpoints
                     }
                 }
 
-                incoming.Add(new IncomingFile(item.Path ?? "", item.Text, bytes));
+                incoming.Add(new IncomingFile(item.Path ?? "", item.Text, bytes, item.ExpectedRevision));
             }
 
             var result = await vaults.ImportFilesAsync(body.Vault ?? vault, body.Folder, incoming, body.Conflict, body.IncludeHidden == true, ct);
@@ -169,7 +169,7 @@ public static class VaultEndpoints
     public sealed record CreateVaultBody(string Name, string? Template);
     public sealed record RenameVaultBody(string From, string To);
     public sealed record BulkBody(string? Vault, string? Folder, string? Conflict, bool? IncludeHidden, List<BulkItem>? Files);
-    public sealed record BulkItem(string? Path, string? Text, string? Base64);
+    public sealed record BulkItem(string? Path, string? Text, string? Base64, long? ExpectedRevision = null);
     public sealed record MoveBody(string From, string To);
     public sealed record FolderBody(string Path);
     public sealed record MintBody(string Name, int? ExpiresInDays);

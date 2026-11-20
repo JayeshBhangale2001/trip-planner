@@ -24,6 +24,11 @@ jobs:
         run: |
           npm ci
           npm test -- --maxWorkers=1
+      - name: Production browser regressions
+        working-directory: web/mindspace-ui
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:production
       - name: Backend regressions
         run: dotnet test
       - name: Local diagram converter regressions

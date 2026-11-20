@@ -9,7 +9,7 @@ namespace Mindspace.Infrastructure.Vault;
 
 public sealed record VaultSummary(Guid Id, string Name, long Revision, int Files, DateTimeOffset CreatedAt, string? DisplayName = null, string Role = "owner");
 
-public sealed record IncomingFile(string Path, string? Text, byte[]? Bytes);
+public sealed record IncomingFile(string Path, string? Text, byte[]? Bytes, long? ExpectedRevision = null);
 
 public sealed record ImportFileResult(string Path, string Status, string? Note);
 
@@ -607,11 +607,11 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
                 if (textFile)
                 {
                     var body = file.Text ?? Encoding.UTF8.GetString(file.Bytes ?? []);
-                    await WriteTextAsync(vaultName, path, body, null, null, false, ct);
+                    await WriteTextAsync(vaultName, path, body, null, status == "renamed" ? 0 : file.ExpectedRevision, false, ct);
                 }
                 else
                 {
-                    await WriteBytesAsync(vaultName, path, file.Bytes ?? [], ContentType(path), null, ct);
+                    await WriteBytesAsync(vaultName, path, file.Bytes ?? [], ContentType(path), status == "renamed" ? 0 : file.ExpectedRevision, ct);
                 }
 
                 occupied.Add(path);

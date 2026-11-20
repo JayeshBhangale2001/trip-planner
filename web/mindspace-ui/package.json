@@ -11,7 +11,8 @@
     "test": "node scripts/sync-mcp-engine.mjs --check && vitest run",
     "test:mobile": "playwright test",
     "android:sync": "npm run build && npx cap sync android",
-    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "test:production": "npm run build && playwright test --config playwright.production.config.ts"
   },
   "private": true,
   "packageManager": "npm@10.9.9",

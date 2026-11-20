@@ -17,7 +17,8 @@ import { VaultService } from './vault.service';
   template: `<div class="drawing-actions">
       <button [disabled]="!vault.writable()" (click)="importMermaid()">Import Mermaid</button
       ><span role="status">{{ status() }}</span
-      ><button type="button" (click)="retry()">Save drawing</button>
+      ><button type="button" (click)="retry()">Save drawing</button
+      ><button type="button" (click)="fit()">Fit drawing</button>
     </div>
     <div #drawing class="drawing-host"></div>`,
   styles: `
@@ -36,6 +37,7 @@ import { VaultService } from './vault.service';
     }
     .drawing-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 12px;
       padding: 8px;
     }
@@ -85,11 +87,16 @@ export class DrawingViewComponent implements AfterViewInit {
       if (data.type !== 'excalidraw' || !Array.isArray(data.elements))
         throw Error('Invalid Excalidraw document.');
       (window as any).EXCALIDRAW_ASSET_PATH = new URL('assets/excalidraw/', document.baseURI).href;
-      const [React, dom, editor] = await Promise.all([
+      const [reactModule, domModule, editor] = await Promise.all([
         import('react'),
         import('react-dom/client'),
         import('@excalidraw/excalidraw'),
       ]);
+      // Optimized builds expose these CommonJS packages through their default export;
+      // the dev server also supports named namespace exports. Normalize both forms.
+      const React =
+        (reactModule as unknown as { default?: typeof reactModule }).default ?? reactModule;
+      const dom = (domModule as unknown as { default?: typeof domModule }).default ?? domModule;
       if (generation !== this.generation) return;
       this.root?.unmount();
       this.root = dom.createRoot(this.host().nativeElement);
@@ -100,6 +107,7 @@ export class DrawingViewComponent implements AfterViewInit {
         () => this.flush(),
       );
       let initial = true;
+      let fitAfterLoad = data.elements.length > 0;
       this.lastScene = '';
       this.pending = null;
       this.root.render(
@@ -108,6 +116,10 @@ export class DrawingViewComponent implements AfterViewInit {
           viewModeEnabled: !this.vault.writable(),
           excalidrawAPI: (api: any) => (this.api = api),
           onChange: (elements: any, appState: any, files: any) => {
+            if (fitAfterLoad && elements.length) {
+              fitAfterLoad = false;
+              requestAnimationFrame(() => this.fit());
+            }
             if (!this.vault.writable() || generation !== this.generation) return;
             const serialized = JSON.stringify({
               type: 'excalidraw',
@@ -139,6 +151,12 @@ export class DrawingViewComponent implements AfterViewInit {
     } catch (e) {
       this.status.set((e as Error).message);
     }
+  }
+  protected fit() {
+    this.api?.scrollToContent(this.api.getSceneElements(), {
+      fitToViewport: true,
+      viewportZoomFactor: 0.85,
+    });
   }
   protected retry() {
     void this.flush();

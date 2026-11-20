@@ -23,3 +23,7 @@ REST uses existing account authentication: POST `/api/maps/build`, `/api/maps/su
 MCP adds `build_mind_map`, `read_mind_map`, `write_mind_map`, `suggest_mind_map`, `read_drawing`, `write_drawing`, `convert_mermaid`, `get_ai_settings`, `set_ai_preferences`. ChatGPT can also curate locally built maps directly, without using the in-app AI provider. All file access and source validation remain within the approved vault; updates use expected revisions.
 
 Create a blank drawing with **New drawing** in the desktop workspace tools/command palette or the mobile **New** sheet. In a drawing, **Import Mermaid** adds shapes; **Save drawing** retries a retained failed draft.
+
+For revision-safe content maintenance, MCP `import_files` accepts optional `expected_revision` on each entry. HTTP bulk items accept `expectedRevision`. With overwrite mode, a stale file fails individually and stays intact while independent matching revisions can save. Use `0` for new paths. This allows linked documentation batches to refresh without silently replacing a concurrent user edit.
+
+Map build/validation reuse parsed databases and precompute identical UTF-16 source digests in the host. Their isolated interpreter budget is 64 MB, four million statements and six seconds; formula/database operations retain the existing 32 MB, two million statements and three-second limits. The shared two-slot gate and source/node/record bounds still apply.
