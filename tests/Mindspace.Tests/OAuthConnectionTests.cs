@@ -47,9 +47,15 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
     }
     private Task<HttpResponseMessage> Exchange(string code, string verifier = Verifier, string resource = Issuer + "/mcp") => client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", "mindspace-chatgpt" }, { "grant_type", "authorization_code" }, { "code", code }, { "redirect_uri", Callback }, { "code_verifier", verifier }, { "resource", resource } }));
     private Task<HttpResponseMessage> Refresh(string token) => client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", "mindspace-chatgpt" }, { "grant_type", "refresh_token" }, { "refresh_token", token }, { "resource", Issuer + "/mcp" } }));
-    private async Task<JsonElement> Mcp(string token, string tool, object? args = null)
+    private async Task<JsonElement> Mcp(string token, string tool, object? args = null, string? protocol = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = tool, arguments = args ?? new { } } }) };
+        var parameters = new Dictionary<string,object> { ["name"] = tool, ["arguments"] = args ?? new { } };
+        if (protocol is not null) parameters["_meta"] = new Dictionary<string,object> {
+            ["io.modelcontextprotocol/protocolVersion"] = protocol,
+            ["io.modelcontextprotocol/clientInfo"] = new {name="openai-mcp",version="1.0.0"},
+            ["io.modelcontextprotocol/clientCapabilities"] = new {}
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = parameters }) };
         request.Headers.Authorization = new("Bearer", token); request.Headers.Accept.ParseAdd("application/json, text/event-stream");
         using var response = await client.SendAsync(request); response.EnsureSuccessStatusCode(); var raw = await response.Content.ReadAsStringAsync();
         var data = raw.Contains("data:") ? raw.Split('\n').First(x => x.StartsWith("data:"))[5..].Trim() : raw;
@@ -146,6 +152,117 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         User("alice"); using var removed = await client.DeleteAsync("/api/vault/sharing/members/bob?vault=" + owner.name); removed.EnsureSuccessStatusCode();
         Assert.True(Error(await Mcp(token, "list_files", new { vault = owner.name })));
     }
+    [Fact]
+    public async Task Modern_discovery_exposes_object_schemas_for_every_ChatGPT_tool()
+    {
+        using var exchange = await Exchange(await Code());
+        var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var metadata = new Dictionary<string, object> {
+            ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+            ["io.modelcontextprotocol/clientInfo"] = new {name="openai-mcp",version="1.0.0"},
+            ["io.modelcontextprotocol/clientCapabilities"] = new {}
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new {
+            jsonrpc="2.0",id=1,method="tools/list",@params=new {_meta=metadata}
+        })};
+        request.Headers.Authorization = new("Bearer",token);request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        using var response = await client.SendAsync(request);response.EnsureSuccessStatusCode();
+        var raw=await response.Content.ReadAsStringAsync();
+        var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
+        var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
+        Assert.Equal(55, tools.Length);
+        foreach (var tool in tools)
+        {
+            var output = tool.GetProperty("outputSchema");
+            Assert.Equal(JsonValueKind.Object, output.ValueKind);
+            Assert.Equal("object", output.GetProperty("type").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2026-07-28")]
+    public async Task Catalog_outputs_match_array_scalar_and_untyped_results_across_protocols(string? protocol)
+    {
+        var vault = await Vault("alice");
+        using var exchange = await Exchange(await Code());
+        var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var list = await Mcp(token, "list_vaults", protocol:protocol);
+        Assert.False(Error(list));
+        var content = list.GetProperty("result").GetProperty("structuredContent");
+        Assert.Equal(JsonValueKind.Object, content.ValueKind);
+        Assert.Equal(vault.name, content.GetProperty("result")[0].GetProperty("name").GetString());
+        var formula = await Mcp(token, "evaluate_formula", new {expression="2 + 3"}, protocol);
+        Assert.False(Error(formula));
+        Assert.Equal(JsonValueKind.Object, formula.GetProperty("result").GetProperty("structuredContent").ValueKind);
+        Assert.Equal(5, formula.GetProperty("result").GetProperty("structuredContent").GetProperty("result").GetInt32());
+        var created = await Mcp(token, "create_database", new {path="Protocol.database.json",name="Protocol"}, protocol);
+        Assert.False(Error(created));
+        var read = await Mcp(token,"read_database",new {path="Protocol.database.json"},protocol);
+        Assert.False(Error(read));
+        Assert.True(read.GetProperty("result").GetProperty("structuredContent").GetProperty("result").GetProperty("revision").GetInt64() > 0);
+        var profile = await Mcp(token,"get_profile",protocol:protocol);
+        Assert.False(Error(profile));
+        Assert.Equal("alice",profile.GetProperty("result").GetProperty("structuredContent").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Server_discover_reports_tools_without_an_initialize_handshake()
+    {
+        using var exchange=await Exchange(await Code());
+        var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        using var request=new HttpRequestMessage(HttpMethod.Post,"/mcp") { Content=JsonContent.Create(new {
+            jsonrpc="2.0",id=1,method="server/discover",@params=new {_meta=new Dictionary<string,object> {
+                ["io.modelcontextprotocol/protocolVersion"]="2026-07-28",
+                ["io.modelcontextprotocol/clientInfo"]=new {name="openai-mcp",version="1.0.0"},
+                ["io.modelcontextprotocol/clientCapabilities"]=new {}
+            }}
+        })};
+        request.Headers.Authorization=new("Bearer",token); request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        using var response=await client.SendAsync(request);response.EnsureSuccessStatusCode();
+        var raw=await response.Content.ReadAsStringAsync();
+        var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
+        var result=JsonDocument.Parse(json).RootElement.GetProperty("result");
+        Assert.Equal(JsonValueKind.Object,result.GetProperty("capabilities").GetProperty("tools").ValueKind);
+    }
+
+    [Fact]
+    public async Task Modern_tool_adapter_preserves_approved_vaults_and_readonly_permissions()
+    {
+        var owner=await Vault("alice");
+        using var readExchange=await Exchange(await Code("alice","vault:read"));
+        var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(readToken,"create_note",new {vault=owner.name,path="Denied.md",content="Denied"},"2026-07-28")));
+        using var bobExchange=await Exchange(await Code("bob"));
+        var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"get_vault_snapshot",new {vault=owner.name},"2026-07-28")));
+        Assert.False(Error(await Mcp(bobToken,"list_vaults",protocol:"2026-07-28")));
+    }
+
+    [Fact]
+    public async Task Profile_descriptor_matches_the_optional_display_fields_in_the_response()
+    {
+        using var scope = factory.Services.CreateScope();
+        var tool = scope.ServiceProvider.GetServices<ModelContextProtocol.Server.McpServerTool>()
+            .Single(t => t.ProtocolTool.Name == "get_profile").ProtocolTool;
+        var schema = tool.OutputSchema!.Value;
+        Assert.Equal(new[] { "id" }, schema.GetProperty("required").EnumerateArray().Select(v => v.GetString()));
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        var properties = schema.GetProperty("properties");
+        Assert.Equal("string", properties.GetProperty("email").GetProperty("type").GetString());
+        Assert.Equal(1, properties.GetProperty("id").GetProperty("minLength").GetInt32());
+        Assert.Equal("\\S", properties.GetProperty("id").GetProperty("pattern").GetString());
+        Assert.False(tool.Annotations!.OpenWorldHint);
+        var http = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        http.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        http.HttpContext.Items["actor"] = new Mindspace.Infrastructure.Auth.Actor(Guid.NewGuid(), "No email", false, "stable-no-email", null);
+        var profile = ActivatorUtilities.CreateInstance<Mindspace.Api.Mcp.AccountTools>(scope.ServiceProvider).GetProfile();
+        var payload = JsonSerializer.SerializeToElement(profile, Mindspace.Api.Mcp.McpJson.Serializer);
+        Assert.Equal("stable-no-email", payload.GetProperty("id").GetString());
+        Assert.False(payload.TryGetProperty("email", out _));
+        http.HttpContext = null;
+    }
+
     [Fact]
     public async Task Tool_catalog_has_complete_file_database_sharing_and_profile_contracts()
     {
