@@ -63,6 +63,7 @@ export interface VaultSummary {
 }
 
 export interface UploadFilePayload {
+  expectedRevision?: number;
   path: string;
   text?: string;
   base64?: string;

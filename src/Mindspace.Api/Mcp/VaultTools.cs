@@ -220,7 +220,7 @@ public sealed class VaultTools(VaultService vaults, WelcomeSeeder seeder)
     }
 
     [McpServerTool(Name = "import_files", Idempotent = false, Destructive = false, UseStructuredContent = true)]
-    [Description("Add notes and attachments to a vault. files_json is a JSON array of {path, content} for text or {path, base64} for bytes. Optional folder is a destination prefix. conflict is skip, overwrite, or keep (keep adds \" 1\" before the extension). .obsidian and .trash are skipped unless include_hidden is true. At most 80 files and 8 MB of content per call.")]
+    [Description("Add notes and attachments to a vault. files_json is a JSON array of {path, content} for text or {path, base64} for bytes. Optional folder is a destination prefix. conflict is skip, overwrite, or keep (keep adds \" 1\" before the extension). .obsidian and .trash are skipped unless include_hidden is true. At most 80 files and 8 MB of content per call. Each file may include expected_revision for safe overwrite; use 0 to require a new path. Conflicting files fail individually without overwriting them.")]
     public Task<ImportBatchResult> ImportFiles(
         string files_json,
         string? folder = null,
@@ -292,13 +292,13 @@ public sealed class VaultTools(VaultService vaults, WelcomeSeeder seeder)
                 }
             }
 
-            files.Add(new IncomingFile(row.Path ?? "", row.Content ?? row.Text, bytes));
+            files.Add(new IncomingFile(row.Path ?? "", row.Content ?? row.Text, bytes, row.ExpectedRevision));
         }
 
         return files;
     }
 
-    private sealed record ImportPayload(string? Path, string? Content, string? Text, string? Base64);
+    private sealed record ImportPayload(string? Path, string? Content, string? Text, string? Base64, [property: System.Text.Json.Serialization.JsonPropertyName("expected_revision")] long? ExpectedRevision = null);
 
     public sealed record NoteDocument(string Path, string Content, long Revision, DateTimeOffset UpdatedAt);
     public sealed record WriteAck(string Path, long Revision, DateTimeOffset UpdatedAt);

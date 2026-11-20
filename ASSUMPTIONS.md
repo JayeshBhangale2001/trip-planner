@@ -213,3 +213,5 @@ Canvas features:
 - Optional AI is explicitly requested and previewed. Each account enters its own OpenAI key privately in the application; keys are encrypted with AES-GCM and subject-bound associated data using a persistent 32-byte `AI_MASTER_KEY`. MCP cannot set/read keys. The model is `gpt-6-luna`, Responses `store:false`, no retries, at most 24,000 source characters and 8,192 output tokens; up to 100 proposed nodes and 20 atomic daily attempts per account. Failed provider requests count as attempts.
 - Local extraction defaults to 300 nodes and 50 records per database branch. Linked instruction previews stay within the vault. Source notes and workout prescriptions are not rewritten by AI.
 - The architecture library is a separate private vault, created only after the application release is verified. Its inventories describe actual SQL storage, external identity and vault-file formats separately.
+
+- Native drawing regression coverage also runs against the optimized production build. React CommonJS lazy imports must normalize their default/namespace exports, since the development server's interop behavior differs from production bundling.
