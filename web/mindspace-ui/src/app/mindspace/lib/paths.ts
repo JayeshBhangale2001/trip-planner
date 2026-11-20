@@ -1,5 +1,5 @@
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']);
-const TEXT_EXT = new Set(['.md', '.canvas', '.txt', '.json', '.css', '.csv']);
+const TEXT_EXT = new Set(['.md', '.canvas', '.txt', '.json', '.css', '.csv', '.html', '.htm', '.excalidraw']);
 
 export function normalizePath(path: string): string {
   const parts: string[] = [];
@@ -50,6 +50,10 @@ export function isTextPath(path: string): boolean {
   return TEXT_EXT.has(extname(path));
 }
 
+export function isHtmlPath(path: string): boolean { return ['.html', '.htm'].includes(extname(path)); }
+export function isDrawingPath(path: string): boolean { return extname(path) === '.excalidraw'; }
+export function isMapPath(path: string): boolean { return path.endsWith('.mindmap.json'); }
+
 export function isMarkdownPath(path: string): boolean {
   return extname(path) === '.md';
 }
@@ -89,6 +93,10 @@ export function mimeType(path: string): string {
     case '.m4a': return 'audio/mp4';
     case '.mp4': return 'video/mp4';
     case '.webm': return 'video/webm';
+    case '.html': case '.htm': return 'text/html';
+    case '.txt': return 'text/plain';
+    case '.csv': return 'text/csv';
+    case '.excalidraw':
     case '.json':
     case '.canvas':
       return 'application/json';

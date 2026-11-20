@@ -24,6 +24,9 @@ builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpa
         Math.Clamp(builder.Configuration.GetValue("SharedAuth:TimeoutSeconds", 90), 10, 180)))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<ContentService>();
+builder.Services.AddScoped<AiMapService>();
+builder.Services.AddHttpClient("map-ai", c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddScoped<OAuthService>();
 builder.Services.AddRateLimiter(options =>
 {
@@ -123,6 +126,7 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 
 app.MapVaultEndpoints();
 app.MapReminderEndpoints();
+app.MapContentEndpoints();
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();

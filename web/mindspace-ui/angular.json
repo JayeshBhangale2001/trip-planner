@@ -50,6 +50,11 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "**/*",
+                "input": "node_modules/@excalidraw/excalidraw/dist/prod/fonts",
+                "output": "assets/excalidraw/fonts"
               }
             ],
             "styles": [
@@ -57,7 +62,8 @@
               "src/mindspace.scss",
               "src/mobile.scss",
               "src/notion.scss",
-              "node_modules/katex/dist/katex.min.css"
+              "node_modules/katex/dist/katex.min.css",
+              "node_modules/@excalidraw/excalidraw/dist/prod/index.css"
             ]
           },
           "configurations": {

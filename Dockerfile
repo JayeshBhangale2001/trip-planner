@@ -6,6 +6,12 @@ COPY web/mindspace-ui/ ./
 COPY samples/welcome-vault /samples/welcome-vault
 RUN npm run build
 
+FROM node:22-bookworm-slim AS diagrams
+WORKDIR /diagrams
+COPY tools/diagram-engine/package*.json ./
+RUN npm ci --omit=dev
+COPY tools/diagram-engine/ ./
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY Mindspace.slnx ./
@@ -14,6 +20,8 @@ RUN dotnet publish src/Mindspace.Api/Mindspace.Api.csproj -c Release -o /app/pub
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
+COPY --from=diagrams /usr/local/bin/node /usr/local/bin/node
+COPY --from=diagrams /diagrams ./tools/diagram-engine
 COPY --from=build /app/publish .
 COPY --from=ui /src/dist/mindspace-ui/browser ./wwwroot
 COPY samples/welcome-vault ./seed/welcome-vault

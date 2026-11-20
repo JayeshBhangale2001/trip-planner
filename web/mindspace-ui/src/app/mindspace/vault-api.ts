@@ -199,6 +199,12 @@ export class VaultApi {
     await this.send(`/api/reminders/${id}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
+  async content<T>(route:string, body?:unknown, method='POST'):Promise<T> {
+    const response=await this.send('/api/'+route,body===undefined?{}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok)throw new VaultRequestError(response.status,'The source or map changed. Preview again before saving.');
+    return response.json() as Promise<T>;
+  }
+
   private sendJson<T>(url: string, body: unknown): Promise<T> {
     return this.send(url, {
       method: 'POST',
