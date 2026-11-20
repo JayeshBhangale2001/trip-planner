@@ -1,3 +1,4 @@
+import { buildContentMap, contentDigest, sourceMarkdown, type ContentNode, type MapSource, type MapDocument } from './content-map';
 import { pageHeading } from './rich-html';
 import katex from 'katex';
 import { splitFrontmatter } from './frontmatter';
@@ -17,6 +18,9 @@ export interface MindNode {
   /** Markdown source of the node title, without the heading or list marker. */
   raw: string;
   html: string;
+  derived?: boolean;
+  source?: MapSource;
+  detail?: string;
   kind: 'root' | 'heading' | 'list';
   /** Heading depth 1–6, list depth `100 + indent/2`, or 0 for a synthetic root. */
   level: number;
@@ -250,7 +254,7 @@ export function nodeAtLine(root: MindNode, line: number): MindNode | null {
 export function canReparent(root: MindNode, nodeId: string, parentId: string): boolean {
   const node = findMindNode(root, nodeId);
   const parent = findMindNode(root, parentId);
-  if (!node || !parent || node.kind === 'root' || node.line <= 0) return false;
+  if (!node || !parent || node.derived || parent.derived || node.kind === 'root' || node.line <= 0) return false;
   if (node.id === parent.id) return false;
   if (parent.line >= node.line && parent.line < node.endLine) return false;
   return true;
@@ -259,7 +263,7 @@ export function canReparent(root: MindNode, nodeId: string, parentId: string): b
 export function renameNode(markdown: string, root: MindNode, id: string, raw: string): MindEdit {
   const node = findMindNode(root, id);
   const clean = raw.replace(/[\r\n]+/g, ' ').trim();
-  if (!node || !clean) return { markdown, focusLine: Math.max(1, node?.line ?? 1) };
+  if (!node || node.derived || !clean) return { markdown, focusLine: Math.max(1, node?.line ?? 1) };
   if (node.line <= 0) {
     const body = splitFrontmatter(markdown).body;
     const prefix = markdown.slice(0, markdown.length - body.length);
@@ -274,7 +278,7 @@ export function renameNode(markdown: string, root: MindNode, id: string, raw: st
 
 export function addChildNode(markdown: string, root: MindNode, id: string): MindEdit {
   const node = findMindNode(root, id);
-  if (!node) return { markdown, focusLine: 1 };
+  if (!node || node.derived) return { markdown, focusLine: 1 };
   const lines = splitLines(markdown);
   const index = insertionIndex(lines, node);
   lines.splice(index, 0, childMarker(node));
@@ -283,6 +287,7 @@ export function addChildNode(markdown: string, root: MindNode, id: string): Mind
 
 export function addSiblingNode(markdown: string, root: MindNode, id: string): MindEdit {
   const node = findMindNode(root, id);
+  if (node?.derived) return {markdown,focusLine:Math.max(1,node.line)};
   if (!node || node.kind === 'root') return addChildNode(markdown, root, root.id);
   const lines = splitLines(markdown);
   const index = insertionIndex(lines, node);
@@ -293,7 +298,7 @@ export function addSiblingNode(markdown: string, root: MindNode, id: string): Mi
 export function deleteMindNode(markdown: string, root: MindNode, id: string): MindEdit {
   const node = findMindNode(root, id);
   const parent = findParent(root, id);
-  if (!node || node.kind === 'root' || node.line <= 0) return { markdown, focusLine: Math.max(1, root.line) };
+  if (!node || node.derived || node.kind === 'root' || node.line <= 0) return { markdown, focusLine: Math.max(1, root.line) };
   const lines = splitLines(markdown);
   const start = node.line - 1;
   const end = Math.max(start, Math.min(lines.length, node.endLine - 1));
@@ -566,4 +571,19 @@ function mapStructural(block: string[], mapLine: (line: string) => string): stri
     if (fence) return line;
     return mapLine(line);
   });
+}
+
+/** Preserve outline IDs for editable headings while adding read-only content branches. */
+export function contentMindTree(path: string, files: Record<string,string>, saved?: MapDocument): MindNode {
+  const original=buildMindMap(files[path]??'', path.split('/').at(-1)??path);
+  const outlines=new Map<string,MindNode>();
+  const index=(n:MindNode)=>{outlines.set(n.kind+':'+n.line,n);n.children.forEach(index);};index(original);
+  const doc=saved??buildContentMap(path,files);
+  const adapt=(n:ContentNode):MindNode=>{
+    const structural=!saved&&n.source.path===path?outlines.get(n.kind+':'+n.source.line):undefined;
+    const inline=renderMindInline(n.label);
+    return {...(structural??{id:n.id,text:n.label,raw:n.label,html:inline.html,kind:'list' as const,level:100,indent:0,marker:'',line:n.source.line,endLine:n.source.endLine,links:[]}),
+      derived:!structural,source:n.source,detail:saved && saved.sources[n.source.path]?.digest !== contentDigest(files[n.source.path]??'') ? 'This source changed after the map was saved. Rebuild the map to restore precise section links.\n\n'+(files[n.source.path]??'The source is unavailable.') : sourceMarkdown(n,files),children:n.children.map(adapt)};
+  };
+  const root=adapt(doc.root);root.id='root';root.kind='root';return root;
 }

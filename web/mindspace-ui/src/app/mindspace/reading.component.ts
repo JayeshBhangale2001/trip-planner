@@ -1,6 +1,17 @@
 import { mountDatabase } from './database-mount';
 import { isDatabasePath } from './lib/database';
-import { ApplicationRef, EnvironmentInjector, DestroyRef, Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
+import {
+  ApplicationRef,
+  EnvironmentInjector,
+  DestroyRef,
+  Component,
+  ElementRef,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { isImagePath } from './lib/paths';
 import { linkedPaths, renderMarkdown, slugify, toggleTask } from './lib/markdown';
@@ -9,13 +20,25 @@ import { VaultService } from './vault.service';
 @Component({
   selector: 'app-reading',
   template: `
-    <article class="markdown-rendered reading" data-testid="note-view" [innerHTML]="html()" (click)="onClick($event)"></article>
-  `
+    <article
+      class="markdown-rendered reading"
+      data-testid="note-view"
+      [innerHTML]="html()"
+      (click)="onClick($event)"
+    ></article>
+  `,
 })
 export class ReadingComponent {
   readonly path = input.required<string>();
+  readonly content = input<string | null>(null);
+  readonly readonly = input(false);
   readonly heading = input<string | undefined>(undefined);
-  readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
+  readonly openLink = output<{
+    target: string;
+    path?: string;
+    heading?: string;
+    newTab?: boolean;
+  }>();
 
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -28,13 +51,21 @@ export class ReadingComponent {
   private readonly environment = inject(EnvironmentInjector);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.mounted.forEach(destroy => destroy()));
+    inject(DestroyRef).onDestroy(() => this.mounted.forEach((destroy) => destroy()));
     effect(() => {
       const path = this.path();
-      const text = this.vault.text(path);
+      const text = this.content() ?? this.vault.text(path);
       const files = this.vault.filePaths();
       const focus = this.heading();
-      const signature = JSON.stringify([path, text, focus, files, linkedPaths(text, files).filter(p => !isDatabasePath(p)).map(p => this.vault.text(p))]);
+      const signature = JSON.stringify([
+        path,
+        text,
+        focus,
+        files,
+        linkedPaths(text, files)
+          .filter((p) => !isDatabasePath(p))
+          .map((p) => this.vault.text(p)),
+      ]);
       if (this.signature === signature) return;
       this.signature = signature;
       const generation = ++this.generation;
@@ -47,6 +78,10 @@ export class ReadingComponent {
     if (!(target instanceof Element)) return;
     const box = target.closest('input.task-box');
     if (box instanceof HTMLInputElement) {
+      if (this.readonly()) {
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       const index = Number(box.dataset['task'] ?? '-1');
       if (index < 0) return;
@@ -57,9 +92,24 @@ export class ReadingComponent {
     const link = target.closest('a.internal-link');
     if (link instanceof HTMLElement) {
       event.preventDefault();
-      if(link.dataset['linkError']) {this.vault.error.set(link.dataset['linkError']);return;}
-      if (!link.dataset['href'] && link.dataset['heading']) { const heading = link.dataset['heading']; const id = heading.startsWith('^') ? `block-${heading.slice(1)}` : slugify(heading); this.host.nativeElement.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'center' }); return; }
-      this.openLink.emit({ target: link.dataset['href'] ?? '', path: link.dataset['path'], heading: link.dataset['heading'], newTab: event.metaKey || event.ctrlKey });
+      if (link.dataset['linkError']) {
+        this.vault.error.set(link.dataset['linkError']);
+        return;
+      }
+      if (!link.dataset['href'] && link.dataset['heading']) {
+        const heading = link.dataset['heading'];
+        const id = heading.startsWith('^') ? `block-${heading.slice(1)}` : slugify(heading);
+        this.host.nativeElement
+          .querySelector(`#${CSS.escape(id)}`)
+          ?.scrollIntoView({ block: 'center' });
+        return;
+      }
+      this.openLink.emit({
+        target: link.dataset['href'] ?? '',
+        path: link.dataset['path'],
+        heading: link.dataset['heading'],
+        newTab: event.metaKey || event.ctrlKey,
+      });
       return;
     }
     const title = target.closest('.callout-title');
@@ -67,7 +117,13 @@ export class ReadingComponent {
     if (callout) callout.classList.toggle('is-collapsed');
   }
 
-  private async paint(path: string, text: string, files: string[], focus: string | undefined, generation: number): Promise<void> {
+  private async paint(
+    path: string,
+    text: string,
+    files: string[],
+    focus: string | undefined,
+    generation: number,
+  ): Promise<void> {
     const images = linkedPaths(text, files).filter((item) => isImagePath(item));
     await Promise.all(images.map((item) => this.vault.ensureUrl(item)));
     if (generation !== this.generation) return;
@@ -75,15 +131,29 @@ export class ReadingComponent {
       files,
       sourcePath: path,
       vaultName: this.vault.kind() === 'server' ? this.vault.name() : undefined,
-      lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) })
+      lookup: (item) => ({ url: this.vault.urls()[item], text: this.vault.texts().get(item) }),
     });
-    this.mounted.forEach(destroy => destroy()); this.mounted = [];
+    this.mounted.forEach((destroy) => destroy());
+    this.mounted = [];
     this.html.set(this.sanitizer.bypassSecurityTrustHtml(html));
     setTimeout(() => {
       if (generation !== this.generation) return;
-      for (const host of this.host.nativeElement.querySelectorAll<HTMLElement>('[data-ms-database]')) {
+      for (const host of this.host.nativeElement.querySelectorAll<HTMLElement>(
+        '[data-ms-database]',
+      )) {
         const path = host.dataset['msDatabase'];
-        if (path && this.vault.filePaths().includes(path)) this.mounted.push(mountDatabase(host, path, this.environment, this.appRef, link => this.openLink.emit(link)));
+        if (path && this.vault.filePaths().includes(path))
+          this.mounted.push(
+            mountDatabase(
+              host,
+              path,
+              this.environment,
+              this.appRef,
+              (link) => this.openLink.emit(link),
+              host.dataset['msDatabaseView'],
+              this.readonly(),
+            ),
+          );
       }
       void renderMermaid(this.host.nativeElement as HTMLElement);
     }, 0);
@@ -102,7 +172,12 @@ async function renderMermaid(root: HTMLElement): Promise<void> {
   if (!blocks.length) return;
   const { default: mermaid } = await import('mermaid');
   const dark = document.documentElement.dataset['theme'] !== 'light';
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit' });
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: dark ? 'dark' : 'neutral',
+    fontFamily: 'inherit',
+  });
   for (const block of blocks) {
     const source = block.querySelector('.mermaid-src')?.textContent ?? '';
     if (!source.trim()) continue;

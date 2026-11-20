@@ -1,3 +1,4 @@
+import { FileViewComponent } from './file-view.component';
 import { RemindersComponent } from './reminders.component';
 import { currentApiBase } from './lib/server-config';
 import { AccountSignInComponent } from './account-sign-in.component';
@@ -82,7 +83,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -129,6 +130,7 @@ interface ToastNote {
                 <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
                 <button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
+                <button type="button" title="New drawing" (click)="newDrawing()"><app-icon name="image" /></button>
                 <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
                 <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
                 <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
@@ -240,6 +242,8 @@ interface ToastNote {
                         <div class="note-editor">
                           @if (isImagePath(file.path)) {
                             <app-image-view [path]="file.path" />
+                          } @else if (!isMarkdownPath(file.path)) {
+                            <app-file-view [path]="file.path" (openLink)="openTarget($event)" />
                           } @else if (file.mode === 'read') {
                             <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
                           } @else {
@@ -560,6 +564,7 @@ export class WorkspaceComponent {
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
+    { id: 'drawing', title: 'Drawing: Create Excalidraw drawing', run: () => void this.newDrawing() },
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
     { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
     { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
@@ -1349,6 +1354,12 @@ export class WorkspaceComponent {
     await this.vault.createFile(path, serializeDatabase(newDatabase()));
     if (this.vault.filePaths().includes(path)) this.openFile(path);
     this.palette.set(null);
+  }
+
+  protected async newDrawing():Promise<void> {
+    const path=`Drawing ${crypto.randomUUID().slice(0,8)}.excalidraw`;
+    await this.vault.createFile(path,JSON.stringify({type:'excalidraw',version:2,source:'Mindspace',elements:[],appState:{},files:{}}));
+    if(this.vault.filePaths().includes(path))this.openFile(path);this.palette.set(null);
   }
 
   private async newCanvas(): Promise<void> {

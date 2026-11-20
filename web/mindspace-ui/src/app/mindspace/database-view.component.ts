@@ -50,6 +50,8 @@ import { dirname, joinPath, isImagePath } from './lib/paths';
 })
 export class DatabaseViewComponent {
   readonly path = input.required<string>();
+  readonly viewId = input('');
+  readonly readonly = input(false);
   readonly openLink = output<{ target: string; path?: string }>();
   protected readonly vault = inject(VaultService);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
@@ -255,7 +257,7 @@ export class DatabaseViewComponent {
         this.selectedId.set('');
         this.propertyId.set(null);
         this.retry.set(false);
-        this.activeView.set('');
+        this.activeView.set(this.viewId());
       }
       try {
         this.db.set(parseDatabase(source));
@@ -327,7 +329,7 @@ export class DatabaseViewComponent {
     return (event.target as HTMLInputElement).checked;
   }
   protected blocked(): boolean {
-    return !this.vault.writable() || this.saving() || this.retry();
+    return (this.readonly() || !this.vault.writable()) || this.saving() || this.retry();
   }
   private async change(edit: (db: Database) => void): Promise<void> {
     if (this.blocked() || !this.db()) return;
@@ -343,7 +345,7 @@ export class DatabaseViewComponent {
   }
   protected async persist(): Promise<void> {
     const db = this.db();
-    if (!db || !this.vault.writable() || this.saving()) return;
+    if (!db || (this.readonly() || !this.vault.writable()) || this.saving()) return;
     const path = this.loadedPath,
       vault = this.loadedVault,
       source = serializeDatabase(db);
@@ -718,7 +720,7 @@ export class DatabaseViewComponent {
     const input = event.target as HTMLInputElement,
       file = input.files?.[0];
     input.value = '';
-    if (!file || !this.vault.writable() || this.retry()) return;
+    if (!file || (this.readonly() || !this.vault.writable()) || this.retry()) return;
     const path = this.loadedPath,
       workspace = this.loadedVault;
     try {

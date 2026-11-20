@@ -326,7 +326,7 @@ function embedHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext)
   if (!resolved) {
     return missingMedia(link.target || 'embed');
   }
-  if (isDatabasePath(resolved)) return `<div class="database-embed" data-ms-database="${escapeHtml(resolved)}">${anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx)}</div>`;
+  if (isDatabasePath(resolved)) return `<div class="database-embed" data-ms-database="${escapeHtml(resolved)}" data-ms-database-view="${escapeHtml(link.heading?.startsWith('view:') ? link.heading.slice(5) : '')}">${anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx)}</div>`;
   if (isImagePath(resolved) || isImageTarget(link.target)) {
     const url = ctx.lookup?.(resolved)?.url;
     if (!url) return missingMedia(basename(resolved), resolved);

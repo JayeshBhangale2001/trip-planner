@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(55, tools.Length);
+        Assert.Equal(64, tools.Length);
         foreach (var tool in tools)
         {
             var output = tool.GetProperty("outputSchema");

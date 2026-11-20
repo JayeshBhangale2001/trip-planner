@@ -74,6 +74,9 @@ export class VaultService {
     return this.isDirty(path);
   }
 
+  revision(path:string):number { return this.driver instanceof ServerDriver ? this.driver.revision(path) : 0; }
+  async refresh():Promise<void> { if(this.kind()==='server') await this.refreshServer(); else await this.refreshList(); }
+
   text(path: string): string {
     return this.texts().get(path) ?? '';
   }
@@ -247,6 +250,18 @@ export class VaultService {
       await this.ensureUrl(path);
       return path;
     } finally { this.attachmentPaths.delete(path); }
+  }
+
+  async ensureText(path: string): Promise<string> {
+    const cached = this.texts().get(path);
+    if (cached !== undefined) return cached;
+    const driver = this.driver;
+    if (!driver || !this.filePaths().includes(path)) throw new Error('File is unavailable.');
+    const bytes = await driver.read(path);
+    if (driver !== this.driver) throw new Error('Vault changed while reading.');
+    const text = new TextDecoder().decode(bytes);
+    this.texts.update(current => new Map(current).set(path, text));
+    return text;
   }
 
   async ensureUrl(path: string): Promise<string | null> {

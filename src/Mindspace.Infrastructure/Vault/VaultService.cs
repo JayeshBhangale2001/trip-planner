@@ -307,6 +307,14 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var files = await db.VaultFiles.Where(file => file.VaultId == vault.Id).ToListAsync(ct);
         var moving = files.Where(file => file.Path == source || file.Path.StartsWith(source + "/", StringComparison.Ordinal)).ToList();
         if (moving.Count == 0) throw new VaultException($"No file or folder at \"{source}\".");
+        var universe = files.Select(file => file.Path).ToList();
+        var pairedFrom=LinkRewriter.Extension(source)==".md"?source[..^3]+".mindmap.json":null;
+        var paired=pairedFrom is null?null:files.FirstOrDefault(f=>f.Path==pairedFrom);
+        if(paired is not null && dest.EndsWith(".md")) {
+            var pairedTo=dest[..^3]+".mindmap.json";
+            if(files.Any(f=>f.Path==pairedTo))throw new VaultException("A paired map already exists at the destination.");
+            paired.Path=pairedTo;paired.Revision++;paired.UpdatedAt=DateTimeOffset.UtcNow;moving.Add(paired);
+        }
         if (dest == source || dest.StartsWith(source + "/", StringComparison.Ordinal))
         {
             throw new VaultException("Cannot move a folder into itself.");
@@ -315,7 +323,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var occupied = files.Where(file => !moving.Contains(file)).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
         foreach (var file in moving)
         {
-            var next = file.Path == source ? dest : dest + file.Path[source.Length..];
+            var next = file == paired ? file.Path : file.Path == source ? dest : dest + file.Path[source.Length..];
             if (occupied.Contains(next)) throw new VaultException($"\"{dest}\" already exists.");
         }
 
@@ -325,10 +333,9 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
             reminder.Path = reminder.Path == source ? dest : dest + reminder.Path[source.Length..];
             reminder.Revision++;
         }
-        var universe = files.Select(file => file.Path).ToList();
         foreach (var file in moving)
         {
-            file.Path = file.Path == source ? dest : dest + file.Path[source.Length..];
+            file.Path = file == paired ? file.Path : file.Path == source ? dest : dest + file.Path[source.Length..];
             file.Revision += 1;
             file.UpdatedAt = DateTimeOffset.UtcNow;
         }
@@ -337,6 +344,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         foreach (var file in files.Where(file => file.Text is not null && (file.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || file.Path.EndsWith(".canvas", StringComparison.OrdinalIgnoreCase))))
         {
             var rewritten = LinkRewriter.Rewrite(file.Text!, source, dest, universe);
+            if(pairedFrom is not null && paired is not null)rewritten=LinkRewriter.Rewrite(rewritten,pairedFrom,paired.Path,universe);
             if (rewritten == file.Text) continue;
             file.Text = rewritten;
             file.Size = Encoding.UTF8.GetByteCount(rewritten);
@@ -345,6 +353,9 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
             changed.Add(file.Path);
         }
 
+        foreach(var file in files.Where(f=>f.Text is not null && f.Path.EndsWith(".mindmap.json"))) {
+            try {var rewritten=ContentDocument.RewriteMap(file.Text!,source,dest);if(rewritten==file.Text)continue;file.Text=rewritten;file.Size=Encoding.UTF8.GetByteCount(rewritten);file.Revision++;file.UpdatedAt=DateTimeOffset.UtcNow;changed.Add(file.Path);}catch(Exception e) when(e is System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or KeyNotFoundException){/* Preserve malformed legacy map files for recovery. */}
+        }
         await TouchAsync(vault, changed, false, ct);
         await db.SaveChangesAsync(ct);
     }
@@ -687,6 +698,11 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var vault = await RequireWriterAsync(vaultName, ct);
         var normal = folder ? Normalize(path) : Normalize(path);
         if (!folder && IsNotePath(normal) && LinkRewriter.Extension(normal).Length == 0) normal += ".md";
+        if (text is not null && (normal.EndsWith(".mindmap.json") || normal.EndsWith(".excalidraw"))) {
+            var referenced=ContentDocument.SourcePaths(normal,text);
+            var sourceRows=await db.VaultFiles.AsNoTracking().Where(f=>f.VaultId==vault.Id && referenced.Contains(f.Path) && f.Text!=null && !f.IsFolder).Select(f=>new {f.Path,f.Text,f.Revision}).ToListAsync(ct);
+            ContentDocument.Validate(normal,text,sourceRows.ToDictionary(f=>f.Path,f=>(f.Text!,f.Revision)));
+        }
         var existing = await db.VaultFiles.FirstOrDefaultAsync(file => file.VaultId == vault.Id && file.Path == normal, ct);
         if (createOnly && existing is not null) throw new VaultException($"\"{normal}\" already exists. Use write_note to overwrite it.");
         if (expectedRevision is not null && existing is not null && existing.Revision != expectedRevision.Value)
@@ -816,7 +832,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     public static bool IsTextPath(string path)
     {
         var ext = LinkRewriter.Extension(path);
-        return ext is "" or ".md" or ".canvas" or ".txt" or ".json" or ".css" or ".csv" or ".svg" or ".html";
+        return ext is "" or ".md" or ".canvas" or ".txt" or ".json" or ".css" or ".csv" or ".svg" or ".html" or ".htm" or ".excalidraw";
     }
 
     private static bool IsTextType(string? type) =>
@@ -825,7 +841,8 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     public static string ContentType(string path) => LinkRewriter.Extension(path) switch
     {
         ".md" => "text/markdown",
-        ".canvas" or ".json" => "application/json",
+        ".html" or ".htm" => "text/html",
+        ".canvas" or ".json" or ".excalidraw" => "application/json",
         ".svg" => "image/svg+xml",
         ".png" => "image/png",
         ".jpg" or ".jpeg" => "image/jpeg",

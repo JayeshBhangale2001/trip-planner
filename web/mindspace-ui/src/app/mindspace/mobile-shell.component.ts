@@ -1,3 +1,4 @@
+import { FileViewComponent } from './file-view.component';
 import { AccountSignInComponent } from './account-sign-in.component';
 import { resolveVaultLink } from './lib/note-navigation';
 import { displayPageName } from './lib/presentation';
@@ -39,7 +40,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -167,7 +168,7 @@ interface TreeRow {
                 } @else if (isImagePath(current)) {
                   <app-image-view [path]="current" />
                 } @else {
-                  <pre class="plain">{{ vault.text(current) }}</pre>
+                  <app-file-view [path]="current" (openLink)="followLink($event)" />
                 }
               </article>
             }
@@ -218,6 +219,7 @@ interface TreeRow {
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
               <button type="button" (click)="newDatabase()">New database</button>
+              <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
           </div>
         }
@@ -709,6 +711,11 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     if (this.path() === node.path || this.path().startsWith(`${node.path}/`)) this.go('home');
   }
 
+  protected async newDrawing():Promise<void> {
+    const path=`Drawing ${crypto.randomUUID().slice(0,8)}.excalidraw`;
+    await this.vault.createFile(path,JSON.stringify({type:'excalidraw',version:2,source:'Mindspace',elements:[],appState:{},files:{}}));
+    this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path);
+  }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
     await this.vault.createFile(path, serializeDatabase(newDatabase()));

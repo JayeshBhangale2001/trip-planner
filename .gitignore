@@ -21,3 +21,6 @@ web/mindspace-ui/blob-report/
 src/Mindspace.Api/wwwroot/*
 !src/Mindspace.Api/wwwroot/.gitkeep
 !src/Mindspace.Api/wwwroot/index.html
+
+# Local diagram helper dependencies
+tools/diagram-engine/node_modules/

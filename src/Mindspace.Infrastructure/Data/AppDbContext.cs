@@ -4,6 +4,8 @@ namespace Mindspace.Infrastructure.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<AiPreference> AiPreferences => Set<AiPreference>();
+    public DbSet<AiUsage> AiUsage => Set<AiUsage>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();

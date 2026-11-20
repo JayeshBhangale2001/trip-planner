@@ -1,4 +1,20 @@
-import { Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { AiMapComponent } from './ai-map.component';
+import { ReadingComponent } from './reading.component';
+import { contentMindTree } from './lib/mindmap';
+import { validateMapDocument, mapForSave, buildContentMap, mapIsStale } from './lib/content-map';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { IconComponent } from './icon.component';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { MindMapBridge } from './mind-map.bridge';
@@ -15,7 +31,7 @@ import {
   renameNode,
   reparentMindNode,
   type MindActivation,
-  type MindNode
+  type MindNode,
 } from './lib/mindmap';
 import { stem } from './lib/paths';
 import { PointerSession, applyPinch, pointerDistance, pointerMidpoint } from './lib/pinch';
@@ -62,28 +78,150 @@ interface Gesture {
   moved: boolean;
 }
 
-const BRANCHES = ['#6096e6', '#e07a5f', '#3aa87a', '#e0a84a', '#e07a9a', '#7c6aef', '#2aa7a0', '#f08a5d', '#6cb6ff', '#c084fc'];
+const BRANCHES = [
+  '#6096e6',
+  '#e07a5f',
+  '#3aa87a',
+  '#e0a84a',
+  '#e07a9a',
+  '#7c6aef',
+  '#2aa7a0',
+  '#f08a5d',
+  '#6cb6ff',
+  '#c084fc',
+];
 const ROOT_COLOR = '#8b909a';
 
 @Component({
   selector: 'app-mind-map',
-  imports: [IconComponent],
+  styles: `
+    :host {
+      position: relative;
+    }
+    .map-source-card {
+      position: absolute;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: min(460px, 90%);
+      overflow: auto;
+      background: var(--bg, #fff);
+      color: var(--text, #37352f);
+      padding: 16px;
+      z-index: 20;
+      box-shadow: 0 0 20px #0003;
+      box-sizing: border-box;
+    }
+    .map-source-card header {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .map-source-card button {
+      min-height: 44px;
+      border: 1px solid #deddda;
+      background: transparent;
+      color: inherit;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .map-source-card header {
+      padding-bottom: 12px;
+      border-bottom: 1px solid #deddda;
+      margin-bottom: 12px;
+    }
+    .map-source-card app-reading {
+      display: block;
+      padding-top: 12px;
+    }
+    @media (max-width: 767px) {
+      .map-source-card {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: 25dvh;
+        bottom: 0;
+        width: 100%;
+        border-radius: 16px 16px 0 0;
+        z-index: 100;
+      }
+    }
+  `,
+  imports: [IconComponent, ReadingComponent, AiMapComponent],
   template: `
-    <div #map class="mind-map" data-testid="mind-map" tabindex="0" [class.is-gesturing]="gesturing()" [class.is-gliding]="gliding()" (keydown)="onMapKey($event)" (wheel)="wheel($event)">
+    @if (preview(); as node) {
+      <aside
+        class="map-source-card"
+        role="dialog"
+        aria-label="Node content"
+        (keydown.escape)="preview.set(null)"
+      >
+        <header>
+          <strong>{{ node.text }}</strong
+          ><button type="button" (click)="preview.set(null)">Close</button>
+        </header>
+        <button type="button" (click)="openPreviewSource()">Open source</button>
+        <app-reading
+          [path]="node.source?.path ?? path()"
+          [content]="node.detail ?? ''"
+          [readonly]="true"
+          (openLink)="previewLink($event)"
+        />
+      </aside>
+    }
+    <div
+      #map
+      class="mind-map"
+      data-testid="mind-map"
+      tabindex="0"
+      [class.is-gesturing]="gesturing()"
+      [class.is-gliding]="gliding()"
+      (keydown)="onMapKey($event)"
+      (wheel)="wheel($event)"
+    >
       <div class="mind-dock">
+        <button type="button" (click)="saveMap()">Save map</button
+        ><app-ai-map [path]="path()" /><span role="status">{{ mapMessage() }}</span>
+        @if (stale()) {
+          <span role="status">Sources changed · rebuild this map</span>
+        }
         <span class="quiet mind-title">{{ stem(path()) }}</span>
-        <button type="button" class="icon-btn" title="Fit to view" (click)="fit()"><app-icon name="scan" /></button>
-        <button type="button" class="icon-btn" title="Centre on the selected node" (click)="centre()"><app-icon name="focus" /></button>
+        <button type="button" class="icon-btn" title="Fit to view" (click)="fit()">
+          <app-icon name="scan" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Centre on the selected node"
+          (click)="centre()"
+        >
+          <app-icon name="focus" />
+        </button>
         @if (branchFocus()) {
           <button type="button" class="view-control" (click)="showAllBranches()">Show all</button>
         } @else {
           <button type="button" class="view-control" (click)="focusBranch()">Focus branch</button>
         }
-        <button type="button" class="icon-btn" title="Zoom in" (click)="zoom(1.15)"><app-icon name="zoom-in" /></button>
-        <button type="button" class="icon-btn" title="Zoom out" (click)="zoom(1 / 1.15)"><app-icon name="zoom-out" /></button>
-        <button type="button" class="icon-btn" title="Expand all branches" (click)="expandAll()"><app-icon name="chevrons" /></button>
-        <button type="button" class="icon-btn" title="Collapse all branches" (click)="collapseAll()"><app-icon name="collapse" /></button>
-        <label class="mind-level">Level
+        <button type="button" class="icon-btn" title="Zoom in" (click)="zoom(1.15)">
+          <app-icon name="zoom-in" />
+        </button>
+        <button type="button" class="icon-btn" title="Zoom out" (click)="zoom(1 / 1.15)">
+          <app-icon name="zoom-out" />
+        </button>
+        <button type="button" class="icon-btn" title="Expand all branches" (click)="expandAll()">
+          <app-icon name="chevrons" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Collapse all branches"
+          (click)="collapseAll()"
+        >
+          <app-icon name="collapse" />
+        </button>
+        <label class="mind-level"
+          >Level
           <select aria-label="Expand to level" (change)="onLevel($event)">
             <option value="0">All</option>
             @for (level of levels; track level) {
@@ -91,8 +229,12 @@ const ROOT_COLOR = '#8b909a';
             }
           </select>
         </label>
-        <button type="button" class="icon-btn" title="Download SVG" (click)="exportSvg()"><app-icon name="download" /></button>
-        <button type="button" class="icon-btn" title="Download PNG" (click)="exportPng()"><app-icon name="image" /></button>
+        <button type="button" class="icon-btn" title="Download SVG" (click)="exportSvg()">
+          <app-icon name="download" />
+        </button>
+        <button type="button" class="icon-btn" title="Download PNG" (click)="exportPng()">
+          <app-icon name="image" />
+        </button>
       </div>
       <svg
         #surface
@@ -103,9 +245,17 @@ const ROOT_COLOR = '#8b909a';
         (click)="nodeClicked($event)"
         (dblclick)="editFromEvent($event)"
       >
-        <g class="mind-camera" [style.transform]="'translate(' + panX() + 'px, ' + panY() + 'px) scale(' + scale() + ')'">
+        <g
+          class="mind-camera"
+          [style.transform]="'translate(' + panX() + 'px, ' + panY() + 'px) scale(' + scale() + ')'"
+        >
           @for (link of links(); track link.id) {
-            <path [attr.d]="linkPath(link)" class="mind-link" [class.is-muted]="!inFocusedBranch(link.from) || !inFocusedBranch(link.to)" [attr.stroke]="link.color" />
+            <path
+              [attr.d]="linkPath(link)"
+              class="mind-link"
+              [class.is-muted]="!inFocusedBranch(link.from) || !inFocusedBranch(link.to)"
+              [attr.stroke]="link.color"
+            />
           }
           @for (box of flat(); track box.id) {
             <g
@@ -118,12 +268,29 @@ const ROOT_COLOR = '#8b909a';
               [attr.data-text]="box.text"
               data-testid="mind-node"
             >
-              <rect class="mind-node-card" [attr.width]="box.w" [attr.height]="box.h" rx="8" [attr.stroke]="box.color" />
+              <rect
+                class="mind-node-card"
+                [attr.width]="box.w"
+                [attr.height]="box.h"
+                rx="8"
+                [attr.stroke]="box.color"
+              />
               <foreignObject [attr.width]="box.w" [attr.height]="box.h">
-                <div class="mind-label" xmlns="http://www.w3.org/1999/xhtml" [innerHTML]="htmlFor(box.id)"></div>
+                <div
+                  class="mind-label"
+                  xmlns="http://www.w3.org/1999/xhtml"
+                  [innerHTML]="htmlFor(box.id)"
+                ></div>
               </foreignObject>
               @if (box.hasChildren) {
-                <g class="mind-fold" [attr.transform]="'translate(' + (box.w + (platform.mobile() ? 28 : 12)) + ' ' + box.h / 2 + ')'" (click)="toggleFold($event, box.id)" (pointerdown)="$event.stopPropagation()">
+                <g
+                  class="mind-fold"
+                  [attr.transform]="
+                    'translate(' + (box.w + (platform.mobile() ? 28 : 12)) + ' ' + box.h / 2 + ')'
+                  "
+                  (click)="toggleFold($event, box.id)"
+                  (pointerdown)="$event.stopPropagation()"
+                >
                   <circle [attr.r]="platform.mobile() ? 22 : 11" class="mind-fold-hit" />
                   <circle r="8" [attr.fill]="box.color" />
                   <text class="mind-fold-label" y="3.5">{{ foldLabel(box) }}</text>
@@ -149,7 +316,7 @@ const ROOT_COLOR = '#8b909a';
         />
       }
     </div>
-  `
+  `,
 })
 export class MindMapComponent implements OnDestroy {
   readonly path = input.required<string>();
@@ -175,10 +342,94 @@ export class MindMapComponent implements OnDestroy {
   protected readonly gesturing = signal(false);
   protected readonly gliding = signal(false);
   protected readonly dropTarget = signal<string | null>(null);
-  protected readonly editing = signal<{ id: string; raw: string; x: number; y: number; w: number; h: number } | null>(null);
+  protected readonly editing = signal<{
+    id: string;
+    raw: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
   protected readonly anim = signal(1);
 
-  private readonly tree = computed(() => buildMindMap(this.vault.text(this.path()), stem(this.path())));
+  protected readonly stale = computed(() => {
+    if (!this.path().endsWith('.mindmap.json')) return false;
+    try {
+      return mapIsStale(
+        validateMapDocument(JSON.parse(this.vault.text(this.path()))),
+        Object.fromEntries(this.vault.texts()),
+      );
+    } catch {
+      return true;
+    }
+  });
+  protected readonly preview = signal<MindNode | null>(null);
+  protected readonly mapMessage = signal('');
+  private readonly tree = computed(() => {
+    const files = Object.fromEntries(this.vault.texts());
+    if (this.path().endsWith('.mindmap.json')) {
+      try {
+        const doc = validateMapDocument(JSON.parse(this.vault.text(this.path())));
+        return contentMindTree(doc.sourcePath, files, doc);
+      } catch {
+        return buildMindMap(
+          '# Invalid map\nOpen the source document and rebuild this map.',
+          stem(this.path()),
+        );
+      }
+    }
+    try {
+      return contentMindTree(this.path(), files);
+    } catch {
+      return buildMindMap(this.vault.text(this.path()), stem(this.path()));
+    }
+  });
+  protected openPreviewSource() {
+    const n = this.preview();
+    if (n)
+      this.activate.emit({
+        type: 'note',
+        path: this.path(),
+        target: n.source?.path ?? this.path(),
+        line: n.source?.line ?? 1,
+        split: false,
+      });
+  }
+  protected previewLink(link: {
+    target: string;
+    path?: string;
+    heading?: string;
+    newTab?: boolean;
+  }) {
+    this.activate.emit({
+      type: 'note',
+      path: this.path(),
+      target: link.path ?? link.target,
+      heading: link.heading,
+      line: 1,
+      split: !!link.newTab,
+    });
+  }
+  protected async saveMap() {
+    try {
+      if (!this.vault.writable()) throw Error('This vault is read-only.');
+      const files = Object.fromEntries(this.vault.texts());
+      const source = this.path().endsWith('.mindmap.json')
+        ? validateMapDocument(JSON.parse(this.vault.text(this.path()))).sourcePath
+        : this.path();
+      const doc = buildContentMap(
+        source,
+        files,
+        Object.fromEntries(Object.keys(files).map((p) => [p, this.vault.revision(p)])),
+      );
+      const destination = source.replace(/\.[^/.]+$/, '') + '.mindmap.json';
+      await this.vault.writeText(destination, mapForSave(doc), 'map');
+      this.mapMessage.set('Saved ' + destination);
+    } catch (e) {
+      this.mapMessage.set((e as Error).message);
+    }
+  }
+
   private readonly visibleFolds = computed(() => this.branchFocus()?.folds ?? this.collapsed());
   private readonly focusedNodes = computed(() => {
     const focus = this.branchFocus();
@@ -192,15 +443,19 @@ export class MindMapComponent implements OnDestroy {
       for (const child of node.children) addBranch(child);
     };
     addBranch(selected);
-    for (let parent = findParent(tree, selected.id); parent; parent = findParent(tree, parent.id)) nodes.add(parent.id);
+    for (let parent = findParent(tree, selected.id); parent; parent = findParent(tree, parent.id))
+      nodes.add(parent.id);
     return nodes;
   });
-  private readonly laid = computed(() => layoutTree(this.tree(), this.visibleFolds(), 0, ROOT_COLOR, '', this.platform.mobile()));
+  private readonly laid = computed(() =>
+    layoutTree(this.tree(), this.visibleFolds(), 0, ROOT_COLOR, '', this.platform.mobile()),
+  );
   protected readonly flat = computed(() => flatten(this.laid()));
   protected readonly links = computed(() => linksOf(this.laid()));
   protected readonly html = computed(() => {
     const map = new Map<string, SafeHtml>();
-    for (const box of this.flat()) map.set(box.id, this.sanitizer.bypassSecurityTrustHtml(box.html));
+    for (const box of this.flat())
+      map.set(box.id, this.sanitizer.bypassSecurityTrustHtml(box.html));
     return map;
   });
 
@@ -297,7 +552,8 @@ export class MindMapComponent implements OnDestroy {
       const node = nodeAtLine(built, cursor.line);
       if (!node) return;
       untracked(() => {
-        if (this.holdCursor || this.selected() === node.id || !this.inFocusedBranch(node.id)) return;
+        if (this.holdCursor || this.selected() === node.id || !this.inFocusedBranch(node.id))
+          return;
         this.selected.set(node.id);
         this.ensureNodeVisible(node.id);
       });
@@ -358,8 +614,13 @@ export class MindMapComponent implements OnDestroy {
     if (!findMindNode(tree, id)) return;
     const folds = new Set(this.collapsed());
     folds.delete(id);
-    for (let parent = findParent(tree, id); parent; parent = findParent(tree, parent.id)) folds.delete(parent.id);
-    this.branchFocus.set({ id, folds, viewport: { x: this.panX(), y: this.panY(), scale: this.scale() } });
+    for (let parent = findParent(tree, id); parent; parent = findParent(tree, parent.id))
+      folds.delete(parent.id);
+    this.branchFocus.set({
+      id,
+      folds,
+      viewport: { x: this.panX(), y: this.panY(), scale: this.scale() },
+    });
     this.fit();
   }
 
@@ -394,7 +655,9 @@ export class MindMapComponent implements OnDestroy {
     const availableW = svg.clientWidth || 640;
     const availableH = svg.clientHeight || 420;
     this.glide();
-    this.scale.set(clamp(Math.min((availableW - pad * 2) / width, (availableH - pad * 2) / height)));
+    this.scale.set(
+      clamp(Math.min((availableW - pad * 2) / width, (availableH - pad * 2) / height)),
+    );
     const scale = this.scale();
     this.panX.set((availableW - width * scale) / 2 - minX * scale);
     this.panY.set((availableH - height * scale) / 2 - minY * scale);
@@ -436,7 +699,10 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected exportSvg(): void {
-    this.download(new Blob([this.standaloneSvg()], { type: 'image/svg+xml' }), `${stem(this.path())}-mind-map.svg`);
+    this.download(
+      new Blob([this.standaloneSvg()], { type: 'image/svg+xml' }),
+      `${stem(this.path())}-mind-map.svg`,
+    );
   }
 
   protected exportPng(): void {
@@ -509,7 +775,14 @@ export class MindMapComponent implements OnDestroy {
       this.gesture = null;
       if (!pair) return;
       const center = pointerMidpoint(pair[0], pair[1]);
-      this.pointers.pinch = { distance: Math.max(1, pointerDistance(pair[0], pair[1])), zoom: this.scale(), panX: this.panX(), panY: this.panY(), cx: center.x, cy: center.y };
+      this.pointers.pinch = {
+        distance: Math.max(1, pointerDistance(pair[0], pair[1])),
+        zoom: this.scale(),
+        panX: this.panX(),
+        panY: this.panY(),
+        cx: center.x,
+        cy: center.y,
+      };
       return;
     }
     this.focusMap();
@@ -525,7 +798,7 @@ export class MindMapComponent implements OnDestroy {
       y: event.clientY,
       panX: this.panX(),
       panY: this.panY(),
-      moved: false
+      moved: false,
     };
     if (!node || this.platform.mobile()) {
       this.gesturing.set(true);
@@ -538,7 +811,13 @@ export class MindMapComponent implements OnDestroy {
     if (this.pointers.pinch && this.pointers.pinching) {
       const pair = this.pointers.pair();
       if (!pair) return;
-      const next = applyPinch(this.pointers.pinch, pointerDistance(pair[0], pair[1]), pointerMidpoint(pair[0], pair[1]), 0.2, 2.8);
+      const next = applyPinch(
+        this.pointers.pinch,
+        pointerDistance(pair[0], pair[1]),
+        pointerMidpoint(pair[0], pair[1]),
+        0.2,
+        2.8,
+      );
       this.scale.set(next.zoom);
       this.panX.set(next.panX);
       this.panY.set(next.panY);
@@ -638,7 +917,11 @@ export class MindMapComponent implements OnDestroy {
   }
 
   protected onMapKey(event: KeyboardEvent): void {
-    if (event.target instanceof Element && event.target.closest('input, textarea, select, button, a')) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest('input, textarea, select, button, a')
+    )
+      return;
     const key = event.key;
     if (key === 'Escape' && this.branchFocus()) {
       this.showAllBranches();
@@ -700,7 +983,8 @@ export class MindMapComponent implements OnDestroy {
 
   private nodeFromEvent(event: Event): string | null {
     for (const item of event.composedPath()) {
-      if (item instanceof Element && item.classList.contains('mind-node')) return item.getAttribute('data-id');
+      if (item instanceof Element && item.classList.contains('mind-node'))
+        return item.getAttribute('data-id');
     }
     return null;
   }
@@ -716,7 +1000,9 @@ export class MindMapComponent implements OnDestroy {
   }
 
   private eventInFold(event: Event): boolean {
-    return event.composedPath().some((item) => item instanceof Element && item.classList.contains('mind-fold'));
+    return event
+      .composedPath()
+      .some((item) => item instanceof Element && item.classList.contains('mind-fold'));
   }
 
   private follow(id: string, split: boolean, linkIndex?: number): void {
@@ -725,9 +1011,14 @@ export class MindMapComponent implements OnDestroy {
     if (!node) return;
     this.selected.set(id);
     this.ensureNodeVisible(id);
-    const action: MindActivation = this.jumpToSource() && (linkIndex == null || linkIndex < 0)
-      ? { type: 'source', line: Math.max(1, node.line), target: '', split }
-      : activationForClick(node, { split, linkIndex });
+    if (!split && (linkIndex == null || linkIndex < 0) && node.source) {
+      this.preview.set(node);
+      return;
+    }
+    const action: MindActivation =
+      this.jumpToSource() && (linkIndex == null || linkIndex < 0)
+        ? { type: 'source', line: Math.max(1, node.line), target: '', split }
+        : activationForClick(node, { split, linkIndex });
     if (action.type === 'external' && action.href) {
       window.open(action.href, '_blank', 'noopener,noreferrer');
       return;
@@ -739,7 +1030,7 @@ export class MindMapComponent implements OnDestroy {
     const node = findMindNode(this.tree(), id);
     const map = this.mapEl()?.nativeElement;
     const nodeEl = map?.querySelector(`[data-id="${cssEscape(id)}"]`);
-    if (!node || !map || !(nodeEl instanceof Element)) return;
+    if (!node || node.derived || !map || !(nodeEl instanceof Element)) return;
     const mapBox = map.getBoundingClientRect();
     const rect = nodeEl.getBoundingClientRect();
     this.draft = node.raw;
@@ -750,7 +1041,7 @@ export class MindMapComponent implements OnDestroy {
       x: rect.left - mapBox.left,
       y: rect.top - mapBox.top,
       w: Math.max(140, rect.width),
-      h: Math.max(32, rect.height)
+      h: Math.max(32, rect.height),
     });
     setTimeout(() => {
       const input = this.renameEl()?.nativeElement;
@@ -791,21 +1082,26 @@ export class MindMapComponent implements OnDestroy {
   }
 
   private addChild(id: string): void {
+    if (findMindNode(this.tree(), id)?.derived) return;
     const next = addChildNode(this.vault.text(this.path()), this.tree(), id);
     this.persist(next.markdown, next.focusLine, true);
   }
 
   private addSibling(id: string): void {
+    if (findMindNode(this.tree(), id)?.derived) return;
     const next = addSiblingNode(this.vault.text(this.path()), this.tree(), id);
     this.persist(next.markdown, next.focusLine, true);
   }
 
   private removeNode(id: string): void {
+    if (findMindNode(this.tree(), id)?.derived) return;
     const next = deleteMindNode(this.vault.text(this.path()), this.tree(), id);
     this.persist(next.markdown, next.focusLine, false);
   }
 
   private reparent(id: string, parentId: string): void {
+    if (findMindNode(this.tree(), id)?.derived || findMindNode(this.tree(), parentId)?.derived)
+      return;
     const next = reparentMindNode(this.vault.text(this.path()), this.tree(), id, parentId);
     this.persist(next.markdown, next.focusLine, false);
   }
@@ -895,7 +1191,12 @@ export class MindMapComponent implements OnDestroy {
     const scale = this.scale();
     const x = box.x * scale + this.panX();
     const y = box.y * scale + this.panY();
-    if (x < 8 || y < 8 || x + box.w * scale > svg.clientWidth - 8 || y + box.h * scale > svg.clientHeight - 8) {
+    if (
+      x < 8 ||
+      y < 8 ||
+      x + box.w * scale > svg.clientWidth - 8 ||
+      y + box.h * scale > svg.clientHeight - 8
+    ) {
       this.centreOn(id, false, true);
     }
   }
@@ -906,7 +1207,10 @@ export class MindMapComponent implements OnDestroy {
     if (!svg || !box || svg.clientWidth < 20) return;
     if (glide) this.glide();
     if (fitNode && svg.clientHeight > 24) {
-      const scale = Math.min((svg.clientWidth - 20) / (box.w + 28), (svg.clientHeight - 20) / box.h);
+      const scale = Math.min(
+        (svg.clientWidth - 20) / (box.w + 28),
+        (svg.clientHeight - 20) / box.h,
+      );
       this.scale.update((current) => clamp(Math.min(current, scale)));
     }
     const scale = this.scale();
@@ -916,14 +1220,17 @@ export class MindMapComponent implements OnDestroy {
 
   private nodeAt(event: PointerEvent): string | null {
     const element = document.elementFromPoint(event.clientX, event.clientY);
-    return element instanceof Element ? element.closest('.mind-node')?.getAttribute('data-id') ?? null : null;
+    return element instanceof Element
+      ? (element.closest('.mind-node')?.getAttribute('data-id') ?? null)
+      : null;
   }
 
   private setCollapsed(next: Set<string>): void {
     const focus = this.branchFocus();
     if (focus) {
       const tree = this.tree();
-      for (let parent = findParent(tree, focus.id); parent; parent = findParent(tree, parent.id)) next.delete(parent.id);
+      for (let parent = findParent(tree, focus.id); parent; parent = findParent(tree, parent.id))
+        next.delete(parent.id);
       this.branchFocus.set({ ...focus, folds: next });
       return;
     }
@@ -953,7 +1260,8 @@ export class MindMapComponent implements OnDestroy {
   }
 
   private beginAnimation(next: Box[]): void {
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const origins = new Map<string, { x: number; y: number }>();
     for (const box of next) {
       const previous = this.shown.get(box.id) ?? this.shown.get(box.parentId);
@@ -985,7 +1293,12 @@ export class MindMapComponent implements OnDestroy {
     const minY = Math.min(...boxes.map((box) => box.y));
     const maxX = Math.max(...boxes.map((box) => box.x + box.w + 28));
     const maxY = Math.max(...boxes.map((box) => box.y + box.h));
-    return { width: maxX - minX + pad * 2, height: maxY - minY + pad * 2, originX: pad - minX, originY: pad - minY };
+    return {
+      width: maxX - minX + pad * 2,
+      height: maxY - minY + pad * 2,
+      originX: pad - minX,
+      originY: pad - minY,
+    };
   }
 
   private standaloneSvg(): string {
@@ -1002,13 +1315,19 @@ export class MindMapComponent implements OnDestroy {
       const x2 = to.x + originX;
       const y2 = to.y + originY + to.h / 2;
       const bend = Math.max(28, (x2 - x1) / 2);
-      return [`<path d="M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}" fill="none" stroke="${link.color}" stroke-width="1.6"/>`];
+      return [
+        `<path d="M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}" fill="none" stroke="${link.color}" stroke-width="1.6"/>`,
+      ];
     });
     for (const box of this.flat()) {
       const x = box.x + originX;
       const y = box.y + originY;
-      parts.push(`<rect x="${x}" y="${y}" width="${box.w}" height="${box.h}" rx="8" fill="${card}" stroke="${box.color}" stroke-width="${box.id === this.selected() ? 2.75 : 1.5}"/>`);
-      parts.push(`<foreignObject x="${x}" y="${y}" width="${box.w}" height="${box.h}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;height:100%;display:flex;align-items:center;padding:4px 10px;color:${ink};font:13.5px/1.35 sans-serif;overflow:hidden;">${box.html}</div></foreignObject>`);
+      parts.push(
+        `<rect x="${x}" y="${y}" width="${box.w}" height="${box.h}" rx="8" fill="${card}" stroke="${box.color}" stroke-width="${box.id === this.selected() ? 2.75 : 1.5}"/>`,
+      );
+      parts.push(
+        `<foreignObject x="${x}" y="${y}" width="${box.w}" height="${box.h}"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;height:100%;display:flex;align-items:center;padding:4px 10px;color:${ink};font:13.5px/1.35 sans-serif;overflow:hidden;">${box.html}</div></foreignObject>`,
+      );
     }
     return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="${background}"/>${parts.join('')}</svg>`;
   }
@@ -1029,13 +1348,30 @@ export class MindMapComponent implements OnDestroy {
   }
 }
 
-function layoutTree(node: MindNode, collapsed: Set<string>, depth = 0, color = ROOT_COLOR, parentId = '', roomy = false): Box {
+function layoutTree(
+  node: MindNode,
+  collapsed: Set<string>,
+  depth = 0,
+  color = ROOT_COLOR,
+  parentId = '',
+  roomy = false,
+): Box {
   const size = measure(node.text, roomy);
   const open = !collapsed.has(node.id) && node.children.length > 0;
   const children = open
-    ? node.children.map((child, index) => layoutTree(child, collapsed, depth + 1, depth === 0 ? BRANCHES[index % BRANCHES.length]! : color, node.id, roomy))
+    ? node.children.map((child, index) =>
+        layoutTree(
+          child,
+          collapsed,
+          depth + 1,
+          depth === 0 ? BRANCHES[index % BRANCHES.length]! : color,
+          node.id,
+          roomy,
+        ),
+      )
     : [];
-  const kids = children.reduce((sum, child) => sum + child.subtree, 0) + 16 * Math.max(0, children.length - 1);
+  const kids =
+    children.reduce((sum, child) => sum + child.subtree, 0) + 16 * Math.max(0, children.length - 1);
   const subtree = Math.max(size.h, kids);
   let cursor = (subtree - kids) / 2;
   for (const child of children) {
@@ -1056,7 +1392,7 @@ function layoutTree(node: MindNode, collapsed: Set<string>, depth = 0, color = R
     descendants: countDescendants(node),
     hasChildren: node.children.length > 0,
     subtree,
-    children
+    children,
   };
 }
 
@@ -1097,7 +1433,10 @@ function measure(text: string, roomy = false): { w: number; h: number } {
   const natural = Math.max(roomy ? 64 : 28, text.length * (roomy ? 9.4 : 7.15));
   const inner = Math.min(max, natural);
   const lines = Math.max(1, Math.ceil(natural / max));
-  return { w: inner + (roomy ? 36 : 26), h: Math.max(roomy ? 52 : 36, lines * (roomy ? 26 : 18) + (roomy ? 20 : 16)) };
+  return {
+    w: inner + (roomy ? 36 : 26),
+    h: Math.max(roomy ? 52 : 36, lines * (roomy ? 26 : 18) + (roomy ? 20 : 16)),
+  };
 }
 
 function clamp(value: number): number {
@@ -1113,7 +1452,9 @@ function readFolds(key: string): Set<string> {
   try {
     const raw = localStorage.getItem(key);
     const ids = raw ? (JSON.parse(raw) as unknown) : [];
-    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+    return new Set(
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+    );
   } catch {
     return new Set();
   }
@@ -1123,7 +1464,14 @@ function cssEscape(value: string): string {
   return typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value.replace(/"/g, '\\"');
 }
 
-function roundRect(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
+function roundRect(
+  context: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
   context.beginPath();
   context.moveTo(x + radius, y);
   context.arcTo(x + width, y, x + width, y + height, radius);

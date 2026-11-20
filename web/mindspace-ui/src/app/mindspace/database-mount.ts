@@ -7,10 +7,14 @@ export function mountDatabase(
   injector: EnvironmentInjector,
   app: ApplicationRef,
   open: (link: { target: string; path?: string }) => void,
+  viewId?: string,
+  readonly = false,
 ): () => void {
   host.replaceChildren();
   const component = createComponent(DatabaseViewComponent, { environmentInjector: injector });
   component.setInput('path', path);
+  component.setInput('viewId', viewId ?? '');
+  component.setInput('readonly', readonly);
   const sub = component.instance.openLink.subscribe(open);
   host.append(component.location.nativeElement);
   app.attachView(component.hostView);

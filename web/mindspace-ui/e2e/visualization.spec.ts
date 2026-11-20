@@ -220,6 +220,9 @@ test('mind map branch focus restores folds and standalone nodes open a dismissib
   await expect(beside.locator('[data-text="Check in"]')).toHaveCount(0);
   await stops.locator('.mind-node-card').click();
   await expect(stops).toHaveClass(/is-selected/);
+  const sourceCard=page.getByRole('dialog',{name:'Node content'});
+  await expect(sourceCard).toContainText('Check in');
+  await sourceCard.getByRole('button',{name:'Close',exact:true}).click();
   await beside.getByRole('button', { name: 'Focus branch' }).click();
   await expect(beside.locator('[data-text="Check in"]')).toBeVisible();
   await expect(beside.locator('[data-text="Plan"]')).toHaveClass(/is-muted/);
@@ -230,11 +233,11 @@ test('mind map branch focus restores folds and standalone nodes open a dismissib
 
   await page.getByTestId('ribbon-mind-map').click();
   await page.getByTestId('mind-map').locator('[data-text="Plan"] .mind-node-card').click();
-  const dialog = page.getByRole('dialog', { name: 'Note preview' });
-  await expect(dialog.getByRole('heading', { name: 'Plan' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Node content' });
+  await expect(dialog).toContainText('A day in the mountains.');
   const preview = dialog.locator('app-reading');
-  await expect.poll(() => preview.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await page.locator('.mind-note-overlay').click({ position: { x: 8, y: 8 } });
+  await expect(preview).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('mind-map')).toBeVisible();
 });
