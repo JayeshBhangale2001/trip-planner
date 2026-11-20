@@ -114,6 +114,8 @@ for (const mobile of [false, true])
     expect(
       JSON.parse(drawingWrites.at(-1)!).elements.some((e: any) => e.type === 'rectangle'),
     ).toBe(true);
+    await expect(page.getByRole('button', { name: 'Fit drawing', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Fit drawing', exact: true }).click();
     await page.screenshot({
       path: `../../docs/screenshots/drawing-${mobile ? 'mobile' : 'desktop'}.png`,
     });
