@@ -188,14 +188,14 @@ interface ToastNote {
                 @if (fileTab(pane); as file) {
                       <header class="note-head">
                         <nav class="crumbs" data-breadcrumb-nav [attr.aria-label]="'Path ' + file.path">
-                          <button type="button" [attr.aria-label]="'Browse workspace ' + vault.name()" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === ''" (click)="openBreadcrumb(pane.id,'',$event)">{{ vault.name() }}</button><span aria-hidden="true">/</span>
+                          <button type="button" [attr.aria-label]="'Browse workspace ' + vault.displayName()" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === ''" (click)="openBreadcrumb(pane.id,'',$event)">{{ vault.displayName() }}</button><span aria-hidden="true">/</span>
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
                             @if (!last) { <button type="button" [attr.aria-label]="'Browse folder ' + crumb.path" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === crumb.path" (click)="openBreadcrumb(pane.id,crumb.path,$event)">{{ crumb.name }}</button><span aria-hidden="true">/</span> }
                             @else { <strong aria-current="page" [title]="file.path">{{ displayPageName(crumb.name) }}</strong> }
                           }
                           @if (breadcrumb()?.pane === pane.id) {
-                            <div class="breadcrumb-menu" role="menu" [attr.aria-label]="'Browse ' + (breadcrumb()?.folder || vault.name())" (keydown)="breadcrumbKeys($event)">
-                              <header>@if(breadcrumb()?.folder) { <button type="button" aria-label="Parent folder" (click)="breadcrumbParent()"><app-icon name="chevron-right" /></button> }<span>{{ breadcrumb()?.folder || vault.name() }}</span><button type="button" aria-label="Close folder browser" (click)="closeBreadcrumb(true)"><app-icon name="x" /></button></header>
+                            <div class="breadcrumb-menu" role="menu" [attr.aria-label]="'Browse ' + (breadcrumb()?.folder || vault.displayName())" (keydown)="breadcrumbKeys($event)">
+                              <header>@if(breadcrumb()?.folder) { <button type="button" aria-label="Parent folder" (click)="breadcrumbParent()"><app-icon name="chevron-right" /></button> }<span>{{ breadcrumb()?.folder || vault.displayName() }}</span><button type="button" aria-label="Close folder browser" (click)="closeBreadcrumb(true)"><app-icon name="x" /></button></header>
                               @for (entry of breadcrumbEntries();track entry.path) {
                                 <button type="button" role="menuitem" data-folder-entry [title]="entry.path" (click)="chooseBreadcrumb(entry)"><app-icon [name]="entry.kind === 'folder' ? 'folder' : isDatabasePath(entry.path) ? 'database' : isImagePath(entry.path) ? 'image' : 'file-text'" /><span>{{ entry.kind === 'folder' ? entry.name : displayPageName(entry.name) }}</span>@if(entry.kind === 'folder') {<app-icon name="chevron-right" />}</button>
                               } @empty { <p>This folder is empty.</p> }

@@ -216,3 +216,12 @@ Canvas features:
 
 - Native drawing regression coverage also runs against the optimized production build. React CommonJS lazy imports must normalize their default/namespace exports, since the development server's interop behavior differs from production bundling.
 - Large map operations have a separate bounded 64 MB/six-second interpreter budget and cached database/source work; ordinary formula operations keep their previous limits. The architecture workspace itself is used to verify build and validation under these bounds.
+
+## Gym workspace audit (20 November 2026)
+
+- Audit the 54-file Personal workspace snapshot exported through the owner's connected MCP, at desktop 1440×1000 and mobile 360×800. Keep the export, real workout screenshots and reminder details outside the repository; use synthetic fixtures for public PR screenshots and tests.
+- Exercise editing, rebuilding, sharing and deletion against disposable in-memory API fixtures. No audit mutation should change the owner's live content, memberships, OAuth grants, AI key or notification schedule.
+- Rebuilding a curated/AI map creates a sibling copy; rebuilding a local map preserves its current folder. Stale record cards resolve the latest record by stable ID without silently rewriting the saved hierarchy. Deleted records keep the existing unavailable message.
+- Account-based mobile settings may reconnect to the same server without a separate server token. Switching servers still requires credentials for that server.
+- Record workout data contradictions as data review findings instead of guessing the intended exercise prescription. Stale map structure is expected after source edits; raw JSON in its content cards is an application defect.
+- Browser checks use Chromium and the shared Angular UI. The original authenticated browser tab and a physical Android device are unavailable; APK CI validates packaging, not device-only notifications or hardware touch behavior. This audit PR remains open for review.

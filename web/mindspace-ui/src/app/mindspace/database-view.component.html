@@ -10,7 +10,7 @@
   }
   @if (db(); as database) {
     <header class="db-header">
-      <span class="workspace-label">{{ vault.name() }} / Database</span>
+      <span class="workspace-label">{{ vault.displayName() }} / Database</span>
       <div class="db-page-icon"><app-icon name="table" /></div>
       <input
         class="db-title"
@@ -163,6 +163,7 @@
             /></label>
             <label
               >Layout<select
+                aria-label="Layout"
                 [ngModelOptions]="{ standalone: true }"
                 [ngModel]="current.type"
                 (change)="editView('type', text($event))"
@@ -758,20 +759,29 @@
       [disabled]="blocked()"
     />
   } @else if (p.type === 'relation') {
-    <select
-      multiple
-      [attr.aria-label]="p.name"
-      (change)="setCell(row, p, $event)"
-      [disabled]="blocked()"
-    >
-      @if (relatedDb(p); as related) {
-        @for (r of related.rows; track r.id) {
-          <option [value]="r.id" [selected]="hasRelation(row, p, r.id)">
-            {{ relatedTitle(related, r) }}
-          </option>
+    <div class="db-relation-control">
+      <div class="db-relation-summary" [attr.aria-label]="'Selected ' + p.name">
+        @for (item of relationSelection(row, p); track item.id) {
+          <span>{{ item.label }}</span>
+        } @empty {
+          <span>None selected</span>
         }
-      }
-    </select>
+      </div>
+      <select
+        multiple
+        [attr.aria-label]="p.name"
+        (change)="setCell(row, p, $event)"
+        [disabled]="blocked()"
+      >
+        @if (relatedDb(p); as related) {
+          @for (r of related.rows; track r.id) {
+            <option [value]="r.id" [selected]="hasRelation(row, p, r.id)">
+              {{ relatedTitle(related, r) }}
+            </option>
+          }
+        }
+      </select>
+    </div>
   } @else if (p.type === 'multi-select') {
     <select
       multiple
