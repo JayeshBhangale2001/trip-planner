@@ -60,6 +60,7 @@ builder.Services.AddMcpServer(options =>
         "Pass vault explicitly when selecting a workspace. Account connections can access only approved vaults and current sharing roles. Create one with create_vault before using a new name. "
         + "Database tools support all property/view/template definitions and the same bounded formula, rollup, CSV and inline-field engine as the editor. Use read_database before revision-checked updates. "
         + "Pages, blocks, icons/covers and linked database embeds are Markdown/frontmatter: use read_note and edit_note/write_note. Canvas tools use JSON Canvas. File tools cover attachments, folders, snapshots and ZIP import/export. Sharing tools require ownership plus management scope. " +
+        "Personal page/date reminders use list_reminders, save_reminder, dismiss_reminder and delete_reminder. They require an account and notify on the user devices. " +
         "import_files adds notes and attachments. delete_vault requires confirm set to true.";
 })
 .WithHttpTransport(options => options.Stateless = true)
@@ -121,6 +122,7 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 });
 
 app.MapVaultEndpoints();
+app.MapReminderEndpoints();
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();

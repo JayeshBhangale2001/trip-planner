@@ -5,6 +5,7 @@ import { VaultSwitcherComponent } from './vault-switcher.component';
 import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
+import { RemindersComponent } from './reminders.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -38,7 +39,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -58,7 +59,7 @@ interface TreeRow {
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
           }
           @if (vault.kind() === 'server') {
-            <app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
+            <app-reminders /><app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
           }
         </header>
 
@@ -130,6 +131,7 @@ interface TreeRow {
               }
             </section>
           } @else if (path(); as current) {
+            <app-reminders [path]="current" />
             @if (isDatabasePath(current)) {
               <section class="page" data-testid="mobile-database"><app-database-view [path]="current" (openLink)="followLink($event)" /></section>
             } @else if (isCanvasPath(current)) {

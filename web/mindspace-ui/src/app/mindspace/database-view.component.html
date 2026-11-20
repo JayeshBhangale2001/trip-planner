@@ -562,6 +562,7 @@
             <app-icon name="x" />
           </button>
         </header>
+        <app-reminders [path]="path()" [rowId]="row.id" />
         @for (p of database.properties; track p.id) {
           <label class="record-property"
             ><span><app-icon [name]="propertyIcon(p.type)" />{{ p.name }}</span

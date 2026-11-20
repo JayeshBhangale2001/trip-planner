@@ -1,3 +1,4 @@
+import { RemindersComponent } from './reminders.component';
 import { currentApiBase } from './lib/server-config';
 import { AccountSignInComponent } from './account-sign-in.component';
 import { combineLatest } from 'rxjs';
@@ -81,7 +82,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -179,7 +180,7 @@ interface ToastNote {
                     <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                   </div>
                   @if (last && vault.kind() === 'server') {
-                    <app-profile-menu (beforeNavigation)="saveAll()" (signedOut)="closeVault()" />
+                    <app-reminders /><app-profile-menu (beforeNavigation)="saveAll()" (signedOut)="closeVault()" />
                   }
                 </div>
                 @if (fileTab(pane); as file) {
@@ -199,6 +200,7 @@ interface ToastNote {
                             </div>
                           }
                         </nav>
+                        <app-reminders [path]="file.path" />
                         @if (isMarkdownPath(file.path)) {
                           <div class="note-actions"><button type="button" class="icon-btn" title="Page details" [attr.aria-expanded]="rightOpen()" (click)="rightOpen.set(!rightOpen())"><app-icon name="more" /></button>
                             <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>

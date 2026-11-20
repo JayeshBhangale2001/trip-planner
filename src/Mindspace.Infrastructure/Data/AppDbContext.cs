@@ -4,6 +4,7 @@ namespace Mindspace.Infrastructure.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
@@ -14,6 +15,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Reminder>(entity =>
+        {
+            entity.HasIndex(r => new { r.Subject, r.VaultId });
+            entity.Property(r => r.Revision).IsConcurrencyToken();
+            entity.HasOne<Vault>().WithMany().HasForeignKey(r => r.VaultId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<OAuthGrant>(entity =>
         {
             entity.HasIndex(g => g.CodeHash).IsUnique();

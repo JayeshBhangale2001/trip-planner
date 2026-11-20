@@ -1,3 +1,4 @@
+import type { ReminderInput, ReminderView } from './lib/reminders';
 import { AuthService } from './auth.service';
 import { resolveApiUrl } from './lib/server-config';
 
@@ -183,6 +184,19 @@ export class VaultApi {
 
   async revokeShare(vault: string, kind: 'invites' | 'members', id: string): Promise<void> {
     await this.send(`/api/vault/sharing/${kind}/${encodeURIComponent(id)}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
+  }
+
+  reminders(vault: string): Promise<Omit<ReminderView, 'vault'>[]> {
+    return this.json(`/api/reminders?vault=${encodeURIComponent(vault)}`);
+  }
+  saveReminder(vault: string, input: ReminderInput, id?: string, revision?: number): Promise<unknown> {
+    return this.sendJson(`/api/reminders?vault=${encodeURIComponent(vault)}`, { input, id, revision });
+  }
+  async dismissReminder(vault: string, id: string, through: string): Promise<void> {
+    await this.send(`/api/reminders/${id}/dismiss?vault=${encodeURIComponent(vault)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ through }) });
+  }
+  async deleteReminder(vault: string, id: string): Promise<void> {
+    await this.send(`/api/reminders/${id}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
   private sendJson<T>(url: string, body: unknown): Promise<T> {
