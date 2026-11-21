@@ -1,3 +1,4 @@
+import {exportFile} from './lib/file-export';
 import {safeVaultPath} from './lib/database';
 import { rewriteConnectedReferences } from './lib/connected-references';
 import { Injectable, computed, inject, signal } from '@angular/core';
@@ -506,13 +507,10 @@ export class VaultService {
 
   async downloadZip(): Promise<void> {
     if (!(this.driver instanceof ServerDriver)) return;
-    const blob = await this.exportZip(this.driver.vaultName);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${this.driver.vaultName}.zip`;
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      const blob = await this.exportZip(this.driver.vaultName);
+      await exportFile(blob, `${this.driver.vaultName}.zip`);
+    } catch (error) { this.error.set(messageOf(error, 'Could not export the vault.')); }
   }
 
   async importZip(bytes: Uint8Array, vaultName?: string): Promise<void> {

@@ -1,3 +1,4 @@
+import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { resolveVaultLink } from './lib/note-navigation';
 import {
@@ -254,12 +255,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
   protected downloadDraft(): void {
     const data = this.document(),
       source = data ? serializeDocument(data) : this.vault.editingText(this.loadedPath);
-    const url = URL.createObjectURL(new Blob([source], { type: 'application/json' })),
-      a = document.createElement('a');
-    a.href = url;
-    a.download = this.loadedPath.split('/').at(-1) ?? 'document-draft.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportFile(new Blob([source],{type:'application/json'}),this.loadedPath.split('/').at(-1)??'document-draft.json').catch(e=>this.error.set((e as Error).message));
   }
   protected async reloadSaved(): Promise<void> {
     if (this.dirty && !this.discardConfirmed()) {

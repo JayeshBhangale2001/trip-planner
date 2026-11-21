@@ -221,4 +221,89 @@ for (const mobile of [false, true]) {
     expect(f.files.get('Original.mindpage.json')).toBe(created);
     expect(f.files.get('Original.md')).toBe(source);
   });
+  test(`native export bridge receives ZIP/recovery bytes and reports failures ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        Capacitor: unknown;
+        nativeExports: unknown[];
+        nativeExportFail?: boolean;
+      };
+      w.nativeExports = [];
+      w.Capacitor = {
+        PluginHeaders: [{ name: 'PageTools', methods: [{ name: 'exportFile', rtype: 'promise' }] }],
+        nativePromise: async (plugin: string, method: string, options: unknown) => {
+          if (w.nativeExportFail) throw Error('Native export unavailable');
+          w.nativeExports.push({ plugin, method, options });
+          return {};
+        },
+      };
+    });
+    const f = await setup(page, mobile);
+    await page.getByRole('button', { name: 'Promote page', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Create a native page' })
+      .getByRole('button', { name: 'Create native page', exact: true })
+      .click();
+    await expect(page.getByTestId('connected-document')).toBeVisible();
+    await page.evaluate(() => {
+      (
+        window as unknown as { Capacitor: { isNativePlatform: () => boolean } }
+      ).Capacitor.isNativePlatform = () => true;
+    });
+    await page.getByRole('button', { name: 'Export portable bundle', exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { nativeExports: unknown[] }).nativeExports.length,
+        ),
+      )
+      .toBe(1);
+    const exports = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            nativeExports: {
+              plugin: string;
+              method: string;
+              options: { base64: string; mimeType: string; name: string };
+            }[];
+          }
+        ).nativeExports,
+    );
+    expect(exports[0]).toMatchObject({
+      plugin: 'PageTools',
+      method: 'exportFile',
+      options: { mimeType: 'application/zip' },
+    });
+    const zip = unzipSync(Buffer.from(exports[0]!.options.base64, 'base64'));
+    expect(JSON.parse(strFromU8(zip['page.mindpage.json']!)).provenance.source).toBe(source);
+    await page.getByRole('button', { name: 'Download original Markdown', exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { nativeExports: unknown[] }).nativeExports.length,
+        ),
+      )
+      .toBe(2);
+    const recovery = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            nativeExports: { options: { base64: string; mimeType: string } }[];
+          }
+        ).nativeExports[1]!.options,
+    );
+    expect(recovery.mimeType).toBe('text/markdown');
+    expect(Buffer.from(recovery.base64, 'base64').toString('utf8')).toBe(source);
+    await page.evaluate(() => {
+      (window as unknown as { nativeExportFail: boolean }).nativeExportFail = true;
+    });
+    await page.getByRole('button', { name: 'Export Markdown', exact: true }).click();
+    await expect(page.getByTestId('connected-document').getByRole('alert')).toContainText(
+      'Native export unavailable',
+    );
+    expect(f.writes).toEqual(['Original.mindpage.json']);
+  });
 }

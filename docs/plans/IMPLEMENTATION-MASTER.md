@@ -13,9 +13,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | ID | Milestone | Dependencies | Status |
 |---|---|---|---|
 | M0 | Core connected pages, reading/link fixes, table layouts, Community grid, rich cells, scoped components, native maps and MCP | — | Complete: PR #26 merged |
-| M1 | Advanced controls, forms and connected view bindings | M0 | Implemented: PR #27; local gates + GitHub checks/APK passed, review pending |
-| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core implemented: PR #28; 415 unit / 97 backend / 116 browser / 48 production + GitHub checks/APK passed; review pending; targeted invalidation remains open |
-| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Core implemented on feat/markdown-promotion: 440 unit / 100 backend / 122 browser / 54 production checks passed; CI/review pending; native diagram/rich preview follow-ups queued |
+| M1 | Advanced controls, forms and connected view bindings | M0 | Merged: PR #27 (`8104564`); local/GitHub/APK gates passed |
+| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core merged: PR #28 (`8a2eadf`); local/GitHub/APK gates passed; targeted invalidation remains open |
+| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Core implemented: PR #29; 445 unit / 100 backend / 124 browser / 56 production checks passed; final native-export CI pending; authorized to merge after green checks |
 | M4 | Stable document/file/row references and vault index | M3 | Planned |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
 | M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
@@ -123,7 +123,7 @@ For each milestone record: implemented tasks, PR/commit, validation commands/res
 
 ## Latest delivery evidence
 
-- M1 / PR #27 / `8c5f3b4`: 387 unit, 93 backend, 108 browser and 40 production-browser checks passed. GitHub run `44918851110` completed checks and Android APK assembly successfully. Open for review.
+- M1 / PR #27 / `8c5f3b4`: 387 unit, 93 backend, 108 browser and 40 production-browser checks passed. GitHub run `44918851110` completed checks and Android APK assembly successfully. Merged after owner authorization.
 - M2 core / PR #28 / `bebb220`: 415 unit, 97 backend, 116 full browser and 48 production-browser checks passed. Eight new desktop/360×800 scenarios cover actual previews, completions, read-mode inline actions, retained IDs, undo/redo and midnight refresh with zero writes. Node-view tests verify clipboard identity and permission refresh without updates. Three new read-only tools bring the real MCP catalog to 76. GitHub run `44921302636` completed checks/APK assembly successfully. Screenshots: `docs/screenshots/formula-inspector-{desktop,mobile}.png`. Fine-grained invalidation/component-template inspection remain explicit follow-ups above.
 
 ## Execution slices for the remaining advanced work
@@ -165,3 +165,5 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / `feat/markdown-promotion`: 440 unit, 100 backend, all 122 browser checks and 54 production checks passed. Six desktop/360×800 scenarios verify exact source/ZIP downloads, native tables/tasks/toggle children, stale/colliding targets and recovery after a successful create with a lost response. Native renderer now shows nested block content and preserves initial toggle fold state. Shared MCP catalog: 80 tools. A pre-existing request-timing assertion now waits for the actual API-key removal request. Screenshots: `docs/screenshots/markdown-promotion-{preview-,}{desktop,mobile}.png`. Native diagram promotion, richer conversion preview and M4–M12 advanced slices remain queued above.
+
+- Native-export follow-up in PR #29: centralized browser/native file hand-off for portable ZIPs, source Markdown, draft JSON, CSV and vault ZIPs; Android share sheets use isolated cache files and a 16 MB bridge limit. Latest evidence: 445 unit / 100 backend / 124 browser / 56 production checks. Two bridge browser scenarios verify ZIP/Unicode bytes and visible failures using a mock native bridge; physical-device share-sheet interaction remains a device-level check. The owner authorized merging all PRs and continuing the remaining slices; PRs #27/#28 are merged.

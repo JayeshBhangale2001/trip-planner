@@ -1,3 +1,4 @@
+import { exportFile } from './lib/file-export';
 import { portableDocument } from './lib/portable-document';
 import { zipSync, strToU8 } from 'fflate';
 import { TableKit } from '@tiptap/extension-table';
@@ -115,7 +116,12 @@ const labels: Record<BlockType, string> = {
 export function DocumentSurface(props: DocumentSurfaceProps) {
   const d = props.document,
     [adding, setAdding] = React.useState(false),
-    [advanced, setAdvanced] = React.useState(false);
+    [advanced, setAdvanced] = React.useState(false),
+    [exportError, setExportError] = React.useState('');
+  const download = (blob: Blob, name: string) => {
+    setExportError('');
+    void exportFile(blob, name).catch((e) => setExportError((e as Error).message));
+  };
   const replace = (block: DocumentBlock) => props.operate([{ kind: 'update-block', block }]);
   const add = (type: BlockType, after?: DocumentBlock) => {
     const used = new Set([
@@ -168,12 +174,8 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
                 'page.mindpage.json': strToU8(bundle.nativeJson),
                 'manifest.json': strToU8(JSON.stringify(bundle.manifest, null, 2)),
               }),
-              url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/zip' })),
-              a = document.createElement('a');
-            a.href = url;
-            a.download = d.title.replace(/[\\/:*?"<>|]/g, '_') + '-export.zip';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+              blob = new Blob([bytes.slice()], { type: 'application/zip' });
+            download(blob, d.title.replace(/[\\/:*?"<>|]/g, '_') + '-export.zip');
           },
         },
         'Export portable bundle',
@@ -186,13 +188,8 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
             type: 'button',
             onClick: () => {
               const source = d.provenance!;
-              const blob = new Blob([source.source], { type: 'text/markdown;charset=utf-8' }),
-                url = URL.createObjectURL(blob),
-                a = document.createElement('a');
-              a.href = url;
-              a.download = source.path.split('/').at(-1) || 'Original.md';
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              const blob = new Blob([source.source], { type: 'text/markdown;charset=utf-8' });
+              download(blob, source.path.split('/').at(-1) || 'Original.md');
             },
           },
           'Download original Markdown',
@@ -203,13 +200,10 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
         {
           type: 'button',
           onClick: () => {
-            const blob = new Blob([documentMarkdown(d, props.context)], { type: 'text/markdown' }),
-              url = URL.createObjectURL(blob),
-              a = document.createElement('a');
-            a.href = url;
-            a.download = d.title + '.md';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            download(
+              new Blob([documentMarkdown(d, props.context)], { type: 'text/markdown' }),
+              d.title + '.md',
+            );
           },
         },
         'Export Markdown',
@@ -240,6 +234,7 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
           ),
         ),
     ),
+    exportError && h('p', { role: 'alert' }, exportError),
     props.readonly
       ? h('h1', null, d.title)
       : h('input', {

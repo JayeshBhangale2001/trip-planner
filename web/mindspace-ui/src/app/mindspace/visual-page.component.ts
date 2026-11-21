@@ -4,7 +4,7 @@ import { commandIcon } from './lib/presentation';
 import { mountDatabase } from './database-mount';
 import { ApplicationRef, EnvironmentInjector } from '@angular/core';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
-import { registerPlugin } from '@capacitor/core';
+import {PageTools} from './lib/file-export';
 import { isNativeApp } from './lib/platform';
 import {
   AfterViewInit,
@@ -56,10 +56,7 @@ import { MindMapBridge } from './mind-map.bridge';
 import { PropertiesComponent } from './properties.component';
 import { VaultService } from './vault.service';
 
-const PageTools = registerPlugin<{
-  print(options: { name: string }): Promise<void>;
-  exportMarkdown(options: { name: string; text: string }): Promise<void>;
-}>('PageTools');
+
 
 type Panel =
   | 'database-link'
