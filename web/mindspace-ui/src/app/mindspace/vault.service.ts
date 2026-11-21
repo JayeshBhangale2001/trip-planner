@@ -1,3 +1,5 @@
+import {exportFile} from './lib/file-export';
+import {safeVaultPath} from './lib/database';
 import { rewriteConnectedReferences } from './lib/connected-references';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { unzipSync, zipSync } from 'fflate';
@@ -46,6 +48,8 @@ export class VaultService {
 
   readonly filePaths = computed(() => this.files().filter((file) => file.kind === 'file').map((file) => file.path));
 
+  private readonly contextGeneration=signal(0);
+  readonly contextId=this.contextGeneration.asReadonly();
   private driver: VaultDriver | null = null;
   private readonly auth = inject(AuthService);
   private readonly api = new VaultApi(this.auth);
@@ -204,6 +208,7 @@ export class VaultService {
     this.clearSnippets();
     this.pendingText.clear();
     this.driver = null;
+    this.contextGeneration.update(n=>n+1);
     this.files.set([]);
     this.texts.set(new Map());
     this.ready.set(false);
@@ -502,13 +507,10 @@ export class VaultService {
 
   async downloadZip(): Promise<void> {
     if (!(this.driver instanceof ServerDriver)) return;
-    const blob = await this.exportZip(this.driver.vaultName);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${this.driver.vaultName}.zip`;
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      const blob = await this.exportZip(this.driver.vaultName);
+      await exportFile(blob, `${this.driver.vaultName}.zip`);
+    } catch (error) { this.error.set(messageOf(error, 'Could not export the vault.')); }
   }
 
   async importZip(bytes: Uint8Array, vaultName?: string): Promise<void> {
@@ -527,6 +529,27 @@ export class VaultService {
     }
     await this.api.importZip(vaultName, zipSync(entries));
     await this.openServer(vaultName);
+  }
+
+  acceptCreatedText(path: string, text: string, revision: number, context: number): void {
+    if (context !== this.contextId() || !(this.driver instanceof ServerDriver))
+      throw Error('Vault changed while checking the created page.');
+    if (this.isDirty(path))
+      throw Error('This page has an unsaved draft. Recover it before opening another copy.');
+    this.driver.accept(path, revision, text);
+    this.texts.update(current => new Map(current).set(path, text));
+    this.touchFile(path, new TextEncoder().encode(text).byteLength);
+  }
+
+  async createOnlyFile(path: string, content: string): Promise<void> {
+    if (!safeVaultPath(path) || normalizePath(path) !== path) throw Error('Invalid destination path.');
+    const driver = this.driver;
+    if (!driver?.writable || !driver.create)
+      throw Error('This vault does not support local create-only promotion.');
+    await driver.create(path, new TextEncoder().encode(content));
+    if (this.driver !== driver) return;
+    this.texts.update(current => new Map(current).set(path, content));
+    await this.refreshList();
   }
 
   async createFile(path: string, content: string): Promise<void> {
@@ -582,6 +605,7 @@ export class VaultService {
     this.dirtyGen.clear();
     this.conflict.set(null);
     this.driver = driver;
+    this.contextGeneration.update(n=>n+1);
     this.name.set(driver.name);
     this.writable.set(driver.writable);
     this.kind.set(driver.kind);

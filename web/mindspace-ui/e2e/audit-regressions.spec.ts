@@ -139,7 +139,7 @@ for (const mobile of [false, true]) {
     expect(rect!.height).toBeLessThanOrEqual(24);
     await dialog.getByLabel('OpenAI API key').fill('sk-unsaved-private-draft-long');
     await dialog.getByRole('button', { name: 'Remove key', exact: true }).click();
-    expect(a.settingsWrites.at(-1)).toMatchObject({ removeKey: true, apiKey: null });
+    await expect.poll(() => a.settingsWrites.at(-1)).toMatchObject({ removeKey: true, apiKey: null });
     await expect(dialog.getByLabel('OpenAI API key')).toHaveValue('');
     await dialog.getByLabel('OpenAI API key').fill('do-not-retain');
     await page.keyboard.press('Escape');

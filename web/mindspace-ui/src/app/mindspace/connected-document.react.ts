@@ -1,7 +1,11 @@
+import { exportFile } from './lib/file-export';
+import { portableDocument } from './lib/portable-document';
+import { zipSync, strToU8 } from 'fflate';
+import { TableKit } from '@tiptap/extension-table';
 import { inlineDocumentAtoms, type InlineAtomRuntime } from './inline-document-atoms';
 import { FormulaEditor, FormulaInspector } from './formula-tools.react';
 import * as React from 'react';
-import { Editor } from '@tiptap/core';
+import { Editor, Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import {
   BLOCK_TYPES,
@@ -32,6 +36,29 @@ import {
 import { databaseEvaluator, parseDatabase, type Database, type DbRow } from './lib/database';
 import DOMPurify from 'dompurify';
 import { sandboxedHtml } from './lib/html-document';
+const NativeTableAlignment = Extension.create({
+  name: 'nativeTableAlignment',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['tableCell', 'tableHeader'],
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (element) =>
+              ['left', 'center', 'right'].includes(element.style.textAlign)
+                ? element.style.textAlign
+                : null,
+            renderHTML: (attributes) =>
+              ['left', 'center', 'right'].includes(String(attributes['textAlign']))
+                ? { style: 'text-align:' + String(attributes['textAlign']) }
+                : {},
+          },
+        },
+      },
+    ];
+  },
+});
 const h = React.createElement;
 export interface DocumentSurfaceProps {
   document: ConnectedDocument;
@@ -89,7 +116,12 @@ const labels: Record<BlockType, string> = {
 export function DocumentSurface(props: DocumentSurfaceProps) {
   const d = props.document,
     [adding, setAdding] = React.useState(false),
-    [advanced, setAdvanced] = React.useState(false);
+    [advanced, setAdvanced] = React.useState(false),
+    [exportError, setExportError] = React.useState('');
+  const download = (blob: Blob, name: string) => {
+    setExportError('');
+    void exportFile(blob, name).catch((e) => setExportError((e as Error).message));
+  };
   const replace = (block: DocumentBlock) => props.operate([{ kind: 'update-block', block }]);
   const add = (type: BlockType, after?: DocumentBlock) => {
     const used = new Set([
@@ -135,13 +167,43 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
         {
           type: 'button',
           onClick: () => {
-            const blob = new Blob([documentMarkdown(d)], { type: 'text/markdown' }),
-              url = URL.createObjectURL(blob),
-              a = document.createElement('a');
-            a.href = url;
-            a.download = d.title + '.md';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            const bundle = portableDocument(d, documentContext(d, {}, props.context)),
+              bytes = zipSync({
+                'page.md': strToU8(bundle.markdown),
+                'page.html': strToU8(bundle.html),
+                'page.mindpage.json': strToU8(bundle.nativeJson),
+                'manifest.json': strToU8(JSON.stringify(bundle.manifest, null, 2)),
+              }),
+              blob = new Blob([bytes.slice()], { type: 'application/zip' });
+            download(blob, d.title.replace(/[\\/:*?"<>|]/g, '_') + '-export.zip');
+          },
+        },
+        'Export portable bundle',
+      ),
+
+      d.provenance &&
+        h(
+          'button',
+          {
+            type: 'button',
+            onClick: () => {
+              const source = d.provenance!;
+              const blob = new Blob([source.source], { type: 'text/markdown;charset=utf-8' });
+              download(blob, source.path.split('/').at(-1) || 'Original.md');
+            },
+          },
+          'Download original Markdown',
+        ),
+
+      h(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            download(
+              new Blob([documentMarkdown(d, props.context)], { type: 'text/markdown' }),
+              d.title + '.md',
+            );
           },
         },
         'Export Markdown',
@@ -172,6 +234,7 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
           ),
         ),
     ),
+    exportError && h('p', { role: 'alert' }, exportError),
     props.readonly
       ? h('h1', null, d.title)
       : h('input', {
@@ -343,6 +406,8 @@ function RichText({
       element: host.current,
       extensions: [
         StarterKit.configure({ link: { openOnClick: false } }),
+        TableKit.configure({ table: { resizable: true, cellMinWidth: 70 } }),
+        NativeTableAlignment,
         ...inlineDocumentAtoms(() => runtime.current, refreshers.current),
       ],
       editable: !readonly,
@@ -493,6 +558,23 @@ function Block({
   const p = props.document,
     resolve = documentContext(p, {}, props.context),
     set = (patch: Partial<DocumentBlock>) => replace({ ...b, ...patch });
+  const nested = () =>
+    (b.children ?? []).map((child, index) =>
+      h(Block, {
+        key: child.id,
+        block: child,
+        props,
+        replace,
+        convert: (type) => replace({ ...child, type }),
+        move: (delta) => {
+          const children = [...(b.children ?? [])],
+            to = index + delta;
+          if (to < 0 || to >= children.length) return;
+          [children[index], children[to]] = [children[to]!, children[index]!];
+          set({ children });
+        },
+      }),
+    );
   let content: React.ReactNode;
   switch (b.type) {
     case 'divider':
@@ -506,7 +588,7 @@ function Block({
     case 'toggle':
       content = h(
         b.type === 'heading' ? 'h' + (b.level ?? 2) : b.type === 'toggle' ? 'details' : 'div',
-        { className: 'block-' + b.type, ...(b.type === 'toggle' ? { open: true } : {}) },
+        { className: 'block-' + b.type, ...(b.type === 'toggle' ? { open: !b.collapsed } : {}) },
         b.type === 'toggle' && h('summary', null, b.text || 'Details'),
         b.type === 'task' &&
           h('input', {
@@ -517,14 +599,16 @@ function Block({
             onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
               set({ checked: e.target.checked }),
           }),
-        h(RichText, {
-          props,
-          block: b,
-          readonly: props.readonly,
-          onChange: (text, rich) => set({ text, rich }),
-          onSlash: () => setSlash(true),
-          open: props.open,
-        }),
+        (b.type !== 'toggle' || b.rich || !b.children?.length) &&
+          h(RichText, {
+            props,
+            block: b,
+            readonly: props.readonly,
+            onChange: (text, rich) => set({ text, rich }),
+            onSlash: () => setSlash(true),
+            open: props.open,
+          }),
+        b.type !== 'heading' && nested(),
       );
       break;
     case 'formula': {
@@ -606,20 +690,7 @@ function Block({
       content = h(CustomComponent, { block: b, props });
       break;
     case 'columns':
-      content = h(
-        'div',
-        { className: 'document-columns' },
-        (b.children ?? []).map((child) =>
-          h(Block, {
-            key: child.id,
-            block: child,
-            props,
-            replace,
-            convert: (type) => replace({ ...child, type }),
-            move: () => {},
-          }),
-        ),
-      );
+      content = h('div', { className: 'document-columns' }, nested());
       break;
   }
   return h(
@@ -659,6 +730,8 @@ function Block({
         ),
       ),
     content,
+    !['paragraph', 'bullet', 'task', 'callout', 'toggle', 'columns', 'form'].includes(b.type) &&
+      nested(),
     slash &&
       !props.readonly &&
       h(
@@ -1382,6 +1455,19 @@ function BlockSettings({
         'action',
         'Action',
         props.document.actions.map((a) => ({ id: a.id, label: a.label })),
+      ),
+    b.type === 'toggle' &&
+      h(
+        'label',
+        null,
+        h('input', {
+          type: 'checkbox',
+          'aria-label': 'Initially collapsed',
+          checked: !!b.collapsed,
+          onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+            set({ ...b, collapsed: e.target.checked }),
+        }),
+        'Initially collapsed',
       ),
     b.type === 'control' &&
       h(

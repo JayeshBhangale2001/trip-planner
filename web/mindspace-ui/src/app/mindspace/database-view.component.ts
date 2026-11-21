@@ -1,3 +1,4 @@
+import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { DatabaseButtonComponent } from './database-button.component';
 import { RichCellComponent } from './rich-cell.component';
@@ -800,12 +801,7 @@ export class DatabaseViewComponent {
     const blob = new Blob([csvExport(db, (r, p) => this.cell(r, p), this.rows())], {
       type: 'text/csv;charset=utf-8',
     });
-    const url = URL.createObjectURL(blob),
-      a = document.createElement('a');
-    a.href = url;
-    a.download = db.name + '.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportFile(blob,db.name+'.csv').catch(e=>this.error.set((e as Error).message));
   }
   protected async importCsv(event: Event): Promise<void> {
     this.closeMenus();

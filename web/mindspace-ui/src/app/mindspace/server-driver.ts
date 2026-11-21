@@ -100,7 +100,9 @@ export class ServerDriver implements VaultDriver {
 
   accept(path: string, revision: number, text: string): void {
     this.revisions.set(path, revision);
-    this.cache.set(path, new TextEncoder().encode(text));
+    const data=new TextEncoder().encode(text);
+    this.cache.set(path,data);
+    this.listed=this.listed.some(file=>file.path===path)?this.listed.map(file=>file.path===path?{...file,size:data.byteLength}:file):[...this.listed,{path,kind:'file',size:data.byteLength}];
   }
 
   private remember(file: SnapshotFile): void {

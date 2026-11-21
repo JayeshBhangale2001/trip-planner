@@ -137,7 +137,7 @@ interface TreeRow {
             </section>
           } @else if (path(); as current) {
             <app-reminders [path]="current" />
-            <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" />
+            <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
             @if (isDocumentPath(current)) {
               <section class="page connected-mobile-page"><app-connected-document [path]="current" [readonly]="!editing()" (openLink)="followLink($event)" /></section>
             } @else if (isDatabasePath(current)) {

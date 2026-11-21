@@ -25,6 +25,7 @@ builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpa
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ContentService>();
+builder.Services.AddScoped<DocumentPromotionService>();
 builder.Services.AddScoped<AiMapService>();
 builder.Services.AddHttpClient("map-ai", c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddScoped<OAuthService>();

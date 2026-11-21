@@ -13,9 +13,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | ID | Milestone | Dependencies | Status |
 |---|---|---|---|
 | M0 | Core connected pages, reading/link fixes, table layouts, Community grid, rich cells, scoped components, native maps and MCP | — | Complete: PR #26 merged |
-| M1 | Advanced controls, forms and connected view bindings | M0 | Implemented: PR #27; local gates + GitHub checks/APK passed, review pending |
-| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core implemented on feat/formula-diagnostics: 415 unit / 97 backend / 116 browser / 48 production checks passed; CI/review pending; targeted invalidation remains open |
-| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Planned |
+| M1 | Advanced controls, forms and connected view bindings | M0 | Merged: PR #27 (`8104564`); local/GitHub/APK gates passed |
+| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core merged: PR #28 (`8a2eadf`); local/GitHub/APK gates passed; targeted invalidation remains open |
+| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Core implemented: PR #29; 445 unit / 100 backend / 124 browser / 56 production checks passed; final native-export CI pending; authorized to merge after green checks |
 | M4 | Stable document/file/row references and vault index | M3 | Planned |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
 | M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
@@ -48,10 +48,12 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 
 ## M3 — explicit migration and portable export
 
-- [ ] Parse Markdown into native blocks preserving headings, rich text, lists/tasks, links/aliases, attachments, callouts, toggles, tables and supported diagrams. Unsupported source stays recoverable, with a conversion report.
-- [ ] Preview promotion before saving; source file stays intact, new native destination is create-only and link/asset references remain resolvable. No automatic dual writes.
-- [ ] Portable Markdown/HTML export retains rich text and a manifest/report for interactive features that cannot round-trip. Full native JSON/vault export retains all definitions and attachments.
-- [ ] Import/export and revert operations are callable from MCP with the same limits and revisions. Test Unicode, nested structures, unknown HTML, malformed input and interrupted saves.
+- [x] Parse Markdown into native blocks preserving headings, rich text, lists/tasks, links/aliases, attachments, callouts, toggles and tables, with diagram/code source preserved. Unsupported source stays recoverable, with a conversion report.
+- [x] Preview promotion before saving; source file stays intact, new native destination is create-only and link/asset references remain resolvable. No automatic dual writes.
+- [x] Portable Markdown/HTML export retains rich text and a manifest/report for interactive features that cannot round-trip. Full native JSON/vault export retains all definitions and attachments.
+- [x] MCP preview/create-only promotion/export/original-source recovery use the same limits and revisions. Unicode, nested structures, unknown HTML, malformed input and interrupted responses have regression coverage. Reversal returns to the untouched original; restoring recovered source to an occupied file remains a separate explicit revision-checked write.
+
+- Implemented MCP preview/promotion/source-recovery/bundle operations and browser tests for stale/colliding targets and exact source/ZIP downloads. Unknown HTML/diagram constructs stay recoverable source with explicit notices. Native Mermaid/Excalidraw promotion remains open; portable Markdown does not reconstruct live actions/components. Local filesystem locks exclude browser races, not external editors. M5 remains the cross-file transaction/receipt gate.
 
 ## M4 — references and index
 
@@ -121,5 +123,47 @@ For each milestone record: implemented tasks, PR/commit, validation commands/res
 
 ## Latest delivery evidence
 
-- M1 / PR #27 / `8c5f3b4`: 387 unit, 93 backend, 108 browser and 40 production-browser checks passed. GitHub run `44918851110` completed checks and Android APK assembly successfully. Open for review.
-- M2 core / `feat/formula-diagnostics`: 415 unit, 97 backend, 116 full browser and 48 production-browser checks passed. Eight new desktop/360×800 scenarios cover actual previews, completions, read-mode inline actions, retained IDs, undo/redo and midnight refresh with zero writes. Node-view tests verify clipboard identity and permission refresh without updates. Three new read-only tools bring the real MCP catalog to 76. Screenshots: `docs/screenshots/formula-inspector-{desktop,mobile}.png`. Fine-grained invalidation/component-template inspection remain explicit follow-ups above.
+- M1 / PR #27 / `8c5f3b4`: 387 unit, 93 backend, 108 browser and 40 production-browser checks passed. GitHub run `44918851110` completed checks and Android APK assembly successfully. Merged after owner authorization.
+- M2 core / PR #28 / `bebb220`: 415 unit, 97 backend, 116 full browser and 48 production-browser checks passed. Eight new desktop/360×800 scenarios cover actual previews, completions, read-mode inline actions, retained IDs, undo/redo and midnight refresh with zero writes. Node-view tests verify clipboard identity and permission refresh without updates. Three new read-only tools bring the real MCP catalog to 76. GitHub run `44921302636` completed checks/APK assembly successfully. Screenshots: `docs/screenshots/formula-inspector-{desktop,mobile}.png`. Fine-grained invalidation/component-template inspection remain explicit follow-ups above.
+
+## Execution slices for the remaining advanced work
+
+These are queued implementation slices, not claims of delivered functionality. Each slice lands with a shared contract, UI/MCP surface, migration/recovery notes and focused evidence. Preserve the gates above; a prototype that fails containment or data-integrity checks must not become a production capability merely to complete a checklist.
+
+| Slice | Concrete implementation | Required evidence |
+|---|---|---|
+| M2.1 | Inspect active/pinned component-template expressions and scoped component properties; distinguish stored properties, dynamic references and missing runtime inputs. | Same graph/preview in UI/MCP; inactive component versions do not create false active dependencies. |
+| M2.2 | Connect graph identities to M4 source revisions and invalidate only affected consumers. Keep minute-clock invalidation separate from document writes. | Multi-hop parent/table/page edits; no stale values or save echo; unrelated editors retain selection/drafts. |
+| M3.1 | Promote supported Mermaid/Excalidraw blocks through the existing diagram pipeline with bounded source and an explicit conversion report. | Actual desktop/mobile diagram preview; malformed diagrams retain editable/recoverable source. |
+| M3.2 | Rich read-only conversion preview, source/destination comparison and explicit recovery navigation. Preserve current create-only behavior and historical provenance. | Unknown HTML stays inert; failed/partial creation cannot overwrite either side. |
+| M4.1 | Introduce a vault-scoped public file identity distinct from the storage row key. Backfill metadata without rewriting content. Define export/import identity manifests and duplicate/hash-conflict repair. | Rename, move, duplicate, delete/restore and import into another vault; ambiguous IDs fail visibly. |
+| M4.2 | Add typed reference adapters with stable IDs plus legacy path fallbacks for pages, databases, rows/columns, rich links and action targets. | Existing files still open; path/column renames retain references; missing targets produce repairable diagnostics. |
+| M4.3 | Build a rebuildable SQLite projection for blocks, fields, rows, links, dependencies and source errors. Store source/index revisions and publish rebuilds atomically. | Incremental edits, interrupted rebuild, corrupt index, stale queries and access isolation; source files remain unchanged. |
+| M4.4 | Add paginated query/resolve/inspect/rebuild API and MCP tools, plus a reference/repair UI. Establish 10k/100k synthetic benchmarks. | Access is checked before ID lookup; query limits and stale/error metadata are enforced. Record measured latency/memory rather than invented targets. |
+| M5.1 | Define typed command envelopes: actor/vault, expected source/target revisions, idempotency key, input fingerprint and operation list. UI/MCP/components call one service. | Same validation and authorization for every entry point; definitions never execute by rendering. |
+| M5.2 | Commit cross-file operations, receipts and audit records in one SQLite transaction. Reused keys with changed input fail; successful retries return the original result. | Conflicts, duplicate submits, lost responses and process interruption leave no partial page/database/canvas batch. |
+| M5.3 | Add recoverable file/record/block trash, restore-conflict resolution and explicit compensating/undo commands. | Restore preserves identities; occupied targets never overwrite silently; permission changes are rechecked. |
+| M6.1 | Prototype a bounded server interpreter and genuinely killable client execution path. Accept JSON inputs/outputs and explicit clock/random seeds; no ambient credentials, storage, imports, networking, CLR or host objects. | Infinite loops, memory growth, recursion, prototype abuse and capability escapes terminate without freezing the app or changing data. |
+| M6.2 | Add versioned JavaScript calculation definitions and an authoring/preview panel after the prototype passes. Keep existing formulas as the portable/offline default. | Deterministic parity, cancellation, limits and readable errors; failed calculations retain source/last valid result with a stale/error marker. |
+| M6.3 | Expose inspect/preview/run through the same authorized MCP/data contracts. Do not turn calculation previews into mutation APIs. | Per-user/vault boundaries; pure calculations cannot issue writes or external requests. |
+| M7.1 | Expand the component SDK/catalog with typed bindings, properties, events, tables, charts, maps and accessible controls. Keep current restricted JSX operational. | Complete authoring examples and shared validation; unknown components have readable fallbacks. |
+| M7.2 | Prototype custom JSX execution with separated logic/rendering and a narrow capability bridge. An iframe or a generic VM alone is insufficient containment. | DOM/storage/token/network isolation, worker termination, message-source/channel validation, stale-session rejection and mobile parity. |
+| M7.3 | Add version publish/pin/rollback, manifests, capability grants and component diagnostics. Every mutation uses M5 commands and expected revisions. | A component cannot silently widen its access, change another vault, bypass form rules or perform hidden destructive actions. |
+| M8.1 | Publish the grid feature/licence matrix: Community resizing/wrapping/sorting/pinning/reorder/virtualization; custom or licensed alternatives for Enterprise-only features. | No unlicensed Enterprise imports or misleading feature labels. |
+| M8.2 | Add compound filters, grouping/subtotals, accessible column/row controls, keyboard selection, clipboard and bulk validated edits. | Rich cells/buttons/relations/formulas survive edits; partial validation and save failures retain drafts. |
+| M8.3 | Add pivot/summary/report views and richer charts, typed relations/rollups and calculated-column authoring with the shared query engine. | Deterministic UI/MCP results, stable view definitions and bounded large-data performance. |
+| M8.4 | Design phone property sheets/cards and touch/keyboard equivalents for every grid command. | 360×800 and Capacitor checks; controls are reachable without relying on tiny hover targets or accidental horizontal page scrolling. |
+| M9.1 | Store durable trigger definitions, timezone/recurrence rules, execution cursors and run history. Reuse existing reminder infrastructure. | DST, month boundaries, missed executions and restart recovery; explicit one-time versus recurring behavior. |
+| M9.2 | Execute automation actions through M5 with deduplication, bounded retries, cancellation and readable failure states. | Duplicate delivery cannot duplicate writes; permission revocation stops subsequent runs. |
+| M9.3 | Add per-page/database rule authoring, notification inbox, scheduling preview and MCP management. | Creating a rule explains its next run and authorized effects; disabled rules do nothing. |
+| M10.1 | Add per-user encrypted credential storage and explicit connector capability grants; secrets never enter page/component source or MCP output. | Redaction, revocation, rotation, vault/account separation and export exclusions. |
+| M10.2 | Add connector adapters and an execution outbox tied to M5/M9. External effects require an explicit authorized action/rule. | Mocked integration tests, retry/deduplication behavior and honest at-least-once limits where a provider lacks idempotency. No unsolicited live sends. |
+| M11.1 | Document route, auth, vault, pane, editor, accessibility and Android parity contracts before replacing shell components. | Deep links, breadcrumbs, shared auth, account switching and existing file types retain current behavior. |
+| M11.2 | Persist drafts and queued intents by account/vault/device identity, with source revisions and explicit conflict recovery. | Offline restart, quota exhaustion, revoked access and reconnect do not leak or discard another account's work. |
+| M11.3 | Migrate shell surfaces incrementally to React through compatibility adapters; retain rollback until each parity slice passes. | Same desktop/mobile/production/APK gates; no parallel competing document stores or automatic Markdown/native dual writes. |
+| M12.1 | Maintain a reproducible synthetic audit vault and a route/form/action inventory. Capture review screenshots and keyboard/touch/error-state coverage per delivered slice. | Keep functional failures, visual defects and unsupported features distinct; link each fix to its regression evidence. |
+| M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
+
+- M3 core / `feat/markdown-promotion`: 440 unit, 100 backend, all 122 browser checks and 54 production checks passed. Six desktop/360×800 scenarios verify exact source/ZIP downloads, native tables/tasks/toggle children, stale/colliding targets and recovery after a successful create with a lost response. Native renderer now shows nested block content and preserves initial toggle fold state. Shared MCP catalog: 80 tools. A pre-existing request-timing assertion now waits for the actual API-key removal request. Screenshots: `docs/screenshots/markdown-promotion-{preview-,}{desktop,mobile}.png`. Native diagram promotion, richer conversion preview and M4–M12 advanced slices remain queued above.
+
+- Native-export follow-up in PR #29: centralized browser/native file hand-off for portable ZIPs, source Markdown, draft JSON, CSV and vault ZIPs; Android share sheets use isolated cache files and a 16 MB bridge limit. Latest evidence: 445 unit / 100 backend / 124 browser / 56 production checks. Two bridge browser scenarios verify ZIP/Unicode bytes and visible failures using a mock native bridge; physical-device share-sheet interaction remains a device-level check. The owner authorized merging all PRs and continuing the remaining slices; PRs #27/#28 are merged.
