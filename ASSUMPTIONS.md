@@ -243,3 +243,10 @@ Canvas features:
 - Map tiles use Leaflet/OpenStreetMap with attribution and network fallback; no paid mapping service, bulk tile download or private-data upload is added.
 - Synthetic Welcome-vault examples demonstrate the native India trip builder and gym logger. Do not rewrite the owner's live Explore World or gym content during code testing.
 - Full shell migration, unrestricted execution, optional automations/Packs, and a future rebuildable query index remain gated milestones, not prerequisites to ship the compatible document surface.
+
+## Sequential advanced implementation (21 November 2026)
+
+- The owner explicitly authorized merging PR #26; merged the verified head as `4916679`. Subsequent milestones remain reviewable PRs.
+- `docs/plans/IMPLEMENTATION-MASTER.md` is the only forward implementation ledger; historical design/status notes link to it. Advanced work proceeds in dependency order without repeatedly asking routine implementation questions.
+- M1 conditions/input constraints are presentation/form contracts, not substitutes for vault authorization or universal database-property constraints. Form-bound actions enforce rules through shared UI/backend/MCP validation. Hidden and disabled inputs are omitted from execution; drafts remain in the active form.
+- Embedded views update their filter inputs in place to retain unsaved cell drafts and save errors. Page filters never overwrite saved shared views.

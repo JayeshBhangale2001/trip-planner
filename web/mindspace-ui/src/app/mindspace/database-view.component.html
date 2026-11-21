@@ -8,6 +8,7 @@
       }
     </p>
   }
+  @if(filteredView().error){<p class="db-error" role="alert">{{filteredView().error}}</p>}
   @if (db(); as database) {
     <header class="db-header">
       <span class="workspace-label">{{ vault.displayName() }} / Database</span>

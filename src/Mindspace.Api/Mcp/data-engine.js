@@ -1637,6 +1637,13 @@ exports.evaluateDocument = evaluateDocument;
 exports.applyDocumentOperations = applyDocumentOperations;
 exports.runDocumentAction = runDocumentAction;
 exports.documentMarkdown = documentMarkdown;
+exports.validControlDate = validControlDate;
+exports.documentBlockState = documentBlockState;
+exports.controlOptions = controlOptions;
+exports.validateControlValue = validateControlValue;
+exports.validateDocumentForm = validateDocumentForm;
+exports.filterConnectedRows = filterConnectedRows;
+exports.documentViewRows = documentViewRows;
 const component_template_1 = require("./component-template");
 const formula_1 = require("./formula");
 const database_1 = require("./database");
@@ -1698,6 +1705,15 @@ function validateBlock(block) {
             'source',
             'url',
             'component',
+            'visibleWhen',
+            'disabledWhen',
+            'validate',
+            'validationMessage',
+            'recordLabel',
+            'viewId',
+            'filter',
+            'minDate',
+            'maxDate',
         ])
             if (b[key] !== undefined &&
                 (typeof b[key] !== 'string' || b[key].length > 200000))
@@ -1711,8 +1727,33 @@ function validateBlock(block) {
         if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
             throw Error('Invalid task state.');
         if (b['control'] !== undefined &&
-            !['text', 'number', 'checkbox', 'date', 'select', 'range'].includes(b['control']))
+            ![
+                'text',
+                'number',
+                'checkbox',
+                'date',
+                'select',
+                'multi-select',
+                'range',
+                'record',
+                'records',
+            ].includes(b['control']))
             throw Error('Invalid control type.');
+        if (b['required'] !== undefined && typeof b['required'] !== 'boolean')
+            throw Error('Invalid required rule.');
+        for (const key of ['min', 'max', 'step'])
+            if (b[key] !== undefined && (typeof b[key] !== 'number' || !Number.isFinite(b[key])))
+                throw Error('Invalid numeric control rule.');
+        if ((typeof b['step'] === 'number' && b['step'] <= 0) ||
+            (typeof b['min'] === 'number' && typeof b['max'] === 'number' && b['min'] > b['max']))
+            throw Error('Invalid control bounds.');
+        for (const key of ['minDate', 'maxDate'])
+            if (b[key] !== undefined && !validControlDate(b[key]))
+                throw Error('Invalid date bound.');
+        if (typeof b['minDate'] === 'string' &&
+            typeof b['maxDate'] === 'string' &&
+            b['minDate'] > b['maxDate'])
+            throw Error('Invalid date bounds.');
         if (b['options'] !== undefined &&
             (!Array.isArray(b['options']) ||
                 b['options'].length > 200 ||
@@ -1866,6 +1907,7 @@ function parseDocument(source) {
             actionIds.has(a.id) ||
             typeof a.label !== 'string' ||
             (a.disabled !== undefined && typeof a.disabled !== 'string') ||
+            (a.form !== undefined && !safeKey(a.form)) ||
             (a.target !== undefined && !Object.values(d.bindings).includes(a.target)) ||
             !Array.isArray(a.operations) ||
             !a.operations.length ||
@@ -1878,6 +1920,29 @@ function parseDocument(source) {
                 throw Error('Actions must target one document or one bound database.');
         }
     }
+    for (const a of d.actions)
+        if (a.form) {
+            const f = findBlock(d, a.form);
+            if (f && (f.type !== 'form' || f.action !== a.id))
+                throw Error('Action form must reference a matching form block.');
+        }
+    const forms = (blocks) => {
+        for (const b of blocks) {
+            if (b.type === 'form') {
+                const names = new Set();
+                for (const c of b.children ?? []) {
+                    if (c.type !== 'control')
+                        continue;
+                    const name = c.property ?? c.id;
+                    if (!safeKey(name) || names.has(name))
+                        throw Error('Form field names must be unique.');
+                    names.add(name);
+                }
+            }
+            forms(b.children ?? []);
+        }
+    };
+    forms(d.blocks);
     const componentIds = new Set();
     for (const c of d.components) {
         if (!record(c) ||
@@ -2080,7 +2145,7 @@ function applyDocumentOperations(original, operations, input = {}, extra = {}) {
     }
     return parseDocument((0, exports.serializeDocument)(d));
 }
-function runDocumentAction(d, actionId, targetSource, input, key, now, databases = {}) {
+function runDocumentAction(d, actionId, targetSource, input, key, now, databases = {}, formId) {
     if (!safeKey(key) ||
         !record(input) ||
         Object.entries(input).some(([k, v]) => !safeKey(k) || !documentValue(v)))
@@ -2088,6 +2153,17 @@ function runDocumentAction(d, actionId, targetSource, input, key, now, databases
     const a = d.actions.find((a) => a.id === actionId);
     if (!a)
         throw Error('Action not found.');
+    const selectedForm = formId ?? a.form;
+    if (a.form && formId && a.form !== formId)
+        throw Error('This action is bound to another form.');
+    if (selectedForm) {
+        const result = validateDocumentForm(d, selectedForm, input, databases);
+        if (result.errors.length)
+            throw Error(result.errors.map((e) => e.message).join(' '));
+        if (result.form.action !== actionId)
+            throw Error('Form action does not match.');
+        input = result.values;
+    }
     const resolve = documentContext(d, input, documentDataContext(d, databases));
     if (a.disabled && (0, formula_1.formula)(a.disabled, { property: resolve }))
         throw Error('Action is disabled.');
@@ -2204,6 +2280,191 @@ function documentMarkdown(d) {
         })
             .join('\n\n') +
         '\n');
+}
+function validControlDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+        return false;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+function documentBlockState(d, b, input = {}, extra = {}) {
+    const property = documentContext(d, input, extra);
+    try {
+        return {
+            visible: b.visibleWhen ? !!(0, formula_1.formula)(b.visibleWhen, { property }) : true,
+            disabled: b.disabledWhen ? !!(0, formula_1.formula)(b.disabledWhen, { property }) : false,
+        };
+    }
+    catch (e) {
+        return { visible: false, disabled: true, error: 'Condition: ' + e.message };
+    }
+}
+function controlOptions(d, b, databases) {
+    if (b.control !== 'record' && b.control !== 'records')
+        return (b.options ?? []).map((value) => ({ value, label: value }));
+    const path = d.bindings[b.binding ?? ''], db = databases[path ?? ''];
+    if (!db)
+        throw Error('Bound record database is unavailable.');
+    const label = b.recordLabel
+        ? db.properties.find((p) => p.id === b.recordLabel || p.name === b.recordLabel)
+        : db.properties.find((p) => p.type === 'title');
+    if (!label)
+        throw Error('Record label column is missing.');
+    const evaluate = (0, database_1.databaseEvaluator)((path) => databases[path] ?? null);
+    return db.rows.map((row) => {
+        const cell = evaluate(path, db, row, label.id);
+        if (cell.error)
+            throw Error(cell.error);
+        return { value: row.id, label: (0, formula_1.formatFormula)(cell.value) || row.id };
+    });
+}
+function validateControlValue(d, b, value, databases, input = {}, form = false) {
+    const name = b.property ?? b.id, empty = value === null || value === '' || (Array.isArray(value) && !value.length);
+    const required = b.required ?? form;
+    if (required && (empty || (b.control === 'checkbox' && value !== true)))
+        return (b.text || name) + ' is required.';
+    if (empty)
+        return undefined;
+    const type = b.control ?? 'text';
+    if (['number', 'range'].includes(type)) {
+        if (typeof value !== 'number' || !Number.isFinite(value))
+            return (b.text || name) + ' must be a number.';
+        if ((b.min ?? (type === 'range' ? 0 : -Infinity)) > value ||
+            (b.max ?? (type === 'range' ? 100 : Infinity)) < value)
+            return (b.text || name) + ' is outside the allowed range.';
+        if (b.step !== undefined) {
+            const steps = (value - (b.min ?? 0)) / b.step;
+            if (Math.abs(steps - Math.round(steps)) > 1e-8)
+                return (b.text || name) + ' must follow the step ' + b.step + '.';
+        }
+    }
+    else if (type === 'checkbox') {
+        if (typeof value !== 'boolean')
+            return (b.text || name) + ' must be a checkbox value.';
+    }
+    else if (type === 'date') {
+        if (!validControlDate(value))
+            return (b.text || name) + ' must be a valid date.';
+        if ((b.minDate && value < b.minDate) || (b.maxDate && value > b.maxDate))
+            return (b.text || name) + ' is outside the allowed dates.';
+    }
+    else if (['multi-select', 'records'].includes(type)) {
+        if (!Array.isArray(value) ||
+            value.some((v) => typeof v !== 'string') ||
+            new Set(value).size !== value.length)
+            return (b.text || name) + ' must be a list of distinct selections.';
+    }
+    else if (typeof value !== 'string')
+        return (b.text || name) + ' must be text.';
+    if (['select', 'multi-select', 'record', 'records'].includes(type)) {
+        try {
+            const options = controlOptions(d, b, databases), selected = Array.isArray(value) ? value : [value];
+            if (selected.some((v) => !options.some((o) => o.value === v)))
+                return (b.text || name) + ' contains a missing or unavailable selection.';
+        }
+        catch (e) {
+            return e.message;
+        }
+    }
+    if (b.validate) {
+        try {
+            const valid = (0, formula_1.formula)(b.validate, {
+                property: documentContext(d, { ...input, [name]: value }, documentDataContext(d, databases)),
+            });
+            if (!valid)
+                return b.validationMessage || (b.text || name) + ' is invalid.';
+        }
+        catch (e) {
+            return 'Validation: ' + e.message;
+        }
+    }
+    return undefined;
+}
+function validateDocumentForm(d, id, input, databases) {
+    if (!record(input) || Object.entries(input).some(([k, v]) => !safeKey(k) || !documentValue(v)))
+        throw Error('Invalid form inputs.');
+    const form = findBlock(d, id);
+    if (!form || form.type !== 'form')
+        throw Error('Form not found.');
+    input = {
+        ...Object.fromEntries((form.children ?? [])
+            .filter((b) => b.type === 'control')
+            .map((b) => [
+            b.property ?? b.id,
+            b.control === 'checkbox'
+                ? false
+                : ['multi-select', 'records'].includes(b.control ?? '')
+                    ? []
+                    : null,
+        ])),
+        ...input,
+    };
+    const extra = documentDataContext(d, databases), state = documentBlockState(d, form, input, extra), errors = [], values = {};
+    if (state.error || !state.visible || state.disabled)
+        errors.push({ id: form.id, message: state.error || 'This form is hidden or disabled.' });
+    for (const b of form.children ?? []) {
+        if (b.type !== 'control')
+            continue;
+        const name = b.property ?? b.id, state = documentBlockState(d, b, input, extra);
+        if (state.error) {
+            errors.push({ id: b.id, message: state.error });
+            continue;
+        }
+        if (!state.visible || state.disabled)
+            continue;
+        const value = Object.hasOwn(input, name) ? input[name] : null, err = validateControlValue(d, b, value, databases, input, true);
+        if (err)
+            errors.push({ id: b.id, message: err });
+        else
+            values[name] = value;
+    }
+    return { form, values, errors };
+}
+function filterConnectedRows(db, rows, expression, values, evaluate) {
+    if (!expression)
+        return { rows };
+    try {
+        return {
+            rows: rows.filter((row) => !!(0, formula_1.formula)(expression, {
+                property: (name) => {
+                    if (name === 'Row.id')
+                        return row.id;
+                    if (name.startsWith('Row.')) {
+                        const id = name.slice(4), p = db.properties.find((p) => p.id === id || p.name === id);
+                        if (!p)
+                            throw Error('Missing row property: ' + id);
+                        const cell = evaluate(row, p.id);
+                        if (cell.error)
+                            throw Error(cell.error);
+                        return cell.value;
+                    }
+                    if (!Object.hasOwn(values, name))
+                        throw Error('Missing page/control property: ' + name);
+                    return values[name];
+                },
+            })),
+        };
+    }
+    catch (e) {
+        return { rows: [], error: 'View filter: ' + e.message };
+    }
+}
+function documentViewRows(d, b, databases) {
+    const path = d.bindings[b.binding ?? ''], db = databases[path ?? ''];
+    if (!db)
+        return { rows: [], error: 'Bound database is unavailable.' };
+    const view = b.viewId ? db.views.find((v) => v.id === b.viewId) : db.views[0];
+    if (!view)
+        return { rows: [], error: 'Saved view is missing.' };
+    const evaluate = (0, database_1.databaseEvaluator)((p) => databases[p] ?? null), cell = (r, id) => evaluate(path, db, r, id), values = {
+        ...documentDataContext(d, databases),
+        ...Object.fromEntries(evaluateDocument(d, documentDataContext(d, databases)).map((v) => {
+            if (v.error)
+                return [v.name, null];
+            return [v.name, v.value ?? null];
+        })),
+    };
+    return filterConnectedRows(db, (0, database_1.visibleRows)(db, view, cell), b.filter ?? '', values, cell);
 }
 
 },
@@ -2343,4 +2604,4 @@ function componentUrl(value, image = false) {
     return /^(https?:\/\/)/i.test(value) || (image && /^blob:/i.test(value)) ? value : '';
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]))));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

@@ -212,3 +212,5 @@ The page editor and database views share a neutral document design on desktop an
 ### Connected React documents
 
 Create a **connected page** on desktop or from the mobile New sheet. Native `.mindpage.json` pages support block writing, slash insertion, reactive formulas, controls, forms, buttons, rich database columns, declarative HTML and restricted JSX components. Synthetic India trip-builder and workout-logger examples are included in the Welcome vault. [Implementation and MCP guide](docs/connected-documents/README.md) · [Grid capability matrix](docs/connected-documents/GRID-CAPABILITIES.md).
+
+Further implementation is tracked in one [implementation master plan](docs/plans/IMPLEMENTATION-MASTER.md), including advanced/runtime/grid/integration milestones and their acceptance gates.
