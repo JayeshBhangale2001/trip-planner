@@ -583,7 +583,7 @@ export function contentMindTree(path: string, files: Record<string,string>, save
     const structural=!saved&&n.source.path===path?outlines.get(n.kind+':'+n.source.line):undefined;
     const inline=renderMindInline(n.label);
     return {...(structural??{id:n.id,text:n.label,raw:n.label,html:inline.html,kind:'list' as const,level:100,indent:0,marker:'',line:n.source.line,endLine:n.source.endLine,links:[]}),
-      derived:!structural,source:n.source,detail:saved && saved.sources[n.source.path]?.digest !== contentDigest(files[n.source.path]??'') ? 'This source changed after the map was saved. Rebuild the map to restore precise section links.\n\n'+(files[n.source.path]??'The source is unavailable.') : sourceMarkdown(n,files),children:n.children.map(adapt)};
+      derived:!structural,source:n.source,detail:saved && saved.sources[n.source.path]?.digest !== contentDigest(files[n.source.path]??'') ? 'This source changed after the map was saved. Rebuild the map to restore precise section links.\n\n'+(n.source.path.endsWith('.database.json') ? sourceMarkdown({...n, body:undefined},files) : (files[n.source.path]??'The source is unavailable.')) : sourceMarkdown(n,files),children:n.children.map(adapt)};
   };
   const root=adapt(doc.root);root.id='root';root.kind='root';return root;
 }

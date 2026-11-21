@@ -105,8 +105,8 @@ const ROOT_COLOR = '#8b909a';
       bottom: 0;
       width: min(460px, 90%);
       overflow: auto;
-      background: var(--bg, #fff);
-      color: var(--text, #37352f);
+      background: var(--stage);
+      color: var(--ink);
       padding: 16px;
       z-index: 20;
       box-shadow: 0 0 20px #0003;
@@ -158,8 +158,9 @@ const ROOT_COLOR = '#8b909a';
         (keydown.escape)="preview.set(null)"
       >
         <header>
-          <strong>{{ node.text }}</strong
-          ><button type="button" (click)="preview.set(null)">Close</button>
+          <strong>{{ node.text }}</strong><button type="button" (click)="preview.set(null)">
+            Close
+          </button>
         </header>
         <button type="button" (click)="openPreviewSource()">Open source</button>
         <app-reading
@@ -181,8 +182,11 @@ const ROOT_COLOR = '#8b909a';
       (wheel)="wheel($event)"
     >
       <div class="mind-dock">
-        <button type="button" (click)="saveMap()">Save map</button
-        ><app-ai-map [path]="path()" /><span role="status">{{ mapMessage() }}</span>
+        <button type="button" class="view-control" [disabled]="mapBusy()" (click)="saveMap()">
+          {{ saveLabel() }}</button><app-ai-map [path]="path()" /><span
+          [attr.role]="mapError() ? 'alert' : 'status'"
+          >{{ mapMessage() }}</span
+        >
         @if (stale()) {
           <span role="status">Sources changed · rebuild this map</span>
         }
@@ -365,6 +369,18 @@ export class MindMapComponent implements OnDestroy {
   });
   protected readonly preview = signal<MindNode | null>(null);
   protected readonly mapMessage = signal('');
+  protected readonly mapError = signal(false);
+  protected readonly mapBusy = signal(false);
+  protected readonly saveLabel = computed(() => {
+    if (!this.path().endsWith('.mindmap.json')) return 'Save map';
+    try {
+      return validateMapDocument(JSON.parse(this.vault.text(this.path()))).origin === 'local'
+        ? 'Rebuild map'
+        : 'Rebuild copy';
+    } catch {
+      return 'Rebuild map';
+    }
+  });
   private readonly tree = computed(() => {
     const files = Object.fromEntries(this.vault.texts());
     if (this.path().endsWith('.mindmap.json')) {
@@ -411,6 +427,9 @@ export class MindMapComponent implements OnDestroy {
     });
   }
   protected async saveMap() {
+    if (this.mapBusy()) return;
+    this.mapBusy.set(true);
+    this.mapError.set(false);
     try {
       if (!this.vault.writable()) throw Error('This vault is read-only.');
       const files = Object.fromEntries(this.vault.texts());
@@ -422,11 +441,31 @@ export class MindMapComponent implements OnDestroy {
         files,
         Object.fromEntries(Object.keys(files).map((p) => [p, this.vault.revision(p)])),
       );
-      const destination = source.replace(/\.[^/.]+$/, '') + '.mindmap.json';
-      await this.vault.writeText(destination, mapForSave(doc), 'map');
+      let destination = this.path().endsWith('.mindmap.json')
+        ? this.path()
+        : source.replace(/\.[^/.]+$/, '') + '.mindmap.json';
+      if (files[destination]) {
+        let replaceable = false;
+        try {
+          replaceable = validateMapDocument(JSON.parse(files[destination]!)).origin === 'local';
+        } catch {}
+        if (!replaceable)
+          destination =
+            destination.replace(/\.mindmap\.json$/, '') +
+            ' rebuilt ' +
+            crypto.randomUUID().slice(0, 8) +
+            '.mindmap.json';
+      }
+      const serialized = mapForSave(doc);
+      await this.vault.writeText(destination, serialized, 'map');
+      if (this.vault.text(destination) !== serialized)
+        throw Error('Map could not be saved. Resolve the conflict or retry.');
       this.mapMessage.set('Saved ' + destination);
     } catch (e) {
+      this.mapError.set(true);
       this.mapMessage.set((e as Error).message);
+    } finally {
+      this.mapBusy.set(false);
     }
   }
 

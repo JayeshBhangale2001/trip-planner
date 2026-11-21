@@ -131,6 +131,22 @@ describe('content-aware maps', () => {
     expect(renameNode(source, root, child.id, 'oops').markdown).toBe(source);
   });
 });
+it('stale database record cards resolve current row IDs rather than dumping database JSON', () => {
+  const files = { 'Workout.database.json': db, 'Row.md': '# Row\nInstructions' };
+  const saved = JSON.parse(mapForSave(buildContentMap('Workout.database.json', files)));
+  const updated = JSON.parse(db);
+  updated.rows[0].values.name = 'Updated Row';
+  const tree = contentMindTree(
+    'Workout.database.json',
+    { ...files, 'Workout.database.json': JSON.stringify(updated) },
+    saved,
+  );
+  const find = (n: any): any => (n.source?.rowId === 'a' ? n : n.children.map(find).find(Boolean));
+  const record = find(tree);
+  expect(record.detail).toContain('Updated Row');
+  expect(record.detail).toContain('Sets');
+  expect(record.detail).not.toContain('"version":1');
+});
 describe('interactive HTML isolation', () => {
   it('places a restrictive policy before all imported content', () => {
     const html = sandboxedHtml('<script>document.body.textContent="ready"</script>');

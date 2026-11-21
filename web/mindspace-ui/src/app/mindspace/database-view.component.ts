@@ -314,6 +314,14 @@ export class DatabaseViewComponent {
       'Untitled'
     );
   }
+  protected relationSelection(row: DbRow, p: DbProperty): { id: string; label: string }[] {
+    const ids = Array.isArray(row.values[p.id]) ? (row.values[p.id] as string[]) : [];
+    const db = this.relatedDb(p);
+    return ids.map((id) => {
+      const related = db?.rows.find((r) => r.id === id);
+      return { id, label: related && db ? this.relatedTitle(db, related) : id };
+    });
+  }
   protected hasRelation(row: DbRow, p: DbProperty, id: string): boolean {
     const ids = row.values[p.id];
     return Array.isArray(ids) && ids.includes(id);
@@ -329,7 +337,7 @@ export class DatabaseViewComponent {
     return (event.target as HTMLInputElement).checked;
   }
   protected blocked(): boolean {
-    return (this.readonly() || !this.vault.writable()) || this.saving() || this.retry();
+    return this.readonly() || !this.vault.writable() || this.saving() || this.retry();
   }
   private async change(edit: (db: Database) => void): Promise<void> {
     if (this.blocked() || !this.db()) return;
@@ -345,7 +353,7 @@ export class DatabaseViewComponent {
   }
   protected async persist(): Promise<void> {
     const db = this.db();
-    if (!db || (this.readonly() || !this.vault.writable()) || this.saving()) return;
+    if (!db || this.readonly() || !this.vault.writable() || this.saving()) return;
     const path = this.loadedPath,
       vault = this.loadedVault,
       source = serializeDatabase(db);
@@ -720,7 +728,7 @@ export class DatabaseViewComponent {
     const input = event.target as HTMLInputElement,
       file = input.files?.[0];
     input.value = '';
-    if (!file || (this.readonly() || !this.vault.writable()) || this.retry()) return;
+    if (!file || this.readonly() || !this.vault.writable() || this.retry()) return;
     const path = this.loadedPath,
       workspace = this.loadedVault;
     try {

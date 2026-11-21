@@ -1,3 +1,4 @@
+import { normalizeServerUrl } from './lib/server-config';
 import { FileViewComponent } from './file-view.component';
 import { AccountSignInComponent } from './account-sign-in.component';
 import { resolveVaultLink } from './lib/note-navigation';
@@ -537,7 +538,18 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     if (!(form instanceof HTMLFormElement)) return;
     const data = new FormData(form);
     try {
-      await this.connectServerToken(String(data.get('token') ?? ''), String(data.get('url') ?? ''));
+      const token = String(data.get('token') ?? '').trim(),
+        server = String(data.get('url') ?? '');
+      if (this.auth.account() && !token) {
+        const requested = normalizeServerUrl(server),
+          current = normalizeServerUrl(this.config.url());
+        if (requested !== current)
+          throw new Error('Sign in on the new server, or provide its server token.');
+        await this.vault.openServer(this.vault.name() || DEFAULT_VAULT);
+        if (!this.vault.ready()) throw new Error(this.vault.error() || 'Could not reconnect.');
+        this.formError.set('');
+        this.syncRoute();
+      } else await this.connectServerToken(token, server);
     } catch (error) {
       this.formError.set(error instanceof Error ? error.message : 'Could not reach that server.');
     }
