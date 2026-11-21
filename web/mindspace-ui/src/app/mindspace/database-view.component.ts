@@ -1,6 +1,6 @@
 import { DatabaseButtonComponent } from './database-button.component';
 import { RichCellComponent } from './rich-cell.component';
-import { newDocument, serializeDocument, isDocumentPath } from './lib/connected-document';
+import { newDocument, serializeDocument, isDocumentPath, filterConnectedRows } from './lib/connected-document';
 import { AgDatabaseGridComponent } from './ag-database-grid.component';
 import { RemindersComponent } from './reminders.component';
 import { IconComponent } from './icon.component';
@@ -58,6 +58,7 @@ export class DatabaseViewComponent {
   readonly path = input.required<string>();
   readonly viewId = input('');
   readonly readonly = input(false);
+  readonly rowFilter=input('');readonly filterValues=input<Record<string,FormulaValue>>({});
   readonly openLink = output<{ target: string; path?: string }>();
   protected readonly vault = inject(VaultService);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
@@ -138,11 +139,13 @@ export class DatabaseViewComponent {
       }
     });
   });
-  protected readonly rows = computed(() => {
+  protected readonly filteredView = computed(() => {
     const db = this.db(),
       view = this.view();
-    return db && view ? visibleRows(db, view, (r, p) => this.cell(r, p)) : [];
+    if(!db||!view)return {rows:[] as DbRow[]};const cell=(r:DbRow,p:string)=>this.cell(r,p);
+    return filterConnectedRows(db,visibleRows(db,view,cell),this.rowFilter(),this.filterValues(),cell);
   });
+  protected readonly rows=computed(()=>this.filteredView().rows);
   protected readonly selected = computed(() =>
     this.db()?.rows.find((r) => r.id === this.selectedId()),
   );

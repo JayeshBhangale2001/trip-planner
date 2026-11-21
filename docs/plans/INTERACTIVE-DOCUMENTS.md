@@ -1,5 +1,7 @@
 # Mindspace: connected documents and component-based pages
 
+Implementation status is maintained in [IMPLEMENTATION-MASTER.md](IMPLEMENTATION-MASTER.md). The design below is background; do not maintain a second backlog here.
+
 Status: implementation tracking, 21 November 2026. PR #26 now includes the compatible connected-document release described in [the implementation guide](../connected-documents/README.md). This roadmap also contains later architecture milestones; those are not all delivered by this PR. Collaboration is excluded. Existing vaults, per-user authentication, OAuth/MCP and the .NET 10 backend remain supported.
 
 ## Product outcome

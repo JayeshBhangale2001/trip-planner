@@ -81,15 +81,21 @@ export class ConnectedDocumentComponent implements AfterViewInit {
   private history: ConnectedDocument[] = [];
   private future: ConnectedDocument[] = [];
   private pendingAction?: { signature: string; key: string };
-  private readonly mount = (host: HTMLElement, path: string, readonly: boolean) =>
+  private readonly mount = (
+    host: HTMLElement,
+    path: string,
+    readonly: boolean,
+    options?: { expression: string; values: Record<string, FormulaValue>; viewId?: string },
+  ) =>
     mountDatabase(
       host,
       path,
       this.injector,
       this.app,
       (l) => this.openLink.emit({ target: l.target }),
-      undefined,
+      options?.viewId,
       readonly,
+      options,
     );
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -146,8 +152,8 @@ export class ConnectedDocumentComponent implements AfterViewInit {
         import('react-dom/client'),
         import('./connected-document.react'),
       ]);
-      this.react = (react as unknown as {default?:typeof react}).default??react;
-      const dom=(client as unknown as {default?:typeof client}).default??client;
+      this.react = (react as unknown as { default?: typeof react }).default ?? react;
+      const dom = (client as unknown as { default?: typeof client }).default ?? client;
       this.renderSurface = surface.DocumentSurface;
       this.root = dom.createRoot(this.host().nativeElement);
       await this.load();
@@ -265,7 +271,8 @@ export class ConnectedDocumentComponent implements AfterViewInit {
   private edit = (next: ConnectedDocument, history = true) => {
     if (!this.vault.writable() || this.busy()) return;
     try {
-      if(this.document()&&serializeDocument(next)===serializeDocument(this.document()!))return;
+      if (this.document() && serializeDocument(next) === serializeDocument(this.document()!))
+        return;
       const checked = parseDocument(
         serializeDocument({ ...next, receipts: this.document()?.receipts ?? next.receipts }),
       );
@@ -339,6 +346,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
     actionId: string,
     input: Record<string, FormulaValue>,
     confirmed = false,
+    formId?: string,
   ): Promise<void> => {
     if (this.busy() || !this.vault.writable())
       throw Error('This vault is not writable or an action is running.');
@@ -368,6 +376,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
         Object.fromEntries(
           Object.values(d.bindings).map((p) => [p, parseDatabase(this.vault.text(p))]),
         ),
+        formId,
       );
       await this.vault.writeText(path, next, 'document-action');
       if (this.vault.text(path) !== next)

@@ -4,7 +4,13 @@ import StarterKit from '@tiptap/starter-kit';
 import {
   BLOCK_TYPES,
   documentContext,
+  applyDocumentOperations,
   documentMarkdown,
+  documentBlockState,
+  controlOptions,
+  validateControlValue,
+  validateDocumentForm,
+  documentViewRows,
   parseDocument,
   validateBlock,
   evaluateDocument,
@@ -37,8 +43,20 @@ export interface DocumentSurfaceProps {
   assetUrls: Record<string, string>;
   edit: (document: ConnectedDocument) => void;
   operate: (operations: DocumentOperation[]) => void;
-  run: (action: string, input: Record<string, FormulaValue>, confirmed?: boolean) => Promise<void>;
-  mountDatabase: (host: HTMLElement, path: string, readonly: boolean) => () => void;
+  run: (
+    action: string,
+    input: Record<string, FormulaValue>,
+    confirmed?: boolean,
+    formId?: string,
+  ) => Promise<void>;
+  mountDatabase: (
+    host: HTMLElement,
+    path: string,
+    readonly: boolean,
+    options?: { expression: string; values: Record<string, FormulaValue>; viewId?: string },
+  ) => (() => void) & {
+    updateFilter?: (filter: { expression: string; values: Record<string, FormulaValue> }) => void;
+  };
   open: (path: string) => void;
   undo: () => void;
   redo: () => void;
@@ -307,7 +325,7 @@ function RichText({
     };
   }, []);
   React.useEffect(() => {
-    editor.current?.setEditable(!readonly,false);
+    editor.current?.setEditable(!readonly, false);
   }, [readonly]);
   React.useEffect(() => {
     const e = editor.current;
@@ -346,11 +364,15 @@ function Block({
   replace: (b: DocumentBlock) => void;
   convert: (t: BlockType) => void;
   move: (d: number) => void;
-}): React.ReactElement {
+}): React.ReactElement | null {
   const [settings, setSettings] = React.useState(false),
     [slash, setSlash] = React.useState(false),
     [draft, setDraft] = React.useState(''),
     [error, setError] = React.useState('');
+  const state = documentBlockState(props.document, b, {}, props.context);
+  if (b.type !== 'form' && props.readonly && !state.visible)
+    return state.error ? h('aside', { role: 'alert' }, state.error) : null;
+  if (b.type !== 'form' && state.disabled) props = { ...props, writable: false };
   const p = props.document,
     resolve = documentContext(p, {}, props.context),
     set = (patch: Partial<DocumentBlock>) => replace({ ...b, ...patch });
@@ -443,7 +465,13 @@ function Block({
     case 'database': {
       const path = p.bindings[b.binding ?? ''];
       content = path
-        ? h(DatabaseMount, { path, readonly: props.readonly, mount: props.mountDatabase })
+        ? h(DatabaseMount, {
+            path,
+            readonly: props.readonly,
+            mount: props.mountDatabase,
+            block: b,
+            props,
+          })
         : h('p', null, 'Bind a database in block settings.');
       break;
     }
@@ -533,55 +561,152 @@ function Block({
         ),
         h('button', { type: 'button', onClick: () => setSlash(false) }, 'Cancel'),
       ),
+    !props.readonly &&
+      (b.visibleWhen || b.disabledWhen) &&
+      h(
+        'small',
+        { className: 'block-rule-hint' },
+        state.error ||
+          (!state.visible
+            ? 'Hidden in Read mode'
+            : state.disabled
+              ? 'Disabled by condition'
+              : 'Conditional block'),
+      ),
     settings &&
       !props.readonly &&
       h(BlockSettings, {
         block: b,
         props,
         save: (next) => {
-          replace(next);
+          const document = applyDocumentOperations(props.document, [
+            { kind: 'update-block', block: next },
+          ]);
+          if (next.type === 'form' && next.action)
+            document.actions = document.actions.map((a) =>
+              a.id === next.action ? { ...a, form: next.id } : a,
+            );
+          parseDocument(JSON.stringify(document));
+          props.edit(document);
           setSettings(false);
         },
       }),
   );
 }
 
-function Control({ block: b, props }: { block: DocumentBlock; props: DocumentSurfaceProps }) {
-  const name = b.property ?? b.id,
-    value = props.document.properties[name] ?? '',
-    set = (value: FormulaValue) => props.operate([{ kind: 'set-property', property: name, value }]);
-  // Explicit controls operate in Read; structural page editing remains disabled.
-  const attributes = { 'aria-label': b.text || name, disabled: !props.writable || props.busy };
+function ControlInput({
+  block: b,
+  props,
+  value,
+  disabled,
+  onChange,
+}: {
+  block: DocumentBlock;
+  props: DocumentSurfaceProps;
+  value: FormulaValue;
+  disabled: boolean;
+  onChange: (v: FormulaValue) => void;
+}) {
+  let options: { value: string; label: string }[] = [],
+    optionError = '';
+  try {
+    options = controlOptions(props.document, b, props.databases);
+  } catch (e) {
+    optionError = (e as Error).message;
+  }
+  const multiple = b.control === 'multi-select' || b.control === 'records',
+    select = ['select', 'multi-select', 'record', 'records'].includes(b.control ?? ''),
+    selected = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === 'string' && !!v,
+    ),
+    missing = select ? selected.filter((v) => !options.some((o) => o.value === v)) : [];
+  const attrs = { id: 'control-' + b.id, 'aria-label': b.text || b.property || b.id, disabled };
   return h(
-    'label',
-    { className: 'document-control' },
-    h('span', null, b.text || name),
-    b.control === 'select'
+    React.Fragment,
+    null,
+    select
       ? h(
           'select',
           {
-            ...attributes,
-            value: formatFormula(value),
-            onChange: (e: React.ChangeEvent<HTMLSelectElement>) => set(e.target.value),
+            ...attrs,
+            multiple,
+            value: multiple ? selected : formatFormula(value),
+            onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+              onChange(
+                multiple ? Array.from(e.target.selectedOptions, (o) => o.value) : e.target.value,
+              ),
           },
-          h('option', { value: '' }, 'Choose…'),
-          (b.options ?? []).map((o) => h('option', { key: o, value: o }, o)),
+          !multiple && h('option', { value: '' }, 'Choose…'),
+          missing.map((v) =>
+            h('option', { key: v, value: v, disabled: true }, 'Missing selection: ' + v),
+          ),
+          options.map((o) => h('option', { key: o.value, value: o.value }, o.label)),
         )
       : h('input', {
-          ...attributes,
+          ...attrs,
           type: b.control ?? 'text',
           ...(b.control === 'checkbox'
             ? { checked: value === true }
             : { value: formatFormula(value) }),
+          min:
+            b.control === 'date' ? b.minDate : (b.min ?? (b.control === 'range' ? 0 : undefined)),
+          max:
+            b.control === 'date' ? b.maxDate : (b.max ?? (b.control === 'range' ? 100 : undefined)),
+          step: b.step ?? (['number', 'range'].includes(b.control ?? '') ? 'any' : undefined),
           onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-            set(
+            onChange(
               b.control === 'checkbox'
                 ? e.target.checked
-                : b.control === 'number' || b.control === 'range'
-                  ? Number(e.target.value)
+                : ['number', 'range'].includes(b.control ?? '')
+                  ? e.target.value === ''
+                    ? null
+                    : Number(e.target.value)
                   : e.target.value,
             ),
         }),
+    multiple &&
+      h('button', { type: 'button', disabled, onClick: () => onChange([]) }, 'Clear selection'),
+    (missing.length > 0 || optionError) &&
+      h(
+        'small',
+        { role: 'alert' },
+        optionError || 'A selected record/option is missing. Choose a replacement or clear it.',
+      ),
+  );
+}
+function Control({ block: b, props }: { block: DocumentBlock; props: DocumentSurfaceProps }) {
+  const name = b.property ?? b.id,
+    stored =
+      props.document.properties[name] ??
+      (b.control === 'checkbox'
+        ? false
+        : ['multi-select', 'records'].includes(b.control ?? '')
+          ? []
+          : ''),
+    [draft, setDraft] = React.useState<FormulaValue>(stored),
+    [error, setError] = React.useState('');
+  const serialized = JSON.stringify(stored);
+  React.useEffect(() => {
+    setDraft(stored);
+    setError('');
+  }, [serialized]);
+  return h(
+    'div',
+    { className: 'document-control' },
+    h('label', { htmlFor: 'control-' + b.id }, b.text || name),
+    h(ControlInput, {
+      block: b,
+      props,
+      value: draft,
+      disabled: !props.writable || props.busy,
+      onChange: (value) => {
+        setDraft(value);
+        const error = validateControlValue(props.document, b, value, props.databases);
+        setError(error ?? '');
+        if (!error) props.operate([{ kind: 'set-property', property: name, value }]);
+      },
+    }),
+    error && h('small', { role: 'alert' }, error + ' This value has not been saved.'),
   );
 }
 function ActionButton({
@@ -635,16 +760,39 @@ function ActionButton({
   );
 }
 function DocumentForm({ block: b, props }: { block: DocumentBlock; props: DocumentSurfaceProps }) {
-  const [values, setValues] = React.useState<Record<string, FormulaValue>>({}),
+  const [draft, setDraft] = React.useState<Record<string, FormulaValue>>({}),
+    [submitted, setSubmitted] = React.useState(false),
     [status, setStatus] = React.useState('');
+  const values = Object.fromEntries(
+    (b.children ?? [])
+      .filter((c) => c.type === 'control')
+      .map((c) => [
+        c.property ?? c.id,
+        c.control === 'checkbox'
+          ? false
+          : ['records', 'multi-select'].includes(c.control ?? '')
+            ? []
+            : null,
+      ]),
+  );
+  Object.assign(values, draft);
+  const result = validateDocumentForm(props.document, b.id, values, props.databases),
+    state = documentBlockState(props.document, b, values, props.context);
+  if (!state.visible) return state.error ? h('p', { role: 'alert' }, state.error) : null;
   return h(
     'form',
     {
       className: 'document-form',
+      noValidate: true,
       onSubmit: async (e: React.FormEvent) => {
         e.preventDefault();
+        setSubmitted(true);
+        if (result.errors.length) {
+          setStatus('Please correct the fields below.');
+          return;
+        }
         try {
-          await props.run(b.action ?? '', values);
+          await props.run(b.action ?? '', values, false, b.id);
           setStatus('Submitted');
         } catch (e) {
           setStatus((e as Error).message);
@@ -654,27 +802,30 @@ function DocumentForm({ block: b, props }: { block: DocumentBlock; props: Docume
     h('h3', null, b.text || 'Form'),
     (b.children ?? [])
       .filter((c) => c.type === 'control')
-      .map((c) =>
-        h(
-          'label',
-          { key: c.id },
-          c.text || c.property,
-          h('input', {
-            'aria-label': c.text || c.property,
-            type: c.control === 'number' ? 'number' : c.control === 'date' ? 'date' : 'text',
-            required: true,
-            disabled: !props.writable || props.busy,
-            value: formatFormula(values[c.property ?? c.id] ?? ''),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-              setValues({
-                ...values,
-                [c.property ?? c.id]:
-                  c.control === 'number' ? Number(e.target.value) : e.target.value,
-              }),
+      .map((c) => {
+        const childState = documentBlockState(props.document, c, values, props.context),
+          error = result.errors.find((e) => e.id === c.id)?.message;
+        if (!childState.visible)
+          return childState.error ? h('p', { key: c.id, role: 'alert' }, childState.error) : null;
+        return h(
+          'div',
+          { key: c.id, className: 'document-form-field' },
+          h('label', null, (c.text || c.property) + (c.required === false ? '' : ' *')),
+          h(ControlInput, {
+            block: c,
+            props,
+            value: values[c.property ?? c.id] ?? null,
+            disabled: !props.writable || props.busy || state.disabled || childState.disabled,
+            onChange: (value) => setDraft({ ...draft, [c.property ?? c.id]: value }),
           }),
-        ),
-      ),
-    h('button', { type: 'submit', disabled: !props.writable || props.busy }, 'Submit'),
+          submitted && error && h('small', { role: 'alert' }, error),
+        );
+      }),
+    h(
+      'button',
+      { type: 'submit', disabled: !props.writable || props.busy || state.disabled },
+      'Submit',
+    ),
     h('p', { role: 'status' }, status),
   );
 }
@@ -682,16 +833,40 @@ function DatabaseMount({
   path,
   readonly,
   mount,
+  block,
+  props,
 }: {
+  block: DocumentBlock;
+  props: DocumentSurfaceProps;
   path: string;
   readonly: boolean;
   mount: DocumentSurfaceProps['mountDatabase'];
 }) {
-  const host = React.useRef<HTMLDivElement>(null);
+  const host = React.useRef<HTMLDivElement>(null),
+    mounted = React.useRef<ReturnType<DocumentSurfaceProps['mountDatabase']> | null>(null);
+  const values = {
+      ...props.context,
+      ...Object.fromEntries(
+        evaluateDocument(props.document, props.context).map((v) => [v.name, v.value ?? null]),
+      ),
+    },
+    key = JSON.stringify({ filter: block.filter, values });
   React.useEffect(() => {
-    if (host.current) return mount(host.current, path, readonly);
-    return undefined;
-  }, [path, readonly, mount]);
+    if (!host.current) return;
+    const handle = mount(host.current, path, readonly, {
+      expression: block.filter ?? '',
+      values,
+      viewId: block.viewId,
+    });
+    mounted.current = handle;
+    return () => {
+      handle();
+      mounted.current = null;
+    };
+  }, [path, readonly, mount, block.viewId]);
+  React.useEffect(() => {
+    mounted.current?.updateFilter?.({ expression: block.filter ?? '', values });
+  }, [key]);
   return h('div', { ref: host, className: 'native-database-embed' });
 }
 function DataVisual({ block: b, props }: { block: DocumentBlock; props: DocumentSurfaceProps }) {
@@ -701,8 +876,10 @@ function DataVisual({ block: b, props }: { block: DocumentBlock; props: Document
   if (!db) return h('p', null, 'Bind a database to render this ' + b.type + '.');
   const evalCell = databaseEvaluator((p) => props.databases[p] ?? null),
     title = db.properties.find((p) => p.type === 'title')!,
-    rows = db.rows.slice(0, 500),
+    filtered = documentViewRows(props.document, b, props.databases),
+    rows = filtered.rows.slice(0, 500),
     column = (pattern: RegExp) => db.properties.find((p) => pattern.test(p.name));
+  if (filtered.error) return h('p', { role: 'alert' }, filtered.error);
   const label = (r: DbRow) => formatFormula(evalCell(path!, db, r, title.id).value);
   if (b.type === 'chart') {
     const value =
@@ -743,7 +920,7 @@ function DataVisual({ block: b, props }: { block: DocumentBlock; props: Document
     maxX = Math.max(...points.map((p) => p.x)),
     minY = Math.min(...points.map((p) => p.y)),
     maxY = Math.max(...points.map((p) => p.y));
-  const row = db.rows.find((r) => r.id === selected);
+  const row = filtered.rows.find((r) => r.id === selected);
   return h(
     'figure',
     { className: 'document-map' },
@@ -968,15 +1145,31 @@ function BlockSettings({
   block,
   props,
   save,
+  formField = false,
 }: {
   block: DocumentBlock;
   props: DocumentSurfaceProps;
   save: (b: DocumentBlock) => void;
-}) {
+  formField?: boolean;
+}): React.ReactElement {
   const [b, set] = React.useState(block),
     [error, setError] = React.useState('');
   const field = (
-    key: 'text' | 'url' | 'property' | 'expression' | 'source',
+    key:
+      | 'text'
+      | 'url'
+      | 'property'
+      | 'expression'
+      | 'source'
+      | 'recordLabel'
+      | 'validate'
+      | 'validationMessage'
+      | 'visibleWhen'
+      | 'disabledWhen'
+      | 'filter'
+      | 'viewId'
+      | 'minDate'
+      | 'maxDate',
     label: string,
     multiline = false,
   ) =>
@@ -988,7 +1181,11 @@ function BlockSettings({
         'aria-label': label,
         value: b[key] ?? '',
         onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-          set({ ...b, [key]: e.target.value }),
+          set({
+            ...b,
+            [key]:
+              ['minDate', 'maxDate'].includes(key) && !e.target.value ? undefined : e.target.value,
+          }),
       }),
     );
   const choose = (
@@ -1013,7 +1210,7 @@ function BlockSettings({
       ),
     );
   return h(
-    'form',
+    'div',
     {
       className: 'block-settings',
       onSubmit: (e: React.FormEvent) => {
@@ -1070,9 +1267,17 @@ function BlockSettings({
               onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
                 set({ ...b, control: e.target.value as DocumentBlock['control'] }),
             },
-            ['text', 'number', 'checkbox', 'date', 'select', 'range'].map((type) =>
-              h('option', { key: type, value: type }, type),
-            ),
+            [
+              'text',
+              'number',
+              'checkbox',
+              'date',
+              'select',
+              'multi-select',
+              'range',
+              'record',
+              'records',
+            ].map((type) => h('option', { key: type, value: type }, type)),
           ),
         ),
         h(
@@ -1086,6 +1291,61 @@ function BlockSettings({
               set({ ...b, options: e.target.value.split('\n') }),
           }),
         ),
+      ),
+    b.type === 'control' &&
+      h(
+        React.Fragment,
+        null,
+        ['record', 'records'].includes(b.control ?? '') &&
+          choose(
+            'binding',
+            'Record source',
+            Object.keys(props.document.bindings).map((id) => ({ id, label: id })),
+          ),
+        field('recordLabel', 'Record label column ID'),
+        h(
+          'label',
+          null,
+          h('input', {
+            type: 'checkbox',
+            checked: b.required ?? formField,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+              set({ ...b, required: e.target.checked }),
+          }),
+          'Required',
+        ),
+        ...(['min', 'max', 'step'] as const).map((key) =>
+          h(
+            'label',
+            { key },
+            key,
+            h('input', {
+              type: 'number',
+              'aria-label': 'Control ' + key,
+              value: b[key] ?? '',
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                set({ ...b, [key]: e.target.value === '' ? undefined : Number(e.target.value) }),
+            }),
+          ),
+        ),
+        b.control === 'date' &&
+          h(
+            React.Fragment,
+            null,
+            field('minDate', 'Earliest date (YYYY-MM-DD)'),
+            field('maxDate', 'Latest date (YYYY-MM-DD)'),
+          ),
+        field('validate', 'Validation formula'),
+        field('validationMessage', 'Validation message'),
+      ),
+    field('visibleWhen', 'Visible when (formula)'),
+    field('disabledWhen', 'Disabled when (formula)'),
+    ['database', 'map', 'chart'].includes(b.type) &&
+      h(
+        React.Fragment,
+        null,
+        field('filter', 'View filter formula'),
+        field('viewId', 'Saved view ID'),
       ),
     b.type === 'heading' &&
       h(
@@ -1163,6 +1423,29 @@ function BlockSettings({
         'div',
         null,
         h('p', null, 'Children: ' + (b.children?.length ?? 0)),
+        (b.children ?? []).map((child) =>
+          h(
+            'details',
+            { key: child.id },
+            h('summary', null, child.text || child.property || child.type),
+            h(BlockSettings, {
+              block: child,
+              props,
+              formField: b.type === 'form',
+              save: (next) =>
+                set({ ...b, children: b.children!.map((c) => (c.id === next.id ? next : c)) }),
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () =>
+                  set({ ...b, children: b.children!.filter((c) => c.id !== child.id) }),
+              },
+              'Remove field',
+            ),
+          ),
+        ),
         h(
           'button',
           {
@@ -1210,7 +1493,21 @@ function BlockSettings({
       }),
     ),
     error && h('p', { role: 'alert' }, error),
-    h('button', { type: 'submit' }, 'Save block'),
+    h(
+      'button',
+      {
+        type: 'button',
+        onClick: () => {
+          try {
+            validateBlock(b);
+            save(b);
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        },
+      },
+      'Save block',
+    ),
   );
 }
 function DocumentSettings({
@@ -1586,7 +1883,7 @@ function GeographicMap({
   React.useEffect(() => {
     let dead = false;
     void import('leaflet').then((rawModule) => {
-      const L=(rawModule as unknown as {default?:typeof rawModule}).default??rawModule;
+      const L = (rawModule as unknown as { default?: typeof rawModule }).default ?? rawModule;
       if (dead || !host.current) return;
       module.current = L;
       const m = L.map(host.current, { scrollWheelZoom: false, tapHold: false });

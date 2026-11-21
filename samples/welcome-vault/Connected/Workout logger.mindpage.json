@@ -7,7 +7,8 @@
     "Exercise": "Bench press",
     "Weight": 40,
     "Reps": 8,
-    "Sets": 3
+    "Sets": 3,
+    "Compare": []
   },
   "blocks": [
     {
@@ -21,6 +22,15 @@
       "property": "Exercise",
       "control": "text",
       "text": "Exercise"
+    },
+    {
+      "id": "compare",
+      "type": "control",
+      "property": "Compare",
+      "text": "Compare logged entries",
+      "control": "records",
+      "binding": "sets",
+      "required": false
     },
     {
       "id": "control-weight",
@@ -71,7 +81,8 @@
       "type": "chart",
       "binding": "sets",
       "property": "volume",
-      "text": "Training volume per entry"
+      "text": "Training volume per entry",
+      "filter": "empty(prop(\"Compare\")) or contains(prop(\"Compare\"), prop(\"Row.id\"))"
     },
     {
       "id": "component",

@@ -5,7 +5,8 @@
   "title": "Explore India",
   "properties": {
     "Daily budget": 2500,
-    "Days": 3
+    "Days": 3,
+    "Regions": []
   },
   "blocks": [
     {
@@ -28,6 +29,19 @@
       "text": "Daily budget (INR)"
     },
     {
+      "id": "regions",
+      "type": "control",
+      "property": "Regions",
+      "text": "Explore regions",
+      "control": "multi-select",
+      "options": [
+        "Kashmir \u00b7 lake walks and mountain views",
+        "Ladakh \u00b7 acclimatize before exploring",
+        "Himachal Pradesh \u00b7 forest and valley walks",
+        "Kerala \u00b7 tea country and misty hills"
+      ]
+    },
+    {
       "id": "total",
       "type": "formula",
       "property": "Trip budget",
@@ -38,7 +52,15 @@
       "type": "map",
       "binding": "places",
       "text": "India \u00b7 places to explore",
-      "action": "shortlist"
+      "action": "shortlist",
+      "filter": "empty(prop(\"Regions\")) or contains(prop(\"Regions\"), prop(\"Row.region\"))"
+    },
+    {
+      "id": "regional-places",
+      "type": "database",
+      "binding": "places",
+      "filter": "empty(prop(\"Regions\")) or contains(prop(\"Regions\"), prop(\"Row.region\"))",
+      "text": "Places in the selected regions"
     },
     {
       "id": "trip-heading",
