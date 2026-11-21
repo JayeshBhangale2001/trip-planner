@@ -59,6 +59,9 @@ public sealed class DatabaseTools(VaultService vaults)
     [McpServerTool(Name = "read_inline_fields", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
     [Description("Read and calculate a note's frontmatter/inline fields using the editor's exact formula engine. Edit field definitions with edit_note; content, code fences and comments remain unchanged.")]
     public async Task<JsonElement> Inline(string path, string? vault = null, CancellationToken cancellationToken = default) { var f = await vaults.ReadAsync(vault, VaultService.NotePath(path), cancellationToken); return DataEngine.Run("inline", new { source = f.Text ?? "" }); }
+    [McpServerTool(Name="inspect_database_dependencies",ReadOnly=true,Idempotent=true,Destructive=false,UseStructuredContent=true)]
+    [Description("Inspect database formula/rollup dependencies across approved-vault databases. Reports missing fields, cycles, complete branch references and first-row typed previews without writing. Bounded to 50 databases and 4 MB.")]
+    public Task<JsonElement> InspectDependencies(string path,string? vault=null,CancellationToken cancellationToken=default) => Evaluate("databaseInspect",path,null,0,100,vault,cancellationToken);
     private async Task<JsonElement> Evaluate(string op, string path, string? view, int offset, int limit, string? vault, CancellationToken ct)
     {
         path = Path(path); var files = (await vaults.TreeAsync(vault, ct)).Where(f => f.Kind == "file" && f.Path.EndsWith(".database.json", StringComparison.OrdinalIgnoreCase)).ToArray();

@@ -2,8 +2,11 @@
 var mindspaceData=(function(){const modules={"./formula":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.formulaClockNow = exports.FORMULA_FUNCTIONS = exports.FormulaSyntaxError = void 0;
+exports.parseFormula = parseFormula;
 exports.formula = formula;
 exports.formatFormula = formatFormula;
+exports.inspectFormula = inspectFormula;
 const precedence = {
     or: 1,
     '||': 1,
@@ -22,31 +25,48 @@ const precedence = {
     '%': 6,
     '^': 7,
 };
-function formula(source, context) {
+class FormulaSyntaxError extends Error {
+    position;
+    constructor(message, position) {
+        super(message);
+        this.position = position;
+        this.name = 'FormulaSyntaxError';
+    }
+}
+exports.FormulaSyntaxError = FormulaSyntaxError;
+function parseFormula(source) {
     if (source.length > 4000)
         throw Error('Formula exceeds 4000 characters');
     const tokens = [];
-    let rest = source.trim().replace(/^=/, '').trim();
+    const raw = source.replace(/^\s*=?\s*/, '');
+    let rest = raw.trimEnd(), position = source.length - raw.length;
+    const positions = [];
     while (rest) {
         const match = /^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\d+(?:\.\d*)?|\.\d+)|[A-Za-z_][\w]*|==|!=|>=|<=|&&|\|\||[+\-*/%^!<>()\[\],?:])/.exec(rest);
         if (!match)
-            throw Error(`Unexpected syntax near ${rest.slice(0, 16)}`);
+            throw new FormulaSyntaxError(`Unexpected syntax near ${rest.slice(0, 16)}`, position);
         tokens.push(match[0]);
-        rest = rest.slice(match[0].length).trimStart();
+        positions.push(position);
+        const next = rest.slice(match[0].length);
+        position += match[0].length + next.length - next.trimStart().length;
+        rest = next.trimStart();
         if (tokens.length > 512)
             throw Error('Formula is too complex');
     }
     let cursor = 0;
+    const fail = (message, index = cursor) => {
+        throw new FormulaSyntaxError(message, positions[index] ?? source.length);
+    };
     const take = (s) => {
         if (tokens[cursor++] !== s)
-            throw Error(`Expected ${s}`);
+            fail(`Expected ${s}`, cursor - 1);
     };
     const expression = (min = 0, depth = 0) => {
         if (depth > 40)
             throw Error('Formula nesting limit reached');
-        const token = tokens[cursor++];
+        const start = cursor, token = tokens[cursor++];
         if (!token)
-            throw Error('Expected a value');
+            throw new FormulaSyntaxError('Expected a value', source.length);
         let left;
         if (['-', '+', '!', 'not'].includes(token))
             left = { kind: 'op', name: `u${token}`, args: [expression(8, depth + 1)] };
@@ -72,7 +92,7 @@ function formula(source, context) {
                     : token.slice(1, -1).replace(/\\(['\\])/g, '$1');
             }
             catch {
-                throw Error('Invalid quoted string');
+                throw new FormulaSyntaxError('Invalid quoted string', positions[start] ?? source.length);
             }
             left = { kind: 'value', value };
         }
@@ -84,7 +104,7 @@ function formula(source, context) {
             left = { kind: 'variable', name: token };
         else if (/^[A-Za-z_]/.test(token)) {
             if (tokens[cursor] !== '(')
-                throw Error(`Use prop("${token}") to reference a field`);
+                fail(`Use prop("${token}") to reference a field`, start);
             cursor++;
             const args = [];
             if (tokens[cursor] !== ')') {
@@ -96,7 +116,8 @@ function formula(source, context) {
             left = { kind: 'call', name: token, args };
         }
         else
-            throw Error(`Unexpected ${token}`);
+            throw new FormulaSyntaxError(`Unexpected ${token}`, positions[start] ?? source.length);
+        left = { ...left, position: positions[start] ?? 0 };
         while (cursor < tokens.length && (precedence[tokens[cursor]] ?? -1) >= min) {
             const name = tokens[cursor++], p = precedence[name];
             left = { kind: 'op', name, args: [left, expression(p + (name === '^' ? 0 : 1), depth + 1)] };
@@ -111,7 +132,11 @@ function formula(source, context) {
     };
     const ast = expression();
     if (cursor !== tokens.length)
-        throw Error(`Unexpected ${tokens[cursor]}`);
+        fail(`Unexpected ${tokens[cursor]}`);
+    return ast;
+}
+function formula(source, context) {
+    const ast = parseFormula(source);
     let steps = 0;
     let binding = null;
     const evaluate = (node) => {
@@ -361,6 +386,114 @@ function formatFormula(value) {
             ? ''
             : String(value);
 }
+/** Shared completion catalog; no separate parser or regex-based dependency guessing. */
+exports.FORMULA_FUNCTIONS = [
+    'prop',
+    'if',
+    'ifs',
+    'and',
+    'or',
+    'not',
+    'empty',
+    'format',
+    'toNumber',
+    'concat',
+    'lower',
+    'upper',
+    'trim',
+    'length',
+    'contains',
+    'startsWith',
+    'endsWith',
+    'substring',
+    'slice',
+    'replace',
+    'replaceAll',
+    'split',
+    'join',
+    'list',
+    'unique',
+    'reverse',
+    'flat',
+    'sort',
+    'first',
+    'last',
+    'at',
+    'sum',
+    'mean',
+    'average',
+    'min',
+    'max',
+    'abs',
+    'ceil',
+    'floor',
+    'sqrt',
+    'round',
+    'pow',
+    'now',
+    'today',
+    'parseDate',
+    'timestamp',
+    'fromTimestamp',
+    'year',
+    'month',
+    'day',
+    'date',
+    'formatDate',
+    'dateAdd',
+    'dateSubtract',
+    'dateBetween',
+    'map',
+    'filter',
+    'find',
+    'some',
+    'every',
+];
+function inspectFormula(source) {
+    const base = {
+        syntaxValid: true,
+        dependencies: [],
+        dynamicDependencies: false,
+        functions: [],
+        unknownFunctions: [],
+        clock: false,
+    };
+    try {
+        const tree = parseFormula(source), calls = new Set(), deps = new Map();
+        const walk = (node) => {
+            if (node.kind === 'value' || node.kind === 'variable')
+                return;
+            if (node.kind === 'call') {
+                calls.add(node.name);
+                if (node.name === 'prop') {
+                    const key = node.args[0];
+                    if (key?.kind === 'value' && typeof key.value === 'string')
+                        deps.set(key.value, node.position ?? 0);
+                    else
+                        base.dynamicDependencies = true;
+                }
+            }
+            node.args.forEach(walk);
+        };
+        walk(tree);
+        base.dependencies = [...deps].map(([name, position]) => ({ name, position }));
+        base.functions = [...calls].sort();
+        base.unknownFunctions = base.functions.filter((name) => !exports.FORMULA_FUNCTIONS.includes(name));
+        base.clock = calls.has('now') || calls.has('today');
+        return base;
+    }
+    catch (error) {
+        return {
+            ...base,
+            syntaxValid: false,
+            error: error.message,
+            position: error instanceof FormulaSyntaxError ? error.position : undefined,
+        };
+    }
+}
+/** Document/database clock snapshot; callers can still supply an explicit precise context.now. */
+const formulaClockNow = () => new Date(Math.floor(Date.now() / 60000) * 60000);
+exports.formulaClockNow = formulaClockNow;
 
 },
 "./database":function(exports,require){
@@ -567,7 +700,7 @@ function newRow(db, template) {
                                     : '');
     return { id: (0, exports.uid)(), values, created: now, updated: now };
 }
-function databaseEvaluator(lookup) {
+function databaseEvaluator(lookup, now = (0, formula_1.formulaClockNow)()) {
     const cache = new Map(), visiting = new Set();
     const cell = (path, db, row, propertyId, depth = 0) => {
         const key = JSON.stringify([path, row.id, propertyId]);
@@ -585,7 +718,7 @@ function databaseEvaluator(lookup) {
             if (p.type === 'created' || p.type === 'updated' || p.type === 'id')
                 value = row[p.type];
             else if (p.type === 'formula')
-                value = (0, formula_1.formula)(p.formula ?? '', {
+                value = (0, formula_1.formula)(p.formula ?? '', { now,
                     property: (name) => {
                         const target = db.properties.find((t) => t.name === name);
                         if (!target)
@@ -1788,7 +1921,10 @@ function validateRich(value) {
         'codeBlock',
         'hardBreak',
         'horizontalRule',
+        'inlineFormula',
+        'inlineButton',
     ];
+    const atomIds = new Set();
     const attrs = (v) => record(v) &&
         Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x));
     function walk(n, depth) {
@@ -1805,6 +1941,22 @@ function validateRich(value) {
                     !['bold', 'italic', 'strike', 'code', 'link', 'underline'].includes(m['type']) ||
                     (m['attrs'] !== undefined && !attrs(m['attrs'])))))
             throw Error('Invalid text formatting.');
+        if (n['type'] === 'inlineFormula' || n['type'] === 'inlineButton') {
+            const a = n['attrs'];
+            if (!record(a) ||
+                !safeKey(a['id']) ||
+                atomIds.has(a['id']) ||
+                n['content'] !== undefined ||
+                n['text'] !== undefined)
+                throw Error('Invalid inline atom ID/content.');
+            atomIds.add(a['id']);
+            if (n['type'] === 'inlineFormula' &&
+                (typeof a['expression'] !== 'string' || a['expression'].length > 4000))
+                throw Error('Invalid inline formula.');
+            if (n['type'] === 'inlineButton' &&
+                (!safeKey(a['action']) || (a['label'] !== undefined && typeof a['label'] !== 'string')))
+                throw Error('Invalid inline button.');
+        }
         if (n['content'] !== undefined) {
             if (!Array.isArray(n['content']))
                 throw Error('Invalid text content.');
@@ -2036,6 +2188,7 @@ function documentDataContext(d, databases) {
     return out;
 }
 function documentContext(d, input = {}, extra = {}) {
+    const now = (0, formula_1.formulaClockNow)();
     const cache = new Map(), stack = new Set();
     const resolve = (name) => {
         if (name.startsWith('Input.')) {
@@ -2058,7 +2211,7 @@ function documentContext(d, input = {}, extra = {}) {
         if (block) {
             stack.add(name);
             try {
-                const result = (0, formula_1.formula)(block.expression ?? '', { property: resolve });
+                const result = (0, formula_1.formula)(block.expression ?? '', { property: resolve, now });
                 cache.set(name, result);
                 return result;
             }
@@ -2165,7 +2318,7 @@ function runDocumentAction(d, actionId, targetSource, input, key, now, databases
         input = result.values;
     }
     const resolve = documentContext(d, input, documentDataContext(d, databases));
-    if (a.disabled && (0, formula_1.formula)(a.disabled, { property: resolve }))
+    if (a.disabled && (0, formula_1.formula)(a.disabled, { property: resolve, now: (0, formula_1.formulaClockNow)() }))
         throw Error('Action is disabled.');
     if (!a.target) {
         const current = parseDocument(targetSource);
@@ -2242,7 +2395,12 @@ function runDocumentAction(d, actionId, targetSource, input, key, now, databases
 function documentMarkdown(d) {
     const resolve = documentContext(d);
     const render = (b) => {
-        const text = b.text ?? '';
+        const richText = (n) => n.type === 'inlineFormula'
+            ? '{{= ' + String(n.attrs?.['expression'] ?? '') + ' }}'
+            : n.type === 'inlineButton'
+                ? '[Action: ' + String(n.attrs?.['label'] || n.attrs?.['action'] || '') + ']'
+                : (n.text ?? (n.content ?? []).map(richText).join(n.type === 'doc' ? '\n' : ''));
+        const text = b.rich ? richText(b.rich) : (b.text ?? '');
         switch (b.type) {
             case 'heading':
                 return '#'.repeat(b.level ?? 2) + ' ' + text;
@@ -2258,7 +2416,7 @@ function documentMarkdown(d) {
                 return '[' + text + '](' + (b.url ?? '') + ')';
             case 'formula':
                 try {
-                    return (0, formula_1.formatFormula)((0, formula_1.formula)(b.expression ?? '', { property: resolve }));
+                    return (0, formula_1.formatFormula)((0, formula_1.formula)(b.expression ?? '', { property: resolve, now: (0, formula_1.formulaClockNow)() }));
                 }
                 catch {
                     return '[Formula error]';
@@ -2291,8 +2449,12 @@ function documentBlockState(d, b, input = {}, extra = {}) {
     const property = documentContext(d, input, extra);
     try {
         return {
-            visible: b.visibleWhen ? !!(0, formula_1.formula)(b.visibleWhen, { property }) : true,
-            disabled: b.disabledWhen ? !!(0, formula_1.formula)(b.disabledWhen, { property }) : false,
+            visible: b.visibleWhen
+                ? !!(0, formula_1.formula)(b.visibleWhen, { property, now: (0, formula_1.formulaClockNow)() })
+                : true,
+            disabled: b.disabledWhen
+                ? !!(0, formula_1.formula)(b.disabledWhen, { property, now: (0, formula_1.formulaClockNow)() })
+                : false,
         };
     }
     catch (e) {
@@ -2369,6 +2531,7 @@ function validateControlValue(d, b, value, databases, input = {}, form = false) 
     if (b.validate) {
         try {
             const valid = (0, formula_1.formula)(b.validate, {
+                now: (0, formula_1.formulaClockNow)(),
                 property: documentContext(d, { ...input, [name]: value }, documentDataContext(d, databases)),
             });
             if (!valid)
@@ -2426,6 +2589,7 @@ function filterConnectedRows(db, rows, expression, values, evaluate) {
     try {
         return {
             rows: rows.filter((row) => !!(0, formula_1.formula)(expression, {
+                now: (0, formula_1.formulaClockNow)(),
                 property: (name) => {
                     if (name === 'Row.id')
                         return row.id;
@@ -2598,10 +2762,394 @@ function parseComponentTemplate(source) {
     return nodes();
 }
 function templateValue(expression, property) {
-    return (0, formula_1.formatFormula)((0, formula_1.formula)(expression, { property }));
+    return (0, formula_1.formatFormula)((0, formula_1.formula)(expression, { property, now: (0, formula_1.formulaClockNow)() }));
 }
 function componentUrl(value, image = false) {
     return /^(https?:\/\/)/i.test(value) || (image && /^blob:/i.test(value)) ? value : '';
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+},
+"./formula-diagnostics":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.formulaValueType = void 0;
+exports.previewFormula = previewFormula;
+exports.inspectDocumentDependencies = inspectDocumentDependencies;
+exports.formulaCompletions = formulaCompletions;
+exports.inspectDatabaseDependencies = inspectDatabaseDependencies;
+const formula_1 = require("./formula");
+const connected_document_1 = require("./connected-document");
+const database_1 = require("./database");
+const formulaValueType = (value) => value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value;
+exports.formulaValueType = formulaValueType;
+function previewFormula(source, values = {}) {
+    const inspection = (0, formula_1.inspectFormula)(source);
+    if (!inspection.syntaxValid)
+        return { inspection, error: inspection.error };
+    try {
+        const value = (0, formula_1.formula)(source, {
+            now: (0, formula_1.formulaClockNow)(),
+            property: (name) => {
+                if (!Object.hasOwn(values, name))
+                    throw Error('Unknown property: ' + name);
+                return values[name];
+            },
+        });
+        return { inspection, value, type: (0, exports.formulaValueType)(value) };
+    }
+    catch (e) {
+        return { inspection, error: e.message };
+    }
+}
+/** Complete graph from the bounded AST, not the last executed/short-circuited branch. */
+function inspectDocumentDependencies(d, databases) {
+    const nodes = new Map(), MAX = 5000;
+    let characters = 0;
+    const add = (node) => {
+        if (nodes.has(node.id))
+            return nodes.get(node.id);
+        if (nodes.size >= MAX)
+            throw Error('Dependency graph exceeds 5000 nodes.');
+        nodes.set(node.id, node);
+        return node;
+    };
+    const basic = (id, label, kind, extra = {}) => add({ id, label, kind, dependencies: [], references: [], issues: [], ...extra });
+    const pageFormula = new Map(), pageProperties = new Map(), blocks = [];
+    const collect = (list) => {
+        for (const b of list) {
+            blocks.push(b);
+            if (b.type === 'formula' && b.property)
+                pageFormula.set(b.property, b);
+            collect(b.children ?? []);
+        }
+    };
+    collect(d.blocks);
+    for (const [name, value] of Object.entries(d.properties)) {
+        const id = 'property:' + d.id + ':' + name;
+        pageProperties.set(name, id);
+        basic(id, name, 'property', { value, valueType: (0, exports.formulaValueType)(value) });
+    }
+    for (const b of pageFormula.values())
+        basic('formula:' + d.id + ':' + b.id, b.property, 'formula', {
+            block: b.id,
+            expression: b.expression ?? '',
+        });
+    const evaluate = (0, database_1.databaseEvaluator)((path) => databases[path] ?? null);
+    const colId = (path, id) => 'column:' + path + ':' + id;
+    for (const [path, db] of Object.entries(databases)) {
+        basic('database:' + path, db.name, 'dataset', {
+            path,
+            value: db.rows.length,
+            valueType: 'number',
+        });
+        for (const p of db.properties) {
+            const row = db.rows[0], cell = row ? evaluate(path, db, row, p.id) : undefined;
+            basic(colId(path, p.id), db.name + ' / ' + p.name, p.type === 'formula' ? 'formula' : p.type === 'rollup' ? 'rollup' : 'column', {
+                path,
+                column: p.id,
+                expression: p.type === 'formula' ? (p.formula ?? '') : undefined,
+                ...(cell?.error
+                    ? { valueError: cell.error }
+                    : cell
+                        ? { value: cell.value, valueType: (0, exports.formulaValueType)(cell.value) }
+                        : { valueType: 'unknown' }),
+            });
+        }
+    }
+    const inputs = (form, scope) => {
+        const out = new Map();
+        for (const b of form?.children ?? []) {
+            if (b.type !== 'control')
+                continue;
+            const name = b.property ?? b.id, id = 'input:' + scope + ':' + b.id;
+            out.set(name, id);
+            basic(id, b.text || name, 'input', {
+                block: b.id,
+                valueType: b.control === 'number' || b.control === 'range'
+                    ? 'number'
+                    : b.control === 'checkbox'
+                        ? 'boolean'
+                        : ['records', 'multi-select'].includes(b.control ?? '')
+                            ? 'list'
+                            : 'string',
+            });
+        }
+        return out;
+    };
+    const property = (db, name, byId = true) => byId
+        ? (db?.properties.find((p) => p.id === name) ?? db?.properties.find((p) => p.name === name))
+        : db?.properties.find((p) => p.name === name);
+    function resolve(name, scope) {
+        if (name.startsWith('Input.')) {
+            const key = name.slice(6);
+            if (scope.fields)
+                return scope.fields.get(key);
+            if (scope.inputScope)
+                return basic('input:' + scope.inputScope + ':' + key, key, 'input', {
+                    valueType: 'unknown',
+                }).id;
+            return undefined;
+        }
+        if (name.startsWith('Row.')) {
+            const path = scope.row ?? d.bindings['parent'];
+            if (!path)
+                return undefined;
+            const key = name.slice(4);
+            if (key === 'id')
+                return basic('row-id:' + path, 'Record ID', 'input', { path, valueType: 'string' }).id;
+            const p = property(databases[path], key);
+            return p ? colId(path, p.id) : undefined;
+        }
+        if (scope.db) {
+            const p = property(databases[scope.db], name, false);
+            return p ? colId(scope.db, p.id) : undefined;
+        }
+        if (pageFormula.has(name))
+            return 'formula:' + d.id + ':' + pageFormula.get(name).id;
+        if (pageProperties.has(name))
+            return pageProperties.get(name);
+        for (const [alias, path] of Object.entries(d.bindings).sort((a, b) => b[0].length - a[0].length)) {
+            if (!name.startsWith(alias + '.'))
+                continue;
+            const key = name.slice(alias.length + 1), db = databases[path];
+            if (!db)
+                return undefined;
+            const p = db.properties.filter((p) => p.id === key || p.name === key).at(-1);
+            return p ? colId(path, p.id) : key === 'Count' ? 'database:' + path : undefined;
+        }
+        return undefined;
+    }
+    const inspect = (node, scope = {}) => {
+        if (node.expression === undefined)
+            return;
+        characters += node.expression.length;
+        if (characters > 1_000_000)
+            throw Error('Dependency expression budget exceeded.');
+        const result = (0, formula_1.inspectFormula)(node.expression);
+        node.inspection = result;
+        if (!result.syntaxValid)
+            node.issues.push('Syntax: ' + result.error);
+        for (const name of result.unknownFunctions)
+            node.issues.push('Unknown function: ' + name);
+        if (result.dynamicDependencies)
+            node.issues.push('Dynamic property name: full dependency set cannot be determined statically.');
+        node.references = result.dependencies.map((ref) => {
+            const id = resolve(ref.name, scope);
+            if (!id)
+                node.issues.push('Missing reference: ' + ref.name);
+            else if (!node.dependencies.includes(id))
+                node.dependencies.push(id);
+            return { ...ref, ...(id ? { id } : {}) };
+        });
+    };
+    for (const b of pageFormula.values())
+        inspect(nodes.get('formula:' + d.id + ':' + b.id));
+    const childrenForms = new Map();
+    for (const f of blocks.filter((b) => b.type === 'form'))
+        for (const c of f.children ?? [])
+            childrenForms.set(c.id, f);
+    for (const b of blocks) {
+        const form = childrenForms.get(b.id), fields = form
+            ? inputs(form, form.id)
+            : b.type === 'control'
+                ? inputs({ id: 'temporary', type: 'form', children: [b] }, b.id)
+                : undefined;
+        for (const key of ['visibleWhen', 'disabledWhen', 'validate', 'filter']) {
+            if (!b[key])
+                continue;
+            const n = basic('rule:' + b.id + ':' + key, (b.text || b.property || b.type) + ' / ' + key, 'rule', { block: b.id, expression: b[key] });
+            inspect(n, {
+                fields,
+                row: key === 'filter' ? d.bindings[b.binding ?? ''] : d.bindings['parent'],
+            });
+        }
+    }
+    for (const b of blocks) {
+        const rich = (n) => {
+            if (n.type === 'inlineFormula') {
+                const id = String(n.attrs?.['id'] ?? ''), node = basic('inline:' + b.id + ':' + id, 'Inline formula', 'formula', {
+                    block: b.id,
+                    expression: String(n.attrs?.['expression'] ?? ''),
+                });
+                inspect(node);
+                const preview = previewFormula(node.expression, {
+                    ...(0, connected_document_1.documentDataContext)(d, databases),
+                    ...Object.fromEntries((0, connected_document_1.evaluateDocument)(d, (0, connected_document_1.documentDataContext)(d, databases))
+                        .filter((v) => !v.error)
+                        .map((v) => [v.name, v.value ?? null])),
+                });
+                node.value = preview.value;
+                node.valueType = preview.type;
+                node.valueError = preview.error;
+            }
+            for (const child of n.content ?? [])
+                rich(child);
+        };
+        if (b.rich)
+            rich(b.rich);
+    }
+    for (const action of d.actions) {
+        const form = action.form ? blocks.find((b) => b.id === action.form) : undefined, fields = form ? inputs(form, form.id) : undefined;
+        const expressions = [];
+        if (action.disabled)
+            expressions.push(['disabled', action.disabled]);
+        action.operations.forEach((op, index) => {
+            if (op.kind === 'set-property' && op.expression)
+                expressions.push([index + ':' + op.property, op.expression]);
+            if (op.kind === 'create-row' || op.kind === 'update-row')
+                for (const [id, source] of Object.entries(op.expressions ?? {}))
+                    expressions.push([index + ':' + id, source]);
+        });
+        for (const [key, source] of expressions) {
+            const n = basic('action:' + action.id + ':' + key, action.label + ' / ' + key, 'action', {
+                expression: source,
+            });
+            inspect(n, { fields, row: action.target, inputScope: action.id });
+        }
+    }
+    for (const [path, db] of Object.entries(databases))
+        for (const p of db.properties) {
+            const node = nodes.get(colId(path, p.id));
+            if (p.type === 'formula')
+                inspect(node, { db: path });
+            if (p.type === 'rollup') {
+                const relation = db.properties.find((t) => t.id === p.relation && t.type === 'relation');
+                if (!relation?.database)
+                    node.issues.push('Missing relation definition.');
+                else {
+                    node.dependencies.push(colId(path, relation.id));
+                    if (!databases[relation.database])
+                        node.issues.push('Missing related database: ' + relation.database);
+                    else if (p.aggregate === 'count')
+                        node.dependencies.push('database:' + relation.database);
+                    else if (p.target &&
+                        databases[relation.database].properties.some((t) => t.id === p.target))
+                        node.dependencies.push(colId(relation.database, p.target));
+                    else
+                        node.issues.push('Missing rollup target column.');
+                }
+            }
+        }
+    const values = (0, connected_document_1.evaluateDocument)(d, (0, connected_document_1.documentDataContext)(d, databases));
+    for (const value of values) {
+        const b = pageFormula.get(value.name);
+        if (!b)
+            continue;
+        const node = nodes.get('formula:' + d.id + ':' + b.id);
+        if (value.error)
+            node.valueError = value.error;
+        else {
+            node.value = value.value;
+            node.valueType = (0, exports.formulaValueType)(value.value ?? null);
+        }
+    }
+    const cycles = [], seenCycles = new Set(), state = new Map();
+    for (const root of nodes.keys()) {
+        if (state.get(root))
+            continue;
+        const stack = [{ id: root, next: 0 }], path = [], active = new Map();
+        while (stack.length) {
+            const frame = stack[stack.length - 1];
+            if (!state.get(frame.id)) {
+                state.set(frame.id, 1);
+                active.set(frame.id, path.length);
+                path.push(frame.id);
+            }
+            const deps = nodes.get(frame.id).dependencies;
+            if (frame.next >= deps.length) {
+                state.set(frame.id, 2);
+                active.delete(frame.id);
+                path.pop();
+                stack.pop();
+                continue;
+            }
+            const next = deps[frame.next++];
+            if (!nodes.has(next))
+                continue;
+            if (state.get(next) === 1) {
+                const cycle = path.slice(active.get(next) ?? 0).concat(next), key = [...new Set(cycle)].sort().join('|');
+                if (!seenCycles.has(key)) {
+                    seenCycles.add(key);
+                    cycles.push(cycle);
+                }
+                continue;
+            }
+            if (!state.get(next))
+                stack.push({ id: next, next: 0 });
+        }
+    }
+    for (const cycle of cycles)
+        for (const id of new Set(cycle))
+            nodes.get(id).issues.push('Circular dependency.');
+    return {
+        version: 1,
+        nodes: [...nodes.values()],
+        cycles,
+        clock: {
+            used: [...nodes.values()].some((n) => n.inspection?.clock),
+            refresh: 'minute',
+            policy: 'Clock-based page formulas refresh on UTC minute boundaries; query/preview results use the request snapshot.',
+        },
+        limits: { maxNodes: MAX, maxSourceCharacters: 1_000_000 },
+    };
+}
+function formulaCompletions(d, databases) {
+    const names = new Set([
+        ...Object.keys(d.properties),
+        ...(0, connected_document_1.evaluateDocument)(d, (0, connected_document_1.documentDataContext)(d, databases)).map((v) => v.name),
+    ]);
+    for (const [alias, path] of Object.entries(d.bindings)) {
+        names.add(alias + '.Count');
+        const db = databases[path];
+        for (const p of db?.properties ?? []) {
+            names.add(alias + '.' + p.id);
+            names.add(alias + '.' + p.name);
+            if (alias === 'parent') {
+                names.add('Row.' + p.id);
+                names.add('Row.' + p.name);
+            }
+        }
+    }
+    const walk = (list) => {
+        for (const b of list) {
+            if (b.type === 'form')
+                for (const c of b.children ?? [])
+                    if (c.type === 'control')
+                        names.add('Input.' + (c.property ?? c.id));
+            walk(b.children ?? []);
+        }
+    };
+    walk(d.blocks);
+    return [
+        ...[...names]
+            .sort()
+            .map((name) => ({
+            label: name,
+            insert: 'prop(' + JSON.stringify(name) + ')',
+            kind: 'property',
+        })),
+        ...formula_1.FORMULA_FUNCTIONS.map((name) => ({
+            label: name + '()',
+            insert: name + '(',
+            kind: 'function',
+        })),
+    ];
+}
+/** Inspect a database with its related sources using the same graph engine as native pages. */
+function inspectDatabaseDependencies(path, databases) {
+    if (!databases[path])
+        throw Error('Database not found: ' + path);
+    return inspectDocumentDependencies({
+        version: 1,
+        kind: 'mindspace-document',
+        id: 'database-inspector',
+        title: databases[path].name,
+        properties: {},
+        blocks: [],
+        bindings: { source: path },
+        actions: [],
+        components: [],
+    }, databases);
+}
+
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

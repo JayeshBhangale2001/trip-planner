@@ -1,5 +1,5 @@
 import { parseComponentTemplate } from './component-template';
-import { formula, formatFormula, type FormulaValue } from './formula';
+import { formula, formulaClockNow, formatFormula, type FormulaValue } from './formula';
 import {
   parseDatabase,
   serializeDatabase,
@@ -257,7 +257,10 @@ function validateRich(value: unknown): void {
     'codeBlock',
     'hardBreak',
     'horizontalRule',
+    'inlineFormula',
+    'inlineButton',
   ];
+  const atomIds = new Set<string>();
   const attrs = (v: unknown) =>
     record(v) &&
     Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x));
@@ -284,6 +287,28 @@ function validateRich(value: unknown): void {
         ))
     )
       throw Error('Invalid text formatting.');
+    if (n['type'] === 'inlineFormula' || n['type'] === 'inlineButton') {
+      const a = n['attrs'];
+      if (
+        !record(a) ||
+        !safeKey(a['id']) ||
+        atomIds.has(a['id']) ||
+        n['content'] !== undefined ||
+        n['text'] !== undefined
+      )
+        throw Error('Invalid inline atom ID/content.');
+      atomIds.add(a['id']);
+      if (
+        n['type'] === 'inlineFormula' &&
+        (typeof a['expression'] !== 'string' || a['expression'].length > 4000)
+      )
+        throw Error('Invalid inline formula.');
+      if (
+        n['type'] === 'inlineButton' &&
+        (!safeKey(a['action']) || (a['label'] !== undefined && typeof a['label'] !== 'string'))
+      )
+        throw Error('Invalid inline button.');
+    }
     if (n['content'] !== undefined) {
       if (!Array.isArray(n['content'])) throw Error('Invalid text content.');
       for (const child of n['content']) walk(child, depth + 1);
@@ -524,6 +549,7 @@ export function documentContext(
   input: Record<string, FormulaValue> = {},
   extra: Record<string, FormulaValue> = {},
 ): (name: string) => FormulaValue {
+  const now = formulaClockNow();
   const cache = new Map<string, FormulaValue>(),
     stack = new Set<string>();
   const resolve = (name: string): FormulaValue => {
@@ -543,7 +569,7 @@ export function documentContext(
     if (block) {
       stack.add(name);
       try {
-        const result = formula(block.expression ?? '', { property: resolve });
+        const result = formula(block.expression ?? '', { property: resolve, now });
         cache.set(name, result);
         return result;
       } finally {
@@ -657,7 +683,8 @@ export function runDocumentAction(
     input = result.values;
   }
   const resolve = documentContext(d, input, documentDataContext(d, databases));
-  if (a.disabled && formula(a.disabled, { property: resolve })) throw Error('Action is disabled.');
+  if (a.disabled && formula(a.disabled, { property: resolve, now: formulaClockNow() }))
+    throw Error('Action is disabled.');
   if (!a.target) {
     const current = parseDocument(targetSource);
     if ((current.receipts ?? []).includes(key)) return targetSource;
@@ -738,7 +765,13 @@ export function runDocumentAction(
 export function documentMarkdown(d: ConnectedDocument): string {
   const resolve = documentContext(d);
   const render = (b: DocumentBlock): string => {
-    const text = b.text ?? '';
+    const richText = (n: RichNode): string =>
+      n.type === 'inlineFormula'
+        ? '{{= ' + String(n.attrs?.['expression'] ?? '') + ' }}'
+        : n.type === 'inlineButton'
+          ? '[Action: ' + String(n.attrs?.['label'] || n.attrs?.['action'] || '') + ']'
+          : (n.text ?? (n.content ?? []).map(richText).join(n.type === 'doc' ? '\n' : ''));
+    const text = b.rich ? richText(b.rich) : (b.text ?? '');
     switch (b.type) {
       case 'heading':
         return '#'.repeat(b.level ?? 2) + ' ' + text;
@@ -754,7 +787,9 @@ export function documentMarkdown(d: ConnectedDocument): string {
         return '[' + text + '](' + (b.url ?? '') + ')';
       case 'formula':
         try {
-          return formatFormula(formula(b.expression ?? '', { property: resolve }));
+          return formatFormula(
+            formula(b.expression ?? '', { property: resolve, now: formulaClockNow() }),
+          );
         } catch {
           return '[Formula error]';
         }
@@ -793,8 +828,12 @@ export function documentBlockState(
   const property = documentContext(d, input, extra);
   try {
     return {
-      visible: b.visibleWhen ? !!formula(b.visibleWhen, { property }) : true,
-      disabled: b.disabledWhen ? !!formula(b.disabledWhen, { property }) : false,
+      visible: b.visibleWhen
+        ? !!formula(b.visibleWhen, { property, now: formulaClockNow() })
+        : true,
+      disabled: b.disabledWhen
+        ? !!formula(b.disabledWhen, { property, now: formulaClockNow() })
+        : false,
     };
   } catch (e) {
     return { visible: false, disabled: true, error: 'Condition: ' + (e as Error).message };
@@ -876,6 +915,7 @@ export function validateControlValue(
   if (b.validate) {
     try {
       const valid = formula(b.validate, {
+        now: formulaClockNow(),
         property: documentContext(
           d,
           { ...input, [name]: value },
@@ -953,6 +993,7 @@ export function filterConnectedRows(
       rows: rows.filter(
         (row) =>
           !!formula(expression, {
+            now: formulaClockNow(),
             property: (name) => {
               if (name === 'Row.id') return row.id;
               if (name.startsWith('Row.')) {

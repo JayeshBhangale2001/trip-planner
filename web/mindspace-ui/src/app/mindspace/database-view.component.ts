@@ -1,3 +1,4 @@
+import { CalculationClockService } from './calculation-clock.service';
 import { DatabaseButtonComponent } from './database-button.component';
 import { RichCellComponent } from './rich-cell.component';
 import { newDocument, serializeDocument, isDocumentPath, filterConnectedRows } from './lib/connected-document';
@@ -45,7 +46,7 @@ import {
   type PropertyType,
   type ViewType,
 } from './lib/database';
-import { formula, formatFormula, type FormulaValue } from './lib/formula';
+import { formula, formatFormula, inspectFormula, FORMULA_FUNCTIONS, type FormulaValue } from './lib/formula';
 import { dirname, joinPath, isImagePath } from './lib/paths';
 
 @Component({
@@ -61,6 +62,7 @@ export class DatabaseViewComponent {
   readonly rowFilter=input('');readonly filterValues=input<Record<string,FormulaValue>>({});
   readonly openLink = output<{ target: string; path?: string }>();
   protected readonly vault = inject(VaultService);
+  private readonly clock = inject(CalculationClockService);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   protected readonly db = signal<Database | null>(null);
   protected readonly error = signal('');
@@ -77,6 +79,12 @@ export class DatabaseViewComponent {
   protected readonly propertyType = signal<PropertyType>('text');
   protected readonly rollRelation = signal('');
   protected readonly formulaDraft = signal('');
+  protected readonly formulaFunctions=FORMULA_FUNCTIONS;
+  protected readonly formulaInspection=computed(()=>inspectFormula(this.formulaDraft()));
+  protected readonly formulaDependencies=computed(()=>this.formulaInspection().dependencies.map(d=>d.name).join(', '));
+  protected insertFormulaReference(event:Event):void {const select=event.target as HTMLSelectElement,source=select.value;if(!source)return;const textarea=this.host.nativeElement.querySelector<HTMLTextAreaElement>('textarea[name="formula"]');if(!textarea)return;const start=textarea.selectionStart,end=textarea.selectionEnd;const next=textarea.value.slice(0,start)+source+textarea.value.slice(end);this.formulaDraft.set(next);textarea.value=next;textarea.focus();textarea.setSelectionRange(start+source.length,start+source.length);select.value='';}
+  protected formulaPropertyReference(name:string):string{return 'prop('+JSON.stringify(name)+')';}
+
   protected readonly rollTargets = computed(() => {
     const p = this.db()?.properties.find((p) => p.id === this.rollRelation());
     return p ? (this.relatedDb(p)?.properties ?? []) : [];
@@ -90,6 +98,7 @@ export class DatabaseViewComponent {
     try {
       return formatFormula(
         formula(source, {
+          now:new Date(this.clock.minute()),
           property: (name) => {
             const p = db.properties.find((p) => p.name === name);
             if (!p) throw Error(`Unknown property: ${name}`);
@@ -131,13 +140,14 @@ export class DatabaseViewComponent {
   protected readonly evaluator = computed(() => {
     this.db();
     const texts = this.vault.texts();
+    const now = new Date(this.clock.minute());
     return databaseEvaluator((path) => {
       try {
         return parseDatabase(texts.get(path) ?? '');
       } catch {
         return null;
       }
-    });
+    }, now);
   });
   protected readonly filteredView = computed(() => {
     const db = this.db(),
