@@ -13,8 +13,8 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | ID | Milestone | Dependencies | Status |
 |---|---|---|---|
 | M0 | Core connected pages, reading/link fixes, table layouts, Community grid, rich cells, scoped components, native maps and MCP | — | Complete: PR #26 merged |
-| M1 | Advanced controls, forms and connected view bindings | M0 | Implemented; local gates passed, CI/review pending |
-| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Planned |
+| M1 | Advanced controls, forms and connected view bindings | M0 | Implemented: PR #27; local gates + GitHub checks/APK passed, review pending |
+| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core implemented on feat/formula-diagnostics: 415 unit / 97 backend / 116 browser / 48 production checks passed; CI/review pending; targeted invalidation remains open |
 | M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Planned |
 | M4 | Stable document/file/row references and vault index | M3 | Planned |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
@@ -38,11 +38,13 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 
 ## M2 — formula tooling
 
-- [ ] Shared formula inspection returns dependency edges, stable IDs, inferred result/error, cycles, missing references and operation limits. Include nested blocks and computed database/rollup inputs.
-- [ ] Formula editor provides completion for properties, binding aliases, stable column IDs, controls, current/parent row and supported functions; readable type/position errors and preview use the actual evaluator.
+- [x] Shared formula inspection returns dependency edges, stable IDs, inferred result/error, cycles, missing references and operation limits. Include nested blocks and computed database/rollup inputs.
+- [x] Formula editor provides completion for properties, binding aliases, stable column IDs, controls, current/parent row and supported functions; readable type/position errors and preview use the actual evaluator.
 - [ ] Dependency inspector navigates to referenced blocks/columns and explains stale/missing values. Recompute subscriptions use dependency identities; clock-based functions have an explicit refresh policy.
-- [ ] Inline formula atoms and inline actions in rich text retain stable IDs, survive undo/export/import and respect Read/permissions. Markdown inline fields continue working.
+- [x] Inline formula atoms and inline actions in rich text retain stable IDs, survive undo/export/import and respect Read/permissions. Markdown inline fields continue working.
 - Gate: multi-hop page/table/parent formulas update together; cycles do not freeze the page; same diagnosis/result through UI and MCP.
+- Implemented inspector source navigation, UTC-minute refresh and read-only MCP reports. Fine-grained invalidation by stable dependency identity remains open and will connect to M4’s durable index; current subscriptions recompute the affected mounted page/database from source changes. Component-template dependency introspection and cross-file identities also remain follow-up work.
+- Inline atoms preserve authoritative native JSON/clipboard/undo; portable Markdown import/promotion is explicitly M3. Database editor offers property/function insertion and static diagnostics. Native block settings offer keyboard completion and typed previews.
 
 ## M3 — explicit migration and portable export
 
@@ -116,3 +118,8 @@ For each milestone record: implemented tasks, PR/commit, validation commands/res
 
 - M0: merged PR #26, commit `4916679`; 369 unit, 89 backend, 100 browser and 32 production-browser checks; Android workflow 44908009315 passed. Core examples and exact limitations: ../connected-documents/README.md.
 - M1: branch `feat/advanced-connected-documents`; implemented with 387 unit, 93 backend, 108 complete browser and 40 production-browser checks passing. Eight new browser scenarios cover desktop/mobile record IDs, shared filters, form validation/hidden drafts and failed database drafts across filter changes. MCP catalog: 73 tools. CI/review remain release gates. Guide: ../connected-documents/ADVANCED-CONTROLS.md.
+
+## Latest delivery evidence
+
+- M1 / PR #27 / `8c5f3b4`: 387 unit, 93 backend, 108 browser and 40 production-browser checks passed. GitHub run `44918851110` completed checks and Android APK assembly successfully. Open for review.
+- M2 core / `feat/formula-diagnostics`: 415 unit, 97 backend, 116 full browser and 48 production-browser checks passed. Eight new desktop/360×800 scenarios cover actual previews, completions, read-mode inline actions, retained IDs, undo/redo and midnight refresh with zero writes. Node-view tests verify clipboard identity and permission refresh without updates. Three new read-only tools bring the real MCP catalog to 76. Screenshots: `docs/screenshots/formula-inspector-{desktop,mobile}.png`. Fine-grained invalidation/component-template inspection remain explicit follow-ups above.

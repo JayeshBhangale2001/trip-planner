@@ -102,3 +102,5 @@ The examples and screenshots contain synthetic data. The browser suite exercises
 Component authoring retains up to five prior sources. Instances can pin a retained version or disable rendering from block settings. Normal page undo preserves retry receipts. Failed document saves expose Retry, Download draft JSON and an explicitly confirmed reload, so recovery does not depend on copying text out of a broken editor.
 
 Advanced control types, conditional forms and page-driven view filters are documented in [Advanced controls](ADVANCED-CONTROLS.md). `validate_document_form` and `query_document_view` expose their shared behaviour through MCP.
+
+Formula authoring, dependency inspection, clock policy and inline atoms: [FORMULAS.md](FORMULAS.md).

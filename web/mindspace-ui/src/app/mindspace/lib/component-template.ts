@@ -1,4 +1,4 @@
-import { formula, formatFormula, type FormulaValue } from './formula';
+import { formula, formulaClockNow, formatFormula, type FormulaValue } from './formula';
 /** Restricted JSX: no JavaScript execution, imports, loops, event code or DOM access. */
 export interface TemplateNode {
   tag?: string;
@@ -121,7 +121,7 @@ export function templateValue(
   expression: string,
   property: (name: string) => FormulaValue,
 ): string {
-  return formatFormula(formula(expression, { property }));
+  return formatFormula(formula(expression, { property, now: formulaClockNow() }));
 }
 export function componentUrl(value: string, image = false): string {
   return /^(https?:\/\/)/i.test(value) || (image && /^blob:/i.test(value)) ? value : '';

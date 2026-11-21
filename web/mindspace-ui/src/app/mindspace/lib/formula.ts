@@ -4,11 +4,13 @@ export interface FormulaContext {
   property: (name: string) => FormulaValue;
   now?: Date;
 }
-type Expr =
+export type FormulaExpression = (
   | { kind: 'variable'; name: string }
   | { kind: 'value'; value: FormulaValue }
-  | { kind: 'call'; name: string; args: Expr[] }
-  | { kind: 'op'; name: string; args: Expr[] };
+  | { kind: 'call'; name: string; args: FormulaExpression[] }
+  | { kind: 'op'; name: string; args: FormulaExpression[] }
+) & { position?: number };
+type Expr = FormulaExpression;
 const precedence: Record<string, number> = {
   or: 1,
   '||': 1,
@@ -27,28 +29,48 @@ const precedence: Record<string, number> = {
   '%': 6,
   '^': 7,
 };
-export function formula(source: string, context: FormulaContext): FormulaValue {
+export class FormulaSyntaxError extends Error {
+  constructor(
+    message: string,
+    readonly position: number,
+  ) {
+    super(message);
+    this.name = 'FormulaSyntaxError';
+  }
+}
+export function parseFormula(source: string): FormulaExpression {
   if (source.length > 4000) throw Error('Formula exceeds 4000 characters');
   const tokens: string[] = [];
-  let rest = source.trim().replace(/^=/, '').trim();
+  const raw = source.replace(/^\s*=?\s*/, '');
+  let rest = raw.trimEnd(),
+    position = source.length - raw.length;
+  const positions: number[] = [];
   while (rest) {
     const match =
       /^(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\d+(?:\.\d*)?|\.\d+)|[A-Za-z_][\w]*|==|!=|>=|<=|&&|\|\||[+\-*/%^!<>()\[\],?:])/.exec(
         rest,
       );
-    if (!match) throw Error(`Unexpected syntax near ${rest.slice(0, 16)}`);
+    if (!match)
+      throw new FormulaSyntaxError(`Unexpected syntax near ${rest.slice(0, 16)}`, position);
     tokens.push(match[0]);
-    rest = rest.slice(match[0].length).trimStart();
+    positions.push(position);
+    const next = rest.slice(match[0].length);
+    position += match[0].length + next.length - next.trimStart().length;
+    rest = next.trimStart();
     if (tokens.length > 512) throw Error('Formula is too complex');
   }
   let cursor = 0;
+  const fail = (message: string, index = cursor): never => {
+    throw new FormulaSyntaxError(message, positions[index] ?? source.length);
+  };
   const take = (s: string) => {
-    if (tokens[cursor++] !== s) throw Error(`Expected ${s}`);
+    if (tokens[cursor++] !== s) fail(`Expected ${s}`, cursor - 1);
   };
   const expression = (min = 0, depth = 0): Expr => {
     if (depth > 40) throw Error('Formula nesting limit reached');
-    const token = tokens[cursor++];
-    if (!token) throw Error('Expected a value');
+    const start = cursor,
+      token = tokens[cursor++];
+    if (!token) throw new FormulaSyntaxError('Expected a value', source.length);
     let left: Expr;
     if (['-', '+', '!', 'not'].includes(token))
       left = { kind: 'op', name: `u${token}`, args: [expression(8, depth + 1)] };
@@ -56,7 +78,7 @@ export function formula(source: string, context: FormulaContext): FormulaValue {
       left = expression(0, depth + 1);
       take(')');
     } else if (token === '[') {
-      const args: Expr[] = [];
+      const args: FormulaExpression[] = [];
       if (tokens[cursor] !== ']') {
         do {
           args.push(expression(0, depth + 1));
@@ -71,7 +93,7 @@ export function formula(source: string, context: FormulaContext): FormulaValue {
           ? JSON.parse(token)
           : token.slice(1, -1).replace(/\\(['\\])/g, '$1');
       } catch {
-        throw Error('Invalid quoted string');
+        throw new FormulaSyntaxError('Invalid quoted string', positions[start] ?? source.length);
       }
       left = { kind: 'value', value };
     } else if (/^[\d.]/.test(token)) left = { kind: 'value', value: Number(token) };
@@ -80,9 +102,9 @@ export function formula(source: string, context: FormulaContext): FormulaValue {
     else if (['current', 'index'].includes(token) && tokens[cursor] !== '(')
       left = { kind: 'variable', name: token };
     else if (/^[A-Za-z_]/.test(token)) {
-      if (tokens[cursor] !== '(') throw Error(`Use prop("${token}") to reference a field`);
+      if (tokens[cursor] !== '(') fail(`Use prop("${token}") to reference a field`, start);
       cursor++;
-      const args: Expr[] = [];
+      const args: FormulaExpression[] = [];
       if (tokens[cursor] !== ')') {
         do {
           args.push(expression(0, depth + 1));
@@ -90,7 +112,8 @@ export function formula(source: string, context: FormulaContext): FormulaValue {
       }
       take(')');
       left = { kind: 'call', name: token, args };
-    } else throw Error(`Unexpected ${token}`);
+    } else throw new FormulaSyntaxError(`Unexpected ${token}`, positions[start] ?? source.length);
+    left = { ...left, position: positions[start] ?? 0 };
     while (cursor < tokens.length && (precedence[tokens[cursor]!] ?? -1) >= min) {
       const name = tokens[cursor++]!,
         p = precedence[name]!;
@@ -105,7 +128,11 @@ export function formula(source: string, context: FormulaContext): FormulaValue {
     return left;
   };
   const ast = expression();
-  if (cursor !== tokens.length) throw Error(`Unexpected ${tokens[cursor]}`);
+  if (cursor !== tokens.length) fail(`Unexpected ${tokens[cursor]}`);
+  return ast;
+}
+export function formula(source: string, context: FormulaContext): FormulaValue {
+  const ast = parseFormula(source);
   let steps = 0;
   let binding: { current: FormulaValue; index: number } | null = null;
   const evaluate = (node: Expr): FormulaValue => {
@@ -308,3 +335,123 @@ export function formatFormula(value: FormulaValue): string {
       ? ''
       : String(value);
 }
+
+/** Shared completion catalog; no separate parser or regex-based dependency guessing. */
+export const FORMULA_FUNCTIONS = [
+  'prop',
+  'if',
+  'ifs',
+  'and',
+  'or',
+  'not',
+  'empty',
+  'format',
+  'toNumber',
+  'concat',
+  'lower',
+  'upper',
+  'trim',
+  'length',
+  'contains',
+  'startsWith',
+  'endsWith',
+  'substring',
+  'slice',
+  'replace',
+  'replaceAll',
+  'split',
+  'join',
+  'list',
+  'unique',
+  'reverse',
+  'flat',
+  'sort',
+  'first',
+  'last',
+  'at',
+  'sum',
+  'mean',
+  'average',
+  'min',
+  'max',
+  'abs',
+  'ceil',
+  'floor',
+  'sqrt',
+  'round',
+  'pow',
+  'now',
+  'today',
+  'parseDate',
+  'timestamp',
+  'fromTimestamp',
+  'year',
+  'month',
+  'day',
+  'date',
+  'formatDate',
+  'dateAdd',
+  'dateSubtract',
+  'dateBetween',
+  'map',
+  'filter',
+  'find',
+  'some',
+  'every',
+] as const;
+export interface FormulaInspection {
+  syntaxValid: boolean;
+  dependencies: { name: string; position: number }[];
+  dynamicDependencies: boolean;
+  functions: string[];
+  unknownFunctions: string[];
+  clock: boolean;
+  error?: string;
+  position?: number;
+}
+export function inspectFormula(source: string): FormulaInspection {
+  const base: FormulaInspection = {
+    syntaxValid: true,
+    dependencies: [],
+    dynamicDependencies: false,
+    functions: [],
+    unknownFunctions: [],
+    clock: false,
+  };
+  try {
+    const tree = parseFormula(source),
+      calls = new Set<string>(),
+      deps = new Map<string, number>();
+    const walk = (node: FormulaExpression): void => {
+      if (node.kind === 'value' || node.kind === 'variable') return;
+      if (node.kind === 'call') {
+        calls.add(node.name);
+        if (node.name === 'prop') {
+          const key = node.args[0];
+          if (key?.kind === 'value' && typeof key.value === 'string')
+            deps.set(key.value, node.position ?? 0);
+          else base.dynamicDependencies = true;
+        }
+      }
+      node.args.forEach(walk);
+    };
+    walk(tree);
+    base.dependencies = [...deps].map(([name, position]) => ({ name, position }));
+    base.functions = [...calls].sort();
+    base.unknownFunctions = base.functions.filter(
+      (name) => !FORMULA_FUNCTIONS.includes(name as (typeof FORMULA_FUNCTIONS)[number]),
+    );
+    base.clock = calls.has('now') || calls.has('today');
+    return base;
+  } catch (error) {
+    return {
+      ...base,
+      syntaxValid: false,
+      error: (error as Error).message,
+      position: error instanceof FormulaSyntaxError ? error.position : undefined,
+    };
+  }
+}
+
+/** Document/database clock snapshot; callers can still supply an explicit precise context.now. */
+export const formulaClockNow = () => new Date(Math.floor(Date.now() / 60000) * 60000);

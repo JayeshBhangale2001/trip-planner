@@ -358,4 +358,139 @@
   }
 }
 
-.component-card{display:flex;flex-direction:column;align-items:flex-start;gap:12px;}
+.component-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.formula-editor {
+  position: relative;
+  margin: 12px 0;
+}
+.formula-editor textarea {
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  min-height: 88px;
+}
+.formula-editor small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.formula-completions {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px;
+}
+.formula-completions button {
+  text-align: left;
+  border: 0;
+}
+.formula-completions [aria-selected='true'] {
+  background: var(--accent-soft);
+}
+.formula-preview {
+  padding: 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.formula-inspector > section {
+  position: fixed;
+  z-index: 90;
+  inset: 8vh max(24px, 10vw);
+  background: var(--stage);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 20px;
+  overflow: auto;
+}
+.formula-inspector header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.dependency-layout {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) 2fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+.dependency-layout nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 55vh;
+  overflow: auto;
+}
+.dependency-layout button {
+  text-align: left;
+}
+.dependency-layout article {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dependency-layout article button {
+  margin: 4px;
+}
+.dependency-layout code {
+  white-space: pre-wrap;
+}
+@media (max-width: 767px) {
+  .formula-inspector > section {
+    inset: 12px;
+    padding: 14px;
+  }
+  .dependency-layout {
+    grid-template-columns: 1fr;
+  }
+  .dependency-layout nav {
+    max-height: 180px;
+  }
+}
+
+.inline-document-atom {
+  display: inline-block;
+  vertical-align: baseline;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 2px 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  background: var(--surface-hover, #292929);
+  color: inherit;
+  font-size: inherit;
+}
+.inline-document-atom[data-error] {
+  color: #ef8d8d;
+}
+.inlineButton {
+  cursor: pointer;
+  border: 1px solid var(--border, #555);
+}
+.inlineButton:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.inline-atom-tools {
+  font: 13px sans-serif;
+  margin: 4px 0;
+}
+.inline-atom-tools[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inline-atom-tools input,
+.inline-atom-tools select {
+  max-width: 100%;
+}

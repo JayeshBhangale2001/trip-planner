@@ -1,4 +1,4 @@
-import { formula, formatFormula, type FormulaValue } from './formula';
+import { formula, formulaClockNow, formatFormula, type FormulaValue } from './formula';
 export type PropertyType =
   | 'document'
   | 'button'
@@ -323,7 +323,7 @@ export interface Cell {
   value: FormulaValue;
   error?: string;
 }
-export function databaseEvaluator(lookup: (path: string) => Database | null) {
+export function databaseEvaluator(lookup: (path: string) => Database | null, now:Date=formulaClockNow()) {
   const cache = new Map<string, Cell>(),
     visiting = new Set<string>();
   const cell = (path: string, db: Database, row: DbRow, propertyId: string, depth = 0): Cell => {
@@ -339,7 +339,7 @@ export function databaseEvaluator(lookup: (path: string) => Database | null) {
       let value: FormulaValue;
       if (p.type === 'created' || p.type === 'updated' || p.type === 'id') value = row[p.type];
       else if (p.type === 'formula')
-        value = formula(p.formula ?? '', {
+        value = formula(p.formula ?? '', {now,
           property: (name) => {
             const target = db.properties.find((t) => t.name === name);
             if (!target) throw Error(`Unknown property: ${name}`);

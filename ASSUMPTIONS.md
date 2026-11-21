@@ -250,3 +250,10 @@ Canvas features:
 - `docs/plans/IMPLEMENTATION-MASTER.md` is the only forward implementation ledger; historical design/status notes link to it. Advanced work proceeds in dependency order without repeatedly asking routine implementation questions.
 - M1 conditions/input constraints are presentation/form contracts, not substitutes for vault authorization or universal database-property constraints. Form-bound actions enforce rules through shared UI/backend/MCP validation. Hidden and disabled inputs are omitted from execution; drafts remain in the active form.
 - Embedded views update their filter inputs in place to retain unsaved cell drafts and save errors. Page filters never overwrite saved shared views.
+
+## Formula tooling follow-up
+
+- Native formula previews use a UTC minute clock; waking a suspended tab catches up without writing. Existing ordinary Markdown inline fields retain their behavior. This does not create automatic actions.
+- Static diagnostics include all literal references in every branch. Dynamic property names are flagged rather than guessed. First-row database previews are examples, not whole-column type proofs.
+- Inline buttons reuse declared actions; form-bound actions remain form submissions. Native JSON is the authoritative round-trip format; Markdown carries expression/action markers until the explicit M3 conversion work.
+- PR #27 remains open for owner review; the earlier merge instruction was fulfilled by merging PR #26. Further milestones are stacked reviewable changes.

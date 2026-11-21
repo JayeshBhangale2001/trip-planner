@@ -1,3 +1,4 @@
+import { CalculationClockService } from './calculation-clock.service';
 import { resolveVaultLink } from './lib/note-navigation';
 import {
   AfterViewInit,
@@ -59,6 +60,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
   readonly readonly = input(false);
   readonly openLink = output<{ target: string }>();
   private readonly vault = inject(VaultService);
+  private readonly clock = inject(CalculationClockService);
   private readonly app = inject(ApplicationRef);
   private readonly injector = inject(EnvironmentInjector);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('surface');
@@ -114,6 +116,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
     });
     effect(() => {
       this.document();
+      this.clock.minute();
       this.readonly();
       this.vault.texts();
       this.vault.urls();

@@ -1,3 +1,5 @@
+import { inlineDocumentAtoms, type InlineAtomRuntime } from './inline-document-atoms';
+import { FormulaEditor, FormulaInspector } from './formula-tools.react';
 import * as React from 'react';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -20,7 +22,7 @@ import {
   type BlockType,
   type RichNode,
 } from './lib/connected-document';
-import { formula, formatFormula, type FormulaValue } from './lib/formula';
+import { formula, formulaClockNow, formatFormula, type FormulaValue } from './lib/formula';
 import {
   parseComponentTemplate,
   templateValue,
@@ -127,6 +129,7 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
       'div',
       { className: 'document-toolbar' },
       h('span', { role: 'status' }, props.status),
+      h(FormulaInspector, { props }),
       h(
         'button',
         {
@@ -279,7 +282,9 @@ function RichText({
   onChange,
   onSlash,
   open,
+  props,
 }: {
+  props: DocumentSurfaceProps;
   block: DocumentBlock;
   readonly: boolean;
   onChange: (text: string, rich: RichNode) => void;
@@ -290,11 +295,56 @@ function RichText({
     editor = React.useRef<Editor | null>(null),
     callbacks = React.useRef({ onChange, onSlash });
   callbacks.current = { onChange, onSlash };
+  const refreshers = React.useRef(new Set<() => void>()),
+    runtime = React.useRef<InlineAtomRuntime>(null!),
+    [inlineSource, setInlineSource] = React.useState(''),
+    [inlineAction, setInlineAction] = React.useState(''),
+    [atomError, setAtomError] = React.useState('');
+  runtime.current = {
+    property: documentContext(props.document, {}, props.context),
+    actionState: (id) => {
+      const action = props.document.actions.find((a) => a.id === id);
+      if (!action)
+        return { label: 'Missing action', disabled: true, hint: 'Action no longer exists' };
+      let disabled = !props.writable || props.busy || !!action.form;
+      let hint = action.form ? 'Submit this action through its form' : undefined;
+      try {
+        if (
+          action.disabled &&
+          formula(action.disabled, { property: runtime.current.property, now: formulaClockNow() })
+        )
+          disabled = true;
+      } catch (e) {
+        disabled = true;
+        hint = (e as Error).message;
+      }
+      return { label: action.label, disabled, hint };
+    },
+    action: async (id) => {
+      try {
+        const action = props.document.actions.find((a) => a.id === id);
+        if (!action) throw Error('Action not found');
+        const trash = action.operations.some((op) => op.kind.startsWith('trash-'));
+        if (trash && !confirm('Move these items to recoverable trash?')) return;
+        await props.run(id, {}, trash);
+        setAtomError('');
+      } catch (e) {
+        setAtomError((e as Error).message);
+      }
+    },
+  };
+  React.useEffect(() => {
+    for (const refresh of refreshers.current) refresh();
+  });
+
   React.useEffect(() => {
     if (!host.current) return;
     const e = new Editor({
       element: host.current,
-      extensions: [StarterKit.configure({ link: { openOnClick: false } })],
+      extensions: [
+        StarterKit.configure({ link: { openOnClick: false } }),
+        ...inlineDocumentAtoms(() => runtime.current, refreshers.current),
+      ],
       editable: !readonly,
       content: block.rich ?? {
         type: 'doc',
@@ -339,18 +389,85 @@ function RichText({
     if (JSON.stringify(e.getJSON()) !== JSON.stringify(content))
       e.commands.setContent(content, { emitUpdate: false });
   }, [block.rich, block.text]);
-  return h('div', {
-    className: 'block-rich-text',
-    ref: host,
-    onClick: (event: React.MouseEvent) => {
-      const link = (event.target as Element).closest('a[href]');
-      if (link) {
-        event.preventDefault();
-        const target = link.getAttribute('href');
-        if (target) open(target);
-      }
-    },
-  });
+  const insertAtom = (type: 'inlineFormula' | 'inlineButton') => {
+    const attrs =
+      type === 'inlineFormula'
+        ? { expression: inlineSource }
+        : {
+            action: inlineAction,
+            label: props.document.actions.find((a) => a.id === inlineAction)?.label ?? '',
+          };
+    editor.current
+      ?.chain()
+      .focus()
+      .insertContent({ type, attrs: { id: crypto.randomUUID(), ...attrs } })
+      .run();
+  };
+  return h(
+    'div',
+    { className: 'rich-text-container' },
+    !readonly &&
+      h(
+        'details',
+        { className: 'inline-atom-tools' },
+        h('summary', null, 'Inline formula / button'),
+        h(
+          'label',
+          null,
+          'Inline formula expression',
+          h('input', {
+            'aria-label': 'Inline formula expression',
+            value: inlineSource,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setInlineSource(e.target.value),
+          }),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            disabled: !inlineSource.trim(),
+            onClick: () => insertAtom('inlineFormula'),
+          },
+          'Insert inline formula',
+        ),
+        h(
+          'label',
+          null,
+          'Inline action',
+          h(
+            'select',
+            {
+              'aria-label': 'Inline action',
+              value: inlineAction,
+              onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                setInlineAction(e.target.value),
+            },
+            h('option', { value: '' }, 'Choose action'),
+            props.document.actions
+              .filter((a) => !a.form)
+              .map((a) => h('option', { key: a.id, value: a.id }, a.label)),
+          ),
+        ),
+        h(
+          'button',
+          { type: 'button', disabled: !inlineAction, onClick: () => insertAtom('inlineButton') },
+          'Insert inline button',
+        ),
+      ),
+    atomError && h('p', { role: 'alert' }, atomError),
+    h('div', {
+      className: 'block-rich-text',
+      ref: host,
+      onClick: (event: React.MouseEvent) => {
+        const link = (event.target as Element).closest('a[href]');
+        if (link) {
+          event.preventDefault();
+          const target = link.getAttribute('href');
+          if (target) open(target);
+        }
+      },
+    }),
+  );
 }
 function Block({
   block: b,
@@ -401,6 +518,7 @@ function Block({
               set({ checked: e.target.checked }),
           }),
         h(RichText, {
+          props,
           block: b,
           readonly: props.readonly,
           onChange: (text, rich) => set({ text, rich }),
@@ -412,7 +530,9 @@ function Block({
     case 'formula': {
       let value: string;
       try {
-        value = formatFormula(formula(b.expression ?? '', { property: resolve }));
+        value = formatFormula(
+          formula(b.expression ?? '', { property: resolve, now: formulaClockNow() }),
+        );
       } catch (e) {
         value = '⚠ ' + (e as Error).message;
       }
@@ -725,6 +845,7 @@ function ActionButton({
   try {
     if (a?.disabled)
       disabled ||= !!formula(a.disabled, {
+        now: formulaClockNow(),
         property: documentContext(props.document, input, props.context),
       });
   } catch {
@@ -1173,21 +1294,32 @@ function BlockSettings({
     label: string,
     multiline = false,
   ) =>
-    h(
-      'label',
-      { key },
-      label,
-      h(multiline ? 'textarea' : 'input', {
-        'aria-label': label,
-        value: b[key] ?? '',
-        onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-          set({
-            ...b,
-            [key]:
-              ['minDate', 'maxDate'].includes(key) && !e.target.value ? undefined : e.target.value,
+    ['expression', 'validate', 'visibleWhen', 'disabledWhen', 'filter'].includes(key)
+      ? h(FormulaEditor, {
+          key,
+          label,
+          value: b[key] ?? '',
+          onChange: (value) => set({ ...b, [key]: value }),
+          props,
+          rowBinding: key === 'filter' ? b.binding : undefined,
+        })
+      : h(
+          'label',
+          { key },
+          label,
+          h(multiline ? 'textarea' : 'input', {
+            'aria-label': label,
+            value: b[key] ?? '',
+            onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+              set({
+                ...b,
+                [key]:
+                  ['minDate', 'maxDate'].includes(key) && !e.target.value
+                    ? undefined
+                    : e.target.value,
+              }),
           }),
-      }),
-    );
+        );
   const choose = (
     key: 'binding' | 'action' | 'component',
     label: string,

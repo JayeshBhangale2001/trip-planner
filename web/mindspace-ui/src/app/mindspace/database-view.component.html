@@ -687,7 +687,7 @@
               >Formula<textarea
                 name="formula"
                 placeholder='prop("Price") * prop("Quantity")'
-                [value]="property()?.formula || ''"
+                [value]="formulaDraft()"
                 (input)="formulaDraft.set(text($event))"
                 [disabled]="blocked()"
               ></textarea>
@@ -695,6 +695,11 @@
             <p class="hint">
               Preview (first record): <output>{{ formulaPreview() }}</output>
             </p>
+            <label>Insert reference or function<select aria-label="Insert formula reference" (change)="insertFormulaReference($event)" [disabled]="blocked()"><option value="">Choose…</option><optgroup label="Properties">@for (p of db()?.properties || []; track p.id) {<option [value]="formulaPropertyReference(p.name)">{{p.name}}</option>}</optgroup><optgroup label="Functions">@for (f of formulaFunctions; track f) {<option [value]="f+'('">{{f}}()</option>}</optgroup></select></label>
+            <p class="hint">Dependencies: {{formulaDependencies() || 'none'}} @if (formulaInspection().dynamicDependencies) { · dynamic reference }</p>
+            @if (!formulaInspection().syntaxValid) {<p role="alert">{{formulaInspection().error}} · character {{(formulaInspection().position || 0)+1}}</p>}
+            @if (formulaInspection().unknownFunctions.length) {<p role="alert">Unknown functions: {{formulaInspection().unknownFunctions.join(', ')}}</p>}
+
           }
           @if (propertyType() === 'relation') {
             <label
