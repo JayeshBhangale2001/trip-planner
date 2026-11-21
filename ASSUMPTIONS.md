@@ -257,3 +257,11 @@ Canvas features:
 - Static diagnostics include all literal references in every branch. Dynamic property names are flagged rather than guessed. First-row database previews are examples, not whole-column type proofs.
 - Inline buttons reuse declared actions; form-bound actions remain form submissions. Native JSON is the authoritative round-trip format; Markdown carries expression/action markers until the explicit M3 conversion work.
 - PR #27 remains open for owner review; the earlier merge instruction was fulfilled by merging PR #26. Further milestones are stacked reviewable changes.
+
+## Explicit Markdown promotion and export
+
+- Promotion creates a new native page and preserves the source note. An immutable provenance snapshot supports download/recovery; it is not a synchronization link. Unknown HTML/diagrams stay inert/recoverable with notices.
+- A stale source or existing target is rejected. Interrupted responses can be checked against the preview identity and source snapshot before opening a recovered copy; unrelated pages are never overwritten. Source revision checks describe the copied snapshot, not a cross-file transaction.
+- Full native JSON is the lossless interactive format. Portable Markdown/HTML exports carry a manifest and attachment references; full vault export includes the attachment bytes. Inline actions never execute during export/import.
+- Browser locks protect local filesystem promotion from cooperating browser sessions, while external desktop editors remain outside that lock. Browsers without file locks reject local filesystem promotion. Durable transactions/idempotent batch receipts remain M5.
+- PR #28 passed GitHub checks and Android assembly and remains open for review. M3 continues on a separate stacked branch.

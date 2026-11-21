@@ -1,3 +1,4 @@
+import {MarkdownPromotionComponent} from './markdown-promotion.component';
 import { isDocumentPath } from './lib/connected-document';
 import { Component, input, output } from '@angular/core';
 import { isMarkdownPath, isCanvasPath, isDrawingPath, isMapPath } from './lib/paths';
@@ -15,6 +16,7 @@ export function editableFile(path: string): boolean {
 }
 @Component({
   selector: 'app-file-mode',
+  imports:[MarkdownPromotionComponent],
   template: `<div class="file-mode" role="group" aria-label="File mode">
     <button
       type="button"
@@ -47,6 +49,7 @@ export function editableFile(path: string): boolean {
         </button>
       }
     }
+    @if(markdown(path()) && writable()){<app-markdown-promotion [path]="path()" (opened)="open.emit($event)" />}
   </div>`,
   styles: `
     :host {
@@ -56,6 +59,7 @@ export function editableFile(path: string): boolean {
     }
     .file-mode {
       display: flex;
+      flex-wrap:wrap;
       gap: 4px;
       padding: 6px 16px;
       border-bottom: 1px solid var(--line);
@@ -97,6 +101,7 @@ export class FileModeComponent {
   readonly mode = input<FileMode>('read');
   readonly writable = input(true);
   readonly change = output<FileMode>();
+  readonly open=output<string>();
   protected readonly markdown = isMarkdownPath;
   protected readonly editableFile = editableFile;
 }

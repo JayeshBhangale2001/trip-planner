@@ -1,7 +1,9 @@
+import {portableDocument} from './portable-document';
 import { parseComponentTemplate } from './component-template';
 import { formula, formulaClockNow, formatFormula, type FormulaValue } from './formula';
 import {
   parseDatabase,
+  safeVaultPath,
   serializeDatabase,
   databaseEvaluator,
   visibleRows,
@@ -34,7 +36,7 @@ export type BlockType = (typeof BLOCK_TYPES)[number];
 export interface RichNode {
   type: string;
   text?: string;
-  attrs?: Record<string, string | number | boolean | null>;
+  attrs?: Record<string, string | number | boolean | null | number[]>;
   marks?: { type: string; attrs?: Record<string, string | number | boolean | null> }[];
   content?: RichNode[];
 }
@@ -46,6 +48,7 @@ export interface DocumentBlock {
   children?: DocumentBlock[];
   level?: number;
   checked?: boolean;
+  collapsed?: boolean;
   property?: string;
   expression?: string;
   control?:
@@ -110,6 +113,7 @@ export interface ComponentDefinition {
   previous?: { version: number; source: string }[];
 }
 export interface ConnectedDocument {
+  provenance?: {format:'markdown';path:string;source:string;revision?:number};
   version: 1;
   kind: 'mindspace-document';
   id: string;
@@ -204,6 +208,7 @@ export function validateBlock(block: unknown): asserts block is DocumentBlock {
       ].includes(b['control'] as string)
     )
       throw Error('Invalid control type.');
+    if(b['collapsed']!==undefined&&typeof b['collapsed']!=='boolean')throw Error('Invalid toggle state.');
     if (b['required'] !== undefined && typeof b['required'] !== 'boolean')
       throw Error('Invalid required rule.');
     for (const key of ['min', 'max', 'step'])
@@ -257,13 +262,17 @@ function validateRich(value: unknown): void {
     'codeBlock',
     'hardBreak',
     'horizontalRule',
+    'table',
+    'tableRow',
+    'tableCell',
+    'tableHeader',
     'inlineFormula',
     'inlineButton',
   ];
   const atomIds = new Set<string>();
   const attrs = (v: unknown) =>
     record(v) &&
-    Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x));
+    Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x) || Array.isArray(x)&&x.length<=200&&x.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=10000));
   function walk(n: unknown, depth: number): void {
     if (
       !record(n) ||
@@ -386,6 +395,7 @@ export function parseDocument(source: string): ConnectedDocument {
     d.components.length > 100
   )
     throw Error('Invalid Mindspace document (expected version 1).');
+  if(d.provenance!==undefined&&(!record(d.provenance)||d.provenance.format!=='markdown'||typeof d.provenance.path!=='string'||!safeVaultPath(d.provenance.path)||typeof d.provenance.source!=='string'||d.provenance.source.length>200_000||d.provenance.revision!==undefined&&(!Number.isSafeInteger(d.provenance.revision)||d.provenance.revision<1)))throw Error('Invalid source provenance.');
   const ids = new Set<string>();
   let count = 0;
   const visit = (b: DocumentBlock) => {
@@ -762,58 +772,7 @@ export function runDocumentAction(
   db.actionReceipts = [...(db.actionReceipts ?? []), key].slice(-100);
   return serializeDatabase(parseDatabase(serializeDatabase(db)));
 }
-export function documentMarkdown(d: ConnectedDocument): string {
-  const resolve = documentContext(d);
-  const render = (b: DocumentBlock): string => {
-    const richText = (n: RichNode): string =>
-      n.type === 'inlineFormula'
-        ? '{{= ' + String(n.attrs?.['expression'] ?? '') + ' }}'
-        : n.type === 'inlineButton'
-          ? '[Action: ' + String(n.attrs?.['label'] || n.attrs?.['action'] || '') + ']'
-          : (n.text ?? (n.content ?? []).map(richText).join(n.type === 'doc' ? '\n' : ''));
-    const text = b.rich ? richText(b.rich) : (b.text ?? '');
-    switch (b.type) {
-      case 'heading':
-        return '#'.repeat(b.level ?? 2) + ' ' + text;
-      case 'bullet':
-        return '- ' + text;
-      case 'task':
-        return '- [' + (b.checked ? 'x' : ' ') + '] ' + text;
-      case 'divider':
-        return '---';
-      case 'image':
-        return '![' + text + '](' + (b.url ?? '') + ')';
-      case 'link':
-        return '[' + text + '](' + (b.url ?? '') + ')';
-      case 'formula':
-        try {
-          return formatFormula(
-            formula(b.expression ?? '', { property: resolve, now: formulaClockNow() }),
-          );
-        } catch {
-          return '[Formula error]';
-        }
-      case 'paragraph':
-      case 'callout':
-      case 'toggle':
-        return text;
-      default:
-        return '[' + b.type + ': ' + (text || b.binding || b.property || b.id) + ']';
-    }
-  };
-  return (
-    '# ' +
-    d.title +
-    '\n\n' +
-    d.blocks
-      .map(function walk(b): string {
-        return render(b) + (b.children?.length ? '\n\n' + b.children.map(walk).join('\n\n') : '');
-      })
-      .join('\n\n') +
-    '\n'
-  );
-}
-
+export function documentMarkdown(d:ConnectedDocument,extra:Record<string,FormulaValue>={}):string{return portableDocument(d,documentContext(d,{},extra)).markdown;}
 export function validControlDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value + 'T00:00:00Z');

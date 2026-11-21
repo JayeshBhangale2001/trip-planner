@@ -104,3 +104,5 @@ Component authoring retains up to five prior sources. Instances can pin a retain
 Advanced control types, conditional forms and page-driven view filters are documented in [Advanced controls](ADVANCED-CONTROLS.md). `validate_document_form` and `query_document_view` expose their shared behaviour through MCP.
 
 Formula authoring, dependency inspection, clock policy and inline atoms: [FORMULAS.md](FORMULAS.md).
+
+Explicit Markdown promotion, original-source recovery and portable exports: [PROMOTION-AND-EXPORT.md](PROMOTION-AND-EXPORT.md).

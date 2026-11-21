@@ -13,6 +13,7 @@ export interface VaultDriver {
   list(): Promise<VaultFile[]>;
   read(path: string): Promise<Uint8Array>;
   write(path: string, data: Uint8Array): Promise<void>;
+  create?(path:string,data:Uint8Array):Promise<void>;
   remove(path: string): Promise<void>;
   move(from: string, to: string): Promise<void>;
   mkdir(path: string): Promise<void>;
@@ -42,6 +43,14 @@ export class MemoryDriver implements VaultDriver {
     const data = this.files.get(path);
     if (!data) throw new Error(`Missing file: ${path}`);
     return data;
+  }
+
+  async create(path: string, data: Uint8Array): Promise<void> {
+    this.assertWritable();
+    const normal = normalizePath(path);
+    if (this.files.has(normal) || this.folders.has(normal))
+      throw Error('Destination already exists. Choose a new path.');
+    await this.write(normal, data);
   }
 
   async write(path: string, data: Uint8Array): Promise<void> {
@@ -124,6 +133,20 @@ export class FileSystemDriver implements VaultDriver {
   async read(path: string): Promise<Uint8Array> {
     const file = await (await this.fileHandle(path, false)).getFile();
     return new Uint8Array(await file.arrayBuffer());
+  }
+
+  async create(path: string, data: Uint8Array): Promise<void> {
+    if (!navigator.locks)
+      throw Error('Safe create-only promotion requires browser file locks. Use a server vault.');
+    await navigator.locks.request('mindspace-create:' + this.name + ':' + path, async () => {
+      try {
+        await this.read(path);
+        throw Error('Destination already exists. Choose a new path.');
+      } catch (e) {
+        if (!(e instanceof DOMException) || e.name !== 'NotFoundError') throw e;
+      }
+      await this.write(path, data);
+    });
   }
 
   async write(path: string, data: Uint8Array): Promise<void> {

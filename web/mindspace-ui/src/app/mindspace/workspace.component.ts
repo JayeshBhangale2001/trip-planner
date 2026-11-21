@@ -216,7 +216,7 @@ interface ToastNote {
                           </div>
                         }
                       </header>
-                  <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" />
+                  <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" />
                   @if (isDocumentPath(file.path)) {
                     <div class="pane-body" style="overflow:auto"><app-connected-document [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openFile($event.target)" /></div>
                   } @else if (isDatabasePath(file.path)) {

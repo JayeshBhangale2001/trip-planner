@@ -202,7 +202,7 @@ export class VaultApi {
 
   async content<T>(route:string, body?:unknown, method='POST'):Promise<T> {
     const response=await this.send('/api/'+route,body===undefined?{}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(!response.ok)throw new VaultRequestError(response.status,'The source or map changed. Preview again before saving.');
+    if(!response.ok){let detail='The source or map changed. Preview again before saving.';try{const problem=await response.json() as {title?:string};if(problem.title)detail=problem.title;}catch{}throw new VaultRequestError(response.status,detail);}
     return response.json() as Promise<T>;
   }
 
