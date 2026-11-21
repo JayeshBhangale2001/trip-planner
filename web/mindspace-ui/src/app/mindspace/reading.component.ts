@@ -1,3 +1,5 @@
+import { readTableLayouts } from './lib/document-table-layout';
+import { splitFrontmatter } from './lib/frontmatter';
 import { mountDatabase } from './database-mount';
 import { isDatabasePath } from './lib/database';
 import {
@@ -155,6 +157,8 @@ export class ReadingComponent {
             ),
           );
       }
+      const layouts=readTableLayouts(splitFrontmatter(text).body).layouts;
+      this.host.nativeElement.querySelectorAll<HTMLTableElement>('.reading > table, .reading > .table-scroll > table').forEach((table,index)=>{const l=layouts[index];if(!l)return;table.style.tableLayout='fixed';table.style.width='max-content';table.style.maxWidth='none';table.style.whiteSpace=l.wrap?'normal':'nowrap';let rowIndex=0;table.querySelectorAll('tr').forEach(row=>{const r=rowIndex++;if(l.heights[r])row.style.height=l.heights[r]+'px';row.querySelectorAll<HTMLElement>('td,th').forEach((cell,c)=>{const width=l.widths[r]?.[c]?.[0];if(width){cell.style.width=width+'px';cell.style.minWidth=width+'px';}cell.style.overflowWrap='anywhere';});});});
       void renderMermaid(this.host.nativeElement as HTMLElement);
     }, 0);
     if (!focus) return;

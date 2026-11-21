@@ -200,3 +200,24 @@ it('round-trips inline formulas and database embeds as source rather than result
   setPageContent(e, saved);
   expect(pageMarkdown(e, '')).toBe(saved);
 });
+
+it.each(['|', '\\|'])('keeps wiki aliases and directions in their table cells (%s)', pipe => {
+  const source = `| Place | Km | Route |\n|---|---:|---|\n| [[India/Places/Leh.md${pipe}Leh]] | 256 | [Directions](https://www.google.com/maps/dir/?api=1) |`;
+  const e = open(source);
+  const cells = e.getJSON().content![0]!.content![1]!.content!;
+  expect(cells).toHaveLength(3);
+  expect(cells[0]!.content![0]!.content![0]!.attrs?.['source']).toBe('[[India/Places/Leh.md|Leh]]');
+  expect(cells[1]!.content![0]!.content![0]!.text).toBe('256');
+  expect(e.getHTML()).toContain('Directions');
+  const saved = e.getMarkdown();
+  setPageContent(e, saved);
+  expect(e.getMarkdown()).toBe(saved);
+  expect(e.getJSON().content![0]!.content![1]!.content).toHaveLength(3);
+  e.commands.insertContent(source, {contentType:'markdown'});
+  expect(e.getJSON().content!.filter(n=>n.type==='table')).toHaveLength(2);
+});
+
+describe('portable document table presentation',()=>{
+ it('retains resized cells and row heights across Markdown save and reopen',()=>{const e=open('| Name | Cost |\n|---|---|\n| Trip | 50 |');const tr=e.state.tr;e.state.doc.descendants((n,pos)=>{if(n.type.name==='tableCell'||n.type.name==='tableHeader')tr.setNodeMarkup(pos,undefined,{...n.attrs,colwidth:[240]});if(n.type.name==='tableRow')tr.setNodeMarkup(pos,undefined,{...n.attrs,layoutHeight:90});});e.view.dispatch(tr);const saved=pageMarkdown(e,'');expect(saved).toContain('<!--mindspace:table-layout:');expect(saved).toContain('| Name');setPageContent(e,saved);const widths:number[][]=[];e.state.doc.descendants(n=>{if(n.type.name==='tableCell')widths.push(n.attrs['colwidth']);});expect(widths[0]).toEqual([240]);expect(pageMarkdown(e,'')).toBe(saved);});
+ it('leaves normal GFM tables unchanged without explicit layout settings',()=>{const e=open('| A | B |\n|---|---|\n| x | y |');expect(pageMarkdown(e,'')).not.toContain('mindspace:table-layout');});
+});

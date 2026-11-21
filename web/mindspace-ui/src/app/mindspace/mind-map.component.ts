@@ -182,8 +182,8 @@ const ROOT_COLOR = '#8b909a';
       (wheel)="wheel($event)"
     >
       <div class="mind-dock">
-        <button type="button" class="view-control" [disabled]="mapBusy()" (click)="saveMap()">
-          {{ saveLabel() }}</button><app-ai-map [path]="path()" /><span
+        <button type="button" class="view-control" [disabled]="readonly() || mapBusy()" (click)="saveMap()">
+          {{ saveLabel() }}</button>@if (!readonly()) { <app-ai-map [path]="path()" /> }<span
           [attr.role]="mapError() ? 'alert' : 'status'"
           >{{ mapMessage() }}</span
         >
@@ -324,6 +324,8 @@ const ROOT_COLOR = '#8b909a';
 })
 export class MindMapComponent implements OnDestroy {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
+  private readonly closeReadEditor = effect(() => { if (this.readonly()) this.editing.set(null); });
   readonly jumpToSource = input(false);
   readonly activate = output<MindActivation & { path: string }>();
 
@@ -431,7 +433,7 @@ export class MindMapComponent implements OnDestroy {
     this.mapBusy.set(true);
     this.mapError.set(false);
     try {
-      if (!this.vault.writable()) throw Error('This vault is read-only.');
+      if (this.readonly() || !this.vault.writable()) throw Error('This vault is read-only.');
       const files = Object.fromEntries(this.vault.texts());
       const source = this.path().endsWith('.mindmap.json')
         ? validateMapDocument(JSON.parse(this.vault.text(this.path()))).sourcePath
@@ -1066,6 +1068,7 @@ export class MindMapComponent implements OnDestroy {
   }
 
   private startEdit(id: string): void {
+    if (this.readonly() || !this.vault.writable()) return;
     const node = findMindNode(this.tree(), id);
     const map = this.mapEl()?.nativeElement;
     const nodeEl = map?.querySelector(`[data-id="${cssEscape(id)}"]`);
@@ -1152,7 +1155,7 @@ export class MindMapComponent implements OnDestroy {
       if (edit && node) this.startEdit(node.id);
       return;
     }
-    if (!this.vault.writable()) {
+    if (this.readonly() || !this.vault.writable()) {
       this.vault.error.set('This vault is read-only.');
       return;
     }

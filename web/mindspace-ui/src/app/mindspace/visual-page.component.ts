@@ -63,6 +63,7 @@ const PageTools = registerPlugin<{
 
 type Panel =
   | 'database-link'
+  | 'table-layout'
   | 'table'
   | 'style'
   | 'image'
@@ -727,6 +728,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       [
         'database-link',
         'style',
+        'table-layout',
         'table',
         'image',
         'attachment',
@@ -748,6 +750,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       ].includes(action)
     ) {
       if (action === 'image') this.number.set(400);
+      if (action === 'table-layout') {this.rows.set(0);this.number.set(180);this.openPanel('table-layout');this.value.set('wrap');return;}
       if (action === 'table') {
         this.number.set(3);
         this.rows.set(3);
@@ -920,7 +923,18 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     const panel = this.panel();
     const value = this.value().trim();
     this.error.set('');
-    if (panel === 'table') {
+    if (panel === 'table-layout') {
+      const e=this.engine;if(!e?.isActive('table')){this.error.set('Select a table cell first.');return;}
+      const $from=e.state.selection.$from;let tableDepth=$from.depth;while(tableDepth>0&&$from.node(tableDepth).type.name!=='table')tableDepth--;
+      if(!tableDepth)return;
+      const tr=e.state.tr;const table=$from.node(tableDepth),tablePos=$from.before(tableDepth);
+      tr.setNodeMarkup(tablePos,undefined,{...table.attrs,layoutWrap:this.value()!=='nowrap'});
+      let rowDepth=$from.depth;while(rowDepth>tableDepth&&$from.node(rowDepth).type.name!=='tableRow')rowDepth--;
+      if(rowDepth>tableDepth)tr.setNodeMarkup($from.before(rowDepth),undefined,{...$from.node(rowDepth).attrs,layoutHeight:this.rows()?Math.min(1200,Math.max(32,this.rows())):null});
+      let cellDepth=$from.depth;while(cellDepth>tableDepth&&!['tableCell','tableHeader'].includes($from.node(cellDepth).type.name))cellDepth--;
+      if(cellDepth>tableDepth){const cell=$from.node(cellDepth);tr.setNodeMarkup($from.before(cellDepth),undefined,{...cell.attrs,colwidth:this.number()?[Math.min(1200,Math.max(70,this.number()))]:null});}
+      e.view.dispatch(tr);this.publish(false);
+    } else if (panel === 'table') {
       this.chain()
         ?.insertTable({
           rows: Math.max(1, Math.min(30, this.rows())),

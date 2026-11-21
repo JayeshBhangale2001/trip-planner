@@ -164,6 +164,7 @@ test('opening connected apps flushes pending note edits first', async ({ page })
   });
   await page.goto('/');
   await signIn(page);
+  await page.getByTestId('file-mode-edit').click();
   const editor = page.getByTestId('visual-editor');
   await expect(editor).toBeVisible();
   await editor.focus();

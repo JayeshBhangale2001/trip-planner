@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "name": "Workout sets",
+  "properties": [
+    {
+      "id": "name",
+      "name": "Name",
+      "type": "title"
+    },
+    {
+      "id": "weight",
+      "name": "Weight",
+      "type": "number"
+    },
+    {
+      "id": "reps",
+      "name": "Reps",
+      "type": "number"
+    },
+    {
+      "id": "sets",
+      "name": "Sets",
+      "type": "number"
+    },
+    {
+      "id": "volume",
+      "name": "Volume",
+      "type": "formula",
+      "formula": "prop(\"Weight\") * prop(\"Reps\") * prop(\"Sets\")"
+    },
+    {
+      "id": "notes",
+      "name": "Session notes",
+      "type": "document"
+    }
+  ],
+  "rows": [
+    {
+      "id": "r0",
+      "values": {
+        "name": "Bench press",
+        "weight": 40,
+        "reps": 8,
+        "sets": 3
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    },
+    {
+      "id": "r1",
+      "values": {
+        "name": "Row",
+        "weight": 30,
+        "reps": 10,
+        "sets": 3
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    }
+  ],
+  "views": [
+    {
+      "id": "table",
+      "name": "Table",
+      "type": "table",
+      "filters": [],
+      "filterMode": "and",
+      "sorts": [],
+      "layout": {
+        "wrap": true,
+        "widths": {
+          "name": 260
+        },
+        "density": "comfortable"
+      }
+    }
+  ],
+  "templates": []
+}

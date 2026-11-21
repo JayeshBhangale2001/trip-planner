@@ -1,3 +1,6 @@
+import { ConnectedDocumentComponent } from './connected-document.component';
+import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
+import { FileModeComponent, type FileMode } from './file-mode.component';
 import { normalizeServerUrl } from './lib/server-config';
 import { FileViewComponent } from './file-view.component';
 import { AccountSignInComponent } from './account-sign-in.component';
@@ -41,7 +44,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -134,11 +137,14 @@ interface TreeRow {
             </section>
           } @else if (path(); as current) {
             <app-reminders [path]="current" />
-            @if (isDatabasePath(current)) {
-              <section class="page" data-testid="mobile-database"><app-database-view [path]="current" (openLink)="followLink($event)" /></section>
+            <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" />
+            @if (isDocumentPath(current)) {
+              <section class="page connected-mobile-page"><app-connected-document [path]="current" [readonly]="!editing()" (openLink)="followLink($event)" /></section>
+            } @else if (isDatabasePath(current)) {
+              <section class="page" data-testid="mobile-database"><app-database-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" /></section>
             } @else if (isCanvasPath(current)) {
               <section class="stage-screen" data-testid="mobile-canvas">
-                <app-canvas-view [path]="current" (openLink)="followLink($event)" />
+                <app-canvas-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" />
               </section>
             } @else {
               <article class="page" data-testid="mobile-editor">
@@ -149,27 +155,27 @@ interface TreeRow {
                   </div>
                 }
                 <div class="title-row">
-                  <input class="page-title" data-testid="page-title" aria-label="Title" [value]="label(current)" (change)="renameTitle($event)" />
+                  <input class="page-title" data-testid="page-title" aria-label="Title" [readonly]="!editing() || !vault.writable()" [value]="label(current)" (change)="renameTitle($event)" />
                   <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" (click)="toggleBookmark()"><app-icon name="star" /></button>
                 </div>
                 <div class="meta-actions">
-                  <button type="button" (click)="iconSheet.set(true)">{{ meta().icon ? 'Icon' : 'Add icon' }}</button>
-                  <button type="button" (click)="coverSheet.set(true)">{{ meta().cover ? 'Cover' : 'Add cover' }}</button>
-                  @if (editing()) { <button type="button" data-testid="done-editing" (click)="editing.set(false)">Done</button> }
+                  <button type="button" [disabled]="!editing() || !vault.writable()" (click)="iconSheet.set(true)">{{ meta().icon ? 'Icon' : 'Add icon' }}</button>
+                  <button type="button" [disabled]="!editing() || !vault.writable()" (click)="coverSheet.set(true)">{{ meta().cover ? 'Cover' : 'Add cover' }}</button>
+                  @if (editing()) { <button type="button" data-testid="done-editing" (click)="setFileMode('read')">Done</button> }
                 </div>
                 @if (isMarkdownPath(current)) {
-                  <app-properties [path]="current" />
+                  <app-properties [readonly]="!editing()" [path]="current" />
                 }
                 @if (editing() && isMarkdownPath(current)) {
-                  <app-editor [path]="current" [heading]="focusHeading()" mode="live" (openLink)="followLink($event)" />
+                  <app-editor [showModeBar]="false" [path]="current" [heading]="focusHeading()" [mode]="sourceMode() ? 'source' : 'live'" (openLink)="followLink($event)" />
                 } @else if (isMarkdownPath(current)) {
-                  <div class="read-surface" data-testid="note-body" (click)="startEdit($event)">
-                    <app-reading [path]="current" [heading]="focusHeading()" (openLink)="followLink($event)" />
+                  <div class="read-surface" data-testid="note-body">
+                    <app-reading [readonly]="true" [path]="current" [heading]="focusHeading()" (openLink)="followLink($event)" />
                   </div>
                 } @else if (isImagePath(current)) {
                   <app-image-view [path]="current" />
                 } @else {
-                  <app-file-view [path]="current" (openLink)="followLink($event)" />
+                  <app-file-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" />
                 }
               </article>
             }
@@ -219,6 +225,7 @@ interface TreeRow {
               <header><strong>New page</strong></header>
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
+              <button type="button" (click)="newConnectedDocument()">New connected page</button>
               <button type="button" (click)="newDatabase()">New database</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
@@ -365,6 +372,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly path = signal('');
   protected readonly mapPreview = signal<{ path: string; heading?: string } | null>(null);
   protected readonly editing = signal(false);
+  protected readonly sourceMode = signal(false);
   protected readonly drawer = signal(false);
   protected readonly expanded = signal<Set<string>>(new Set());
   protected readonly query = signal('');
@@ -386,6 +394,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly emojis = ['📝', '💡', '⭐', '📌', '🌱', '📚'];
   protected readonly focusHeading = signal<string | undefined>(undefined);
   protected readonly isCanvasPath = isCanvasPath;
+  protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDatabasePath = isDatabasePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isImagePath = isImagePath;
@@ -477,9 +486,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     this.edgeOrigin = 0;
   }
 
-  @HostListener('document:keydown.escape')
-  protected onEscape(): void {
-    this.closeTransient();
+  @HostListener('document:keydown.escape', ['$event'])
+  protected onEscape(event: Event): void {
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    this.closeTransient(false);
   }
 
   protected theme(): 'light' | 'dark' {
@@ -601,6 +611,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     this.mapPreview.set(null);
     this.remember(path);
     this.drawer.set(false);
+    this.sourceMode.set(false);
     this.editing.set(edit);
     void this.router.navigate(['/v', this.vault.name(), ...path.split('/')], { queryParams: { ...(edit ? { edit: '1' } : {}), ...(heading ? { heading } : {}) } });
   }
@@ -627,11 +638,18 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     else this.mapPreview.set({ path, heading });
   }
 
-  protected startEdit(event: MouseEvent): void {
-    const target = event.target;
-    if (target instanceof HTMLElement && target.closest('a, input, button, label, select, textarea, summary, app-database-view')) return;
-    this.editing.set(true);
-    setTimeout(() => this.editor()?.focus(), 40);
+  protected async setFileMode(mode: FileMode): Promise<void> {
+    if (mode === 'live' && !this.vault.writable()) return;
+    const path = this.path();
+    try {await this.vault.flushEditors(path);} catch(e) {this.formError.set((e as Error).message);this.vault.error.set(this.formError());return;}
+    if (this.vault.dirty(path) || this.vault.conflict()?.path === path) {
+      this.formError.set('Save or resolve pending changes before switching modes.');
+      this.vault.error.set(this.formError());
+      return;
+    }
+    this.sourceMode.set(mode === 'source');
+    this.editing.set(mode !== 'read');
+    void this.router.navigate([], {relativeTo:this.route,queryParams:{edit:mode === 'read' ? null : '1'},queryParamsHandling:'merge',replaceUrl:true});
   }
 
   protected format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
@@ -726,13 +744,18 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected async newDrawing():Promise<void> {
     const path=`Drawing ${crypto.randomUUID().slice(0,8)}.excalidraw`;
     await this.vault.createFile(path,JSON.stringify({type:'excalidraw',version:2,source:'Mindspace',elements:[],appState:{},files:{}}));
-    this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path);
+    this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path, true);
+  }
+  protected async newConnectedDocument(): Promise<void> {
+    const path=`Page ${crypto.randomUUID().slice(0,8)}.mindpage.json`;
+    await this.vault.createFile(path,serializeDocument(newDocument()));
+    this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path,true);
   }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
     await this.vault.createFile(path, serializeDatabase(newDatabase()));
     this.newSheet.set(false);
-    if (this.vault.filePaths().includes(path)) this.openPath(path);
+    if (this.vault.filePaths().includes(path)) this.openPath(path, true);
   }
 
   protected async switchVault(name: string): Promise<void> {
@@ -867,7 +890,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     });
   }
 
-  private closeTransient(): boolean {
+  private closeTransient(exitEditing = true): boolean {
     if (this.mapPreview()) {
       this.mapPreview.set(null);
       return true;
@@ -892,8 +915,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
       this.drawer.set(false);
       return true;
     }
-    if (this.editing()) {
-      this.editing.set(false);
+    if (exitEditing && this.editing()) {
+      void this.setFileMode('read');
       return true;
     }
     return false;

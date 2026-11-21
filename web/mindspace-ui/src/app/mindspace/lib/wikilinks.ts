@@ -1,3 +1,4 @@
+import { wikiTableRows } from './wiki-tables';
 import { basename, extname } from './paths';
 
 export interface WikiLink {
@@ -28,11 +29,12 @@ export function codeRanges(markdown: string): Array<[number, number]> {
 
 export function parseWikiLinks(markdown: string): WikiLink[] {
   const ranges = codeRanges(markdown);
+  const tables = wikiTableRows(markdown);
   const links: WikiLink[] = [];
   for (const match of markdown.matchAll(WIKI_PATTERN)) {
     const index = match.index ?? 0;
     if (ranges.some(([start, end]) => index >= start && index < end)) continue;
-    const parsed = parseWikiInner(match[2] ?? '', Boolean(match[1]));
+    const parsed = parseWikiInner(tables.some(([a,b]) => index >= a && index < b) ? (match[2] ?? '').replace(/\\\|/g, '|') : (match[2] ?? ''), Boolean(match[1]));
     if (!parsed) continue;
     links.push({ ...parsed, index, length: match[0].length });
   }

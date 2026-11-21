@@ -428,3 +428,34 @@ tfoot td {
   min-height: 34px;
   padding: 4px 8px;
 }
+
+
+.table-layout-menu > div { padding:12px; border:1px solid var(--line); border-radius:8px; max-width:540px; }
+.column-layout-row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+.column-layout-row > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.layout-table { table-layout:fixed; min-width:0; }
+.layout-table th,.layout-table td { min-width:0; max-width:none; position:relative; overflow-wrap:anywhere; }
+.layout-table th:first-child,.layout-table td:first-child { width:44px; min-width:44px; }
+.layout-table th button { white-space:normal; overflow-wrap:anywhere; padding-right:15px; }
+.layout-table td { vertical-align:top; }
+.layout-table .cell-text,.layout-table textarea { white-space:pre-wrap; overflow-wrap:anywhere; width:100%; box-sizing:border-box; }
+.layout-table textarea { field-sizing:content; resize:vertical; border:0; border-radius:0; background:transparent; color:var(--ink); font:inherit; padding:8px 9px; min-height:44px; }
+.layout-table.no-wrap .cell-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.layout-table.no-wrap th button { white-space:nowrap; overflow:hidden; }
+.layout-table[data-density=compact] td > output,.layout-table[data-density=compact] textarea { min-height:32px; padding-top:4px; padding-bottom:4px; }
+.layout-table[data-density=tall] td > output,.layout-table[data-density=tall] textarea { min-height:64px; padding-top:16px; }
+.column-resizer { position:absolute; right:0; top:0; bottom:0; width:8px; cursor:col-resize; touch-action:none; z-index:4; }
+.column-resizer:hover,.column-resizer:focus { background:var(--accent); outline:none; }
+.layout-table .pinned-column { position:sticky; z-index:2; background:var(--stage); box-shadow:1px 0 var(--line); }
+.cell-link { display:block; padding:8px; min-height:44px; overflow-wrap:anywhere; }
+.row-height-label { display:flex; gap:8px; align-items:center; }
+
+@media(max-width:767px) { .column-layout-row button { min-width:44px; min-height:44px; } }
+
+.database-form { max-width:560px; padding:24px; margin:20px auto; border:1px solid var(--line); border-radius:12px; }
+.database-form label { display:block; margin:16px 0; }
+.database-form input,.database-form select,.database-form button { min-height:44px; }
+
+.layout-table .cell-text {display:block;padding:8px 9px;}
+.layout-table[data-density=compact] .cell-text{min-height:32px;padding-top:4px;padding-bottom:4px;}
+.layout-table[data-density=tall] .cell-text{min-height:64px;padding-top:16px;}

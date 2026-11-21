@@ -119,6 +119,7 @@ async function setup(page: Page, mobile: boolean) {
     await page.goto('/');
     await expect(page.getByTestId('vault-switcher')).toContainText('Personal');
     await page.evaluate(url => { history.pushState({}, '', url); window.dispatchEvent(new PopStateEvent('popstate')); }, '/v/' + vault.name + '/' + path.split('/').map(encodeURIComponent).join('/'));
+    await page.getByTestId('file-mode-edit').click();
   };
   return { open, files, writes, settingsWrites, fail: () => (fail = true) };
 }

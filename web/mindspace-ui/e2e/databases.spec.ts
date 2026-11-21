@@ -126,6 +126,8 @@ async function openDb(page: Page, mobile: boolean) {
     await page.locator('[data-testid="tree-item"][data-path="Trips.database.json"]').click();
   else await page.getByRole('treeitem', { name: 'Note Trips.database.json', exact: true }).click();
   await expect(page.getByTestId('database-view')).toBeVisible();
+  const edit = page.getByTestId('file-mode-edit');
+  if(await edit.isEnabled()) await edit.click();
 }
 async function saved(page: Page) {
   await expect(page.getByTestId('database-view').locator('[role="status"]')).toHaveText('Saved');
@@ -235,6 +237,7 @@ test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ 
   dialog = page.getByRole('dialog', { name: 'Edit record' });
   await expect(dialog.getByLabel('Price', { exact: true })).toHaveValue('25');
   await dialog.getByRole('button', { name: 'Open page', exact: true }).click();
+  await page.getByTestId('file-mode-edit').click();
   await expect(page.getByTestId('visual-editor')).toContainText('Packing');
   const data = JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
   expect(data.rows[1]!.page).toMatch(/\.md$/);
@@ -285,8 +288,9 @@ test('inline calculations preserve source and update in visual and reading modes
   page,
 }) => {
   const f = await setup(page, false);
+  await page.getByTestId('file-mode-edit').click();
   await expect(page.getByTestId('visual-editor')).toContainText('Total: 50');
-  await page.locator('.page-mode-bar').getByRole('button', { name: 'Source', exact: true }).click();
+  await page.locator('.file-mode').getByRole('button', { name: 'Source', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Total: {{= prop("Total") }}');
   await page.getByRole('button', { name: 'Visual', exact: true }).click();
   await expect(page.getByTestId('visual-editor')).toContainText('Total: 50');
@@ -324,6 +328,7 @@ test('workspace switching isolates databases with the same paths', async ({ page
 
 test('linked database edits the same records without rewriting its parent', async ({ page }) => {
   const f = await setup(page, false);
+  await page.getByTestId('file-mode-edit').click();
   await page.getByRole('button', { name: 'Insert block', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search commands' }).fill('linked database');
   await page.getByRole('option', { name: /^Linked database/ }).click();
@@ -339,7 +344,7 @@ test('linked database edits the same records without rewriting its parent', asyn
   await expect
     .poll(() => f.vaults.get('Mindspace')!.get('Welcome.md') || '')
     .toContain('![[Trips.database.json]]');
-  await page.getByRole('button', { name: 'Reading view (Ctrl+E)', exact: true }).click();
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(page.locator('app-reading app-database-view')).toBeVisible();
   await expect(page.locator('app-reading tbody output')).toHaveText('66');
 });

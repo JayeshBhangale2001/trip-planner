@@ -1,3 +1,6 @@
+import { readTableLayouts, tableLayoutPrefix, type DocumentTableLayout } from './document-table-layout';
+import { Marked, Lexer } from 'marked';
+import { wikiTablePipes } from './wiki-tables';
 import {
   Editor,
   Extension,
@@ -10,7 +13,7 @@ import {
 import { isDatabasePath } from './database';
 import { parseWikiInner, resolveLinkTarget } from './wikilinks';
 import StarterKit from '@tiptap/starter-kit';
-import { Markdown } from '@tiptap/markdown';
+import { Markdown, type MarkdownExtensionOptions } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { TextStyleKit } from '@tiptap/extension-text-style';
@@ -38,7 +41,9 @@ export function frontmatterPrefix(text: string): string {
   return text.slice(0, text.length - body.length);
 }
 export function pageMarkdown(editor: Editor, prefix: string): string {
-  return prefix + editor.getMarkdown().trimEnd();
+  const layouts:DocumentTableLayout[]=[];
+  editor.state.doc.descendants(node=>{if(node.type.name!=='table')return;const widths:DocumentTableLayout['widths']=[],heights:DocumentTableLayout['heights']=[];node.forEach(row=>{const cells:DocumentTableLayout['widths'][number]=[];row.forEach(cell=>cells.push(cell.attrs['colwidth']??null));widths.push(cells);heights.push(row.attrs['layoutHeight']??null);});layouts.push({widths,heights,wrap:node.attrs['layoutWrap']!==false});return false;});
+  return prefix + tableLayoutPrefix(layouts) + editor.getMarkdown().trimEnd();
 }
 function rich(node: JSONContent): boolean {
   return (
@@ -50,7 +55,12 @@ function rich(node: JSONContent): boolean {
   );
 }
 
+class VaultTableLexer<ParserOutput = string, RendererOutput = string> extends Lexer<ParserOutput, RendererOutput> {
+  override lex(source: string) { return super.lex(wikiTablePipes(source, true)); }
+}
 export function pageExtensions(context: PageEditorContext = {}): Extensions {
+  const parser = new Marked({ gfm: true });
+  parser.Lexer = VaultTableLexer;
   let extensions: Extensions = [];
   const html = (node: JSONContent) =>
     sanitizeRichHtml(generateHTML({ type: 'doc', content: [node] }, extensions))
@@ -388,6 +398,13 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
       };
     },
   });
+  const TablePresentation = Extension.create({
+    name:'tablePresentation',
+    addGlobalAttributes(){return [
+      {types:['tableRow'],attributes:{layoutHeight:{default:null,renderHTML:attrs=>attrs['layoutHeight']?{style:'height:'+attrs['layoutHeight']+'px'}:{}}}},
+      {types:['table'],attributes:{layoutWrap:{default:true,renderHTML:attrs=>attrs['layoutWrap']===false?{'data-no-wrap':'true'}:{}}}},
+    ];},
+  });
   const PreservedHTML = Extension.create({ name: 'preservedHtml', addStorage: () => ({}) });
   extensions = [
     StarterKit.configure({
@@ -405,6 +422,7 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
           ? html(node)
           : `${'#'.repeat(node.attrs?.['level'] ?? 1)} ${h.renderChildren(node.content ?? [])}`,
     }),
+    TablePresentation,
     TableKit.configure({ table: { resizable: true, cellMinWidth: 70 } }),
     VaultImage,
     TextStyleKit,
@@ -423,12 +441,14 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
     Columns,
     Media,
     PreservedHTML,
-    Markdown,
+    Markdown.configure({ marked: parser as unknown as MarkdownExtensionOptions['marked'] }),
   ];
   return extensions;
 }
 /** Parse through an allowlisted HTML boundary; unknown Markdown atoms remain source nodes. */
 export function setPageContent(editor: Editor, source: string): void {
   const { body } = splitFrontmatter(source);
-  editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false });
+  const parsed=readTableLayouts(body);
+  editor.commands.setContent(parsed.body, { contentType: 'markdown', emitUpdate: false });
+  if(parsed.layouts.length){let index=0;const tr=editor.state.tr;editor.state.doc.descendants((node,pos)=>{if(node.type.name!=='table')return;const layout=parsed.layouts[index++];if(!layout)return false;tr.setNodeMarkup(pos,undefined,{...node.attrs,layoutWrap:layout.wrap});let rowIndex=0;node.forEach((row,rowOffset)=>{const r=rowIndex++;tr.setNodeMarkup(pos+1+rowOffset,undefined,{...row.attrs,layoutHeight:layout.heights[r]??null});let cellIndex=0;row.forEach((cell,cellOffset)=>{const width=layout.widths[r]?.[cellIndex++];if(width)tr.setNodeMarkup(pos+2+rowOffset+cellOffset,undefined,{...cell.attrs,colwidth:width});});});return false;});editor.view.dispatch(tr.setMeta('preventUpdate',true));}
 }

@@ -63,7 +63,8 @@
               "src/mobile.scss",
               "src/notion.scss",
               "node_modules/katex/dist/katex.min.css",
-              "node_modules/@excalidraw/excalidraw/dist/prod/index.css"
+              "node_modules/@excalidraw/excalidraw/dist/prod/index.css",
+              "node_modules/leaflet/dist/leaflet.css"
             ]
           },
           "configurations": {

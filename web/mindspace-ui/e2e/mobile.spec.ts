@@ -72,7 +72,7 @@ test.describe('phone layout', () => {
       await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
       await expect(page.getByTestId('page-title')).toHaveValue('Welcome');
-      await page.getByTestId('note-body').click({ position: { x: 24, y: 20 } });
+      await page.getByTestId('file-mode-edit').click();
       await expect(page.getByTestId('visual-editor')).toBeVisible();
       await page.getByTestId('visual-editor').focus();
       await page.keyboard.press('Control+End');
@@ -91,8 +91,8 @@ test.describe('phone layout', () => {
       await page.locator('[data-testid="tree-item"][data-path="Maps"]').click();
       await page.locator('[data-testid="tree-item"][data-path="Maps/Welcome.canvas"]').click();
       await expect(page.getByTestId('canvas-view')).toBeVisible();
-      await expect(page.getByTestId('canvas-edit-toggle')).toHaveText('Edit');
-      await page.getByTestId('canvas-edit-toggle').click();
+      await expect(page.getByTestId('file-mode-edit')).toHaveText('Edit');
+      await page.getByTestId('file-mode-edit').click();
       await expect(page.getByTestId('canvas-add')).toBeVisible();
       await expect(page.getByTestId('canvas-fit')).toBeVisible();
       await expect(page.getByTestId('canvas-minimap')).toBeVisible();

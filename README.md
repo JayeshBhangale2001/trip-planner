@@ -202,8 +202,13 @@ tests/Mindspace.Tests             vault tools, MCP, SPA fallback
 
 ### Workspace databases
 
-Vaults act as independent workspaces. Create databases from the ribbon, mobile **+**, or `/database`; embed them using `/linked database`. Includes seven saved view layouts, typed properties, record pages/templates, relations/rollups, formulas, CSV import/export, and Markdown inline calculated fields. See [database and formula guide](docs/DATABASES.md) for syntax, storage and supported limits.
+Vaults act as independent workspaces. Create databases from the ribbon, mobile **+**, or `/database`; embed them using `/linked database`. Includes eight saved view layouts, typed properties, record pages/templates, relations/rollups, formulas, CSV import/export, and Markdown inline calculated fields. See [database and formula guide](docs/DATABASES.md) for syntax, storage and supported limits.
 
 ### Pages and database interface
 
 The page editor and database views share a neutral document design on desktop and Capacitor, with light/dark themes, illustrated slash commands, block handles and record side peeks. See [the interface guide](docs/INTERFACE.md) for controls and screenshot regeneration.
+
+
+### Connected React documents
+
+Create a **connected page** on desktop or from the mobile New sheet. Native `.mindpage.json` pages support block writing, slash insertion, reactive formulas, controls, forms, buttons, rich database columns, declarative HTML and restricted JSX components. Synthetic India trip-builder and workout-logger examples are included in the Welcome vault. [Implementation and MCP guide](docs/connected-documents/README.md) · [Grid capability matrix](docs/connected-documents/GRID-CAPABILITIES.md).

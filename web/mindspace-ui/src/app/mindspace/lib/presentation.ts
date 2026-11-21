@@ -57,6 +57,7 @@ export function viewIcon(type: string): string {
   return (
     (
       {
+        form: 'file-text',
         table: 'table',
         board: 'columns',
         list: 'list',
@@ -105,5 +106,6 @@ export function statusTone(value: string): string {
 }
 
 export function displayPageName(path: string): string {
+  if(path.endsWith('.mindpage.json'))return path.slice(0,-14);
   return (path.split('/').at(-1) ?? path).replace(/\.(?:database\.json|md|canvas)$/i, '');
 }

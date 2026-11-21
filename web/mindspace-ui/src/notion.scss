@@ -1,3 +1,4 @@
+@use './connected-document';
 /* Shared document design system. Theme choices remain per-user. */
 :root,
 [data-theme='light'] {
@@ -1047,3 +1048,12 @@ app-database-view .db-dialog > header > button {flex:none;min-width:40px;min-hei
 .db-relation-summary span {background:var(--hover);border-radius:4px;padding:3px 6px;overflow-wrap:anywhere;}
 
 app-drawing-view .drawing-actions button {border:1px solid var(--line);border-radius:7px;padding:8px 12px;background:var(--card);color:var(--ink);font-size:13px;}
+
+/* Connected document shell: stable targets and remembered panel geometry. */
+.workspace .sidebar-toggle { flex:none; width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:0; color:var(--muted); background:var(--stage); }
+.workspace .sidebar-toggle:hover { background:var(--hover); }
+.workspace .sidebar-toggle:focus-visible,.workspace .splitter:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.workspace .splitter { width:8px; touch-action:none; }
+.sidebar-rail { width:56px; flex:none; display:flex; flex-direction:column; align-items:center; gap:4px; background:var(--panel); border-right:1px solid var(--line); }
+.sidebar-rail button { width:44px; height:44px; display:grid; place-items:center; border:0; background:transparent; color:var(--muted); }
+.sidebar-rail button:hover { background:var(--hover); }

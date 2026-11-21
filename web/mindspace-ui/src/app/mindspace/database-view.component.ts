@@ -1,3 +1,7 @@
+import { DatabaseButtonComponent } from './database-button.component';
+import { RichCellComponent } from './rich-cell.component';
+import { newDocument, serializeDocument, isDocumentPath } from './lib/connected-document';
+import { AgDatabaseGridComponent } from './ag-database-grid.component';
 import { RemindersComponent } from './reminders.component';
 import { IconComponent } from './icon.component';
 import { propertyIcon, viewIcon, statusTone } from './lib/presentation';
@@ -21,6 +25,7 @@ import {
   csvExport,
   databaseEvaluator,
   isDatabasePath,
+  newDatabase,
   newRow,
   newView,
   parseCell,
@@ -36,6 +41,7 @@ import {
   type DbProperty,
   type DbRow,
   type DbView,
+  type DbTableLayout,
   type PropertyType,
   type ViewType,
 } from './lib/database';
@@ -44,7 +50,7 @@ import { dirname, joinPath, isImagePath } from './lib/paths';
 
 @Component({
   selector: 'app-database-view',
-  imports: [RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
+  imports: [DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
 })
@@ -66,6 +72,7 @@ export class DatabaseViewComponent {
   protected readonly deleting = signal(false);
   protected readonly help = signal(false);
   protected readonly templateId = signal('');
+  protected readonly isDocumentPath = isDocumentPath;
   protected readonly propertyType = signal<PropertyType>('text');
   protected readonly rollRelation = signal('');
   protected readonly formulaDraft = signal('');
@@ -95,6 +102,11 @@ export class DatabaseViewComponent {
       return `⚠ ${(e as Error).message}`;
     }
   });
+  protected readonly formValues = signal<Record<string,string>>({});
+  protected readonly formStatus = signal('');
+  protected readonly formProperties = computed(() => this.properties().filter(p=>!calculated(p)&&!['button','document'].includes(p.type)));
+  protected setForm(id:string,value:string):void{this.formValues.update(all=>({...all,[id]:value}));}
+  protected async submitForm(event:Event):Promise<void>{event.preventDefault();if(!this.vault.writable()||this.saving()||this.retry())return;const db=this.db();if(!db)return;try{const row=newRow(db);for(const p of this.formProperties())row.values[p.id]=parseCell(p,this.formValues()[p.id]??'');const title=db.properties.find(p=>p.type==='title')!;if(!formatFormula(row.values[title.id]??null).trim())throw Error('A record name is required.');const next=structuredClone(db);next.rows.push(row);parseDatabase(serializeDatabase(next));const source=serializeDatabase(next);this.saving.set(true);await this.vault.writeText(this.path(),source,'database-form');if(this.vault.text(this.path())!==source)throw Error('Could not submit. Your inputs are retained.');this.db.set(next);this.lastSource=source;this.formValues.set({});this.formStatus.set('Record created');}catch(e){this.formStatus.set((e as Error).message);}finally{this.saving.set(false);}}
   protected readonly month = signal(new Date().toISOString().slice(0, 7));
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
@@ -107,9 +119,14 @@ export class DatabaseViewComponent {
   protected readonly view = computed(
     () => this.db()?.views.find((v) => v.id === this.activeView()) ?? this.db()?.views[0],
   );
-  protected readonly properties = computed(
-    () => this.db()?.properties.filter((p) => !this.view()?.hidden?.includes(p.id)) ?? [],
-  );
+  protected readonly personalLayouts = signal<Record<string, DbTableLayout>>({});
+  protected readonly layout = computed(() => this.personalLayouts()[this.path() + ':' + this.view()?.id] ?? this.view()?.layout ?? {});
+  protected readonly properties = computed(() => {
+    const props = this.db()?.properties.filter(p => !this.view()?.hidden?.includes(p.id)) ?? [];
+    const order = this.layout().order ?? props.map(p => p.id);
+    const pinned = this.layout().pinned ?? [];
+    return [...props].sort((a,b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || (order.indexOf(a.id) < 0 ? 9999 : order.indexOf(a.id)) - (order.indexOf(b.id) < 0 ? 9999 : order.indexOf(b.id)));
+  });
   protected readonly evaluator = computed(() => {
     this.db();
     const texts = this.vault.texts();
@@ -202,6 +219,7 @@ export class DatabaseViewComponent {
   private pendingSave: Promise<void> = Promise.resolve();
   private lastFailureWrite: unknown;
   constructor() {
+    effect(() => { const name = this.vault.name(); try { const parsed=JSON.parse(localStorage.getItem('mindspace-table-layout:' + name) ?? '{}');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length>100)throw Error('Invalid personal layouts');for(const layout of Object.values(parsed)){const candidate=newDatabase();candidate.views[0]!.layout=layout as DbTableLayout;parseDatabase(serializeDatabase(candidate));}this.personalLayouts.set(parsed); } catch { this.personalLayouts.set({}); } });
     effect(() => {
       const db = this.db();
       const images =
@@ -453,10 +471,12 @@ export class DatabaseViewComponent {
   protected deleteRow(): void {
     const id = this.selectedId();
     void this.change((db) => {
+      const row=db.rows.find(r=>r.id===id);if(row)(db.trashedRows??=[]).push(row);
       db.rows = db.rows.filter((r) => r.id !== id);
     });
     this.closeRow();
   }
+  protected restoreRow(id:string):void{void this.change(db=>{const i=db.trashedRows?.findIndex(r=>r.id===id)??-1;if(i<0)return;if(db.rows.some(r=>r.id===id))throw Error('Record ID already exists.');db.rows.push(db.trashedRows!.splice(i,1)[0]!);});}
   protected async openPage(): Promise<void> {
     const row = this.selected();
     if (!row) return;
@@ -531,6 +551,56 @@ export class DatabaseViewComponent {
       const v = db.views.find((v) => v.id === id);
       if (v) Object.assign(v, { [key]: value });
     });
+  }
+  protected async createRichCell(row:DbRow,p:DbProperty):Promise<void> {
+    if(this.blocked())return;const path=joinPath(dirname(this.path()),'Record pages/'+row.id+'-'+p.id+'.mindpage.json');
+    try{if(!this.vault.filePaths().includes(path)){const d=newDocument(this.title(row)+' — '+p.name);d.bindings={parent:this.path()};d.properties={'Parent row':row.id};await this.vault.createFile(path,serializeDocument(d));if(!this.vault.filePaths().includes(path))throw Error('Could not create record document.');}await this.change(db=>{db.rows.find(r=>r.id===row.id)!.values[p.id]=path;});}catch(e){this.error.set((e as Error).message);}
+  }
+  protected cellHref(row: DbRow, p: DbProperty): string {
+    const value = this.display(row,p).trim();
+    if (p.type === 'email') return 'mailto:' + encodeURIComponent(value);
+    if (p.type === 'phone') return 'tel:' + value.replace(/[^+0-9()-]/g,'');
+    return /^https?:\/\//i.test(value) ? value : '';
+  }
+  protected readonly gridEngine = computed(() => this.layout().engine ?? (this.rows().length > 500 ? 'community' : 'table'));
+  protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
+  protected gridCell(event:{row:string;property:string;value:string}):void { const row=this.db()?.rows.find(r=>r.id===event.row),property=this.db()?.properties.find(p=>p.id===event.property);if(!row||!property)return;void this.change(db=>{db.rows.find(r=>r.id===row.id)!.values[property.id]=parseCell(property,event.value);}); }
+  protected columnWidth(p: DbProperty): number { return this.layout().widths?.[p.id] ?? (p.type === 'title' ? 260 : 180); }
+  protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
+  protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
+  protected setLayout(patch: Partial<DbTableLayout>): void {
+    const next = {...this.layout(), ...patch};
+    if (this.readonly() || !this.vault.writable()) {
+      this.personalLayouts.update(all => ({...all, [this.path() + ':' + this.view()?.id]: next}));
+      try { localStorage.setItem('mindspace-table-layout:' + this.vault.name(), JSON.stringify(this.personalLayouts())); } catch {}
+    } else this.editView('layout', next);
+  }
+  protected autoFit(p: DbProperty): void {
+    const max = Math.max(p.name.length, ...this.rows().slice(0,500).map(r => this.display(r,p).split('\n').reduce((n,l) => Math.max(n,l.length),0)));
+    this.setLayout({widths: {...this.layout().widths, [p.id]: Math.min(600,Math.max(100, max * 8 + 40))}});
+  }
+  protected resizeColumn(p: DbProperty, event: PointerEvent): void {
+    if (event.button !== 0) return;
+    event.preventDefault(); event.stopPropagation();
+    const target = event.currentTarget as HTMLElement, start = event.clientX, width = this.columnWidth(p);
+    target.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => {const table=target.closest('table'),next=Math.min(600,Math.max(100,width+e.clientX-start));table?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',next+'px');table?.style.setProperty('width',(this.tableWidth()+next-width)+'px');};
+    const end = (e: PointerEvent) => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); this.setLayout({widths:{...this.layout().widths,[p.id]:Math.min(600,Math.max(100,width+e.clientX-start))}}); };
+    const cancel = () => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); target.closest('table')?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',width+'px'); };
+    target.addEventListener('pointermove',move); target.addEventListener('pointerup',end); target.addEventListener('pointercancel',cancel);
+  }
+  protected columnKey(p: DbProperty, event: KeyboardEvent): void {
+    if (!['ArrowLeft','ArrowRight','Home'].includes(event.key)) return;
+    event.preventDefault(); this.setLayout({widths:{...this.layout().widths,[p.id]:event.key==='Home' ? (p.type==='title'?260:180) : Math.min(600,Math.max(100,this.columnWidth(p)+(event.key==='ArrowRight'?16:-16)))}});
+  }
+  protected setRowHeight(row: DbRow, value: string): void {
+    const heights = {...this.layout().rowHeights}; if (!value) delete heights[row.id]; else heights[row.id] = Math.min(1200,Math.max(32,Number(value)||44));
+    this.setLayout({rowHeights:heights});
+  }
+  protected pinColumn(id: string): void { const pinned = this.layout().pinned ?? []; this.setLayout({pinned:pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id]}); }
+  protected moveColumn(id: string, delta: number): void {
+    const order = this.properties().map(p=>p.id), index = order.indexOf(id), next = index+delta;
+    if (next<0 || next>=order.length) return; [order[index],order[next]]=[order[next]!,order[index]!]; this.setLayout({order});
   }
   protected removeView(): void {
     const id = this.view()?.id;
@@ -643,6 +713,7 @@ export class DatabaseViewComponent {
         target: String(data.get('target') ?? ''),
         aggregate: String(data.get('aggregate') ?? 'count') as DbProperty['aggregate'],
       };
+      if(p.type==='button')p.action={page:String(data.get('actionPage')??''),id:String(data.get('actionId')??''),label:String(data.get('actionLabel')??'')};
       if (existing) Object.assign(existing, p);
       else db.properties.push(p);
     }).then(() => {

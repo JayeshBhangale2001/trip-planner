@@ -164,3 +164,8 @@ it('rejects malformed optional view fields before rendering', () => {
   Object.assign(db.views[0]!, { search: {} });
   expect(() => parseDatabase(serializeDatabase(db))).toThrow('Invalid view configuration');
 });
+
+describe('saved table layouts',()=>{
+ it('preserves width, wrapping, heights, ordering and Community engine through shared validation',()=>{const d=newDatabase();d.views[0]!.layout={engine:'community',widths:{[d.properties[0]!.id]:340},wrap:true,rowHeights:{record:120},density:'tall',order:d.properties.map(p=>p.id),pinned:[d.properties[0]!.id]};expect(parseDatabase(serializeDatabase(d)).views[0]?.layout).toEqual(d.views[0]?.layout);});
+ for(const layout of [{widths:{a:99}},{widths:{a:601}},{widths:{a:'120'}},{rowHeights:{r:-1}},{rowHeights:{r:1201}},{wrap:'yes'},{density:'huge'},{engine:'enterprise'},{order:['x','x']},{pinned:[2]}])it('rejects malformed layout '+JSON.stringify(layout),()=>{const d=newDatabase();d.views[0]!.layout=layout as never;expect(()=>parseDatabase(serializeDatabase(d))).toThrow(/layout/);});
+});

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "Trip days",
+  "properties": [
+    {
+      "id": "name",
+      "name": "Name",
+      "type": "title"
+    },
+    {
+      "id": "days",
+      "name": "Days",
+      "type": "number"
+    },
+    {
+      "id": "cost",
+      "name": "Daily budget",
+      "type": "number"
+    },
+    {
+      "id": "total",
+      "name": "Budget",
+      "type": "formula",
+      "formula": "prop(\"Days\") * prop(\"Daily budget\")"
+    }
+  ],
+  "rows": [],
+  "views": [
+    {
+      "id": "table",
+      "name": "Table",
+      "type": "table",
+      "filters": [],
+      "filterMode": "and",
+      "sorts": [],
+      "layout": {
+        "wrap": true,
+        "widths": {
+          "name": 260
+        },
+        "density": "comfortable"
+      }
+    }
+  ],
+  "templates": []
+}

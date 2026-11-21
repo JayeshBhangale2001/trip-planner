@@ -1,3 +1,4 @@
+import { wikiTablePipes } from './wiki-tables';
 import { resolveVaultLink } from './note-navigation';
 import { isDatabasePath } from './database';
 import { sanitizeRichHtml, safeEditorUrl, pageHeading } from './rich-html';
@@ -243,7 +244,7 @@ function renderBlocks(body: string, ctx: RenderContext, decorate: boolean): stri
     blocks.push(html);
     return token;
   };
-  let prepared = body;
+  let prepared = wikiTablePipes(body, false);
   // Protect complete rich fragments before wikilink replacement can touch HTML attributes.
   if (typeof document !== 'undefined') {
     for (const token of marked.lexer(body)) {

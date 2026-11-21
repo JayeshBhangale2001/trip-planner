@@ -96,6 +96,7 @@ for (const mobile of [false, true])
     });
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     await open('Architecture.excalidraw');
+    await page.getByTestId('file-mode-edit').click();
     await expect(page.locator('.excalidraw')).toBeVisible({ timeout: 60000 });
     await expect(page.getByRole('button', { name: 'Import Mermaid' })).toBeVisible();
     await page.getByTitle('Rectangle — R or 2', { exact: true }).click();

@@ -156,3 +156,9 @@ describe('interactive HTML isolation', () => {
     expect(html).not.toContain('allow-same-origin');
   });
 });
+
+it('resolves linked instructions from escaped aliases saved by a table editor',()=>{
+ const map=buildContentMap('Plan.md',{'Plan.md':'| Exercise | Sets |\n|---|---|\n| [[Row\\|Pull]] | 3 |','Row.md':'# Row\nInstructions'});
+ expect(map.sources['Row.md']).toBeDefined();
+ const row=flatten(map.root).find(n=>n.kind==='row')!;expect(row.label).toContain('Pull');expect(row.body).toContain('Row.md');
+});

@@ -225,3 +225,21 @@ Canvas features:
 - Account-based mobile settings may reconnect to the same server without a separate server token. Switching servers still requires credentials for that server.
 - Record workout data contradictions as data review findings instead of guessing the intended exercise prescription. Stale map structure is expected after source edits; raw JSON in its content cards is an application defect.
 - Browser checks use Chromium and the shared Angular UI. The original authenticated browser tab and a physical Android device are unavailable; APK CI validates packaging, not device-only notifications or hardware touch behavior. This audit PR remains open for review.
+
+## Reading modes, table links and connected-document roadmap
+
+- Existing file tabs start in Read, including restored sessions. Explicit editing is per open tab; new documents created through New commands start ready to author. Source remains viewable in a read-only vault. Images, HTML and generic attachments keep their native viewers; HTML interaction does not grant file-write access.
+- Read is a document viewing mode, not a replacement for account permissions. Metadata and direct database/canvas/drawing edits are gated. Pending edits must flush before a mode change; a failed save keeps the editor/draft visible. Native HTML remains sandboxed.
+- A GFM table must protect the alias separator in `[[path|label]]` before tokenization. The visual parser normalizes table aliases; reading and link indexing also support escaped table aliases. The Explore World tables were repaired in place with compatible Markdown links, preserving their distances and surrounding content.
+- The Coda/AG Grid/React proposal in docs/plans/INTERACTIVE-DOCUMENTS.md is a separate phased roadmap. It does not claim full product parity, authorize purchases, discard Markdown, run arbitrary JSX in the main app context, or include collaboration.
+
+## Connected-document implementation (21 November 2026)
+
+- “Implement the plan” authorizes extending PR #26 with working connected-document capabilities. It does not authorize buying AG Grid Enterprise or replacing existing user files. Keep the PR reviewable and unmerged unless explicitly told to merge this PR.
+- Introduce native version-1 `.mindpage.json` pages and a React document surface in the Angular shell. Legacy formats remain authoritative. No automatic migration of user vaults.
+- Use bounded formulas instead of executing arbitrary JavaScript. Custom components initially support restricted declarative JSX rendered as React elements; HTML blocks use declarative property/input/action bindings and stripped scripts. Full executable JSX/JavaScript is outside this release's runtime boundary.
+- Actions are atomic within one document or one bound database, with revision checks and the last 100 retry keys. Cross-file transactions and indefinite exactly-once delivery are not claimed.
+- Keep Read-mode table layouts personal on the device; Edit-mode layouts change the shared view. Large visible tables default to the Community grid adapter at 500 rows, unless an explicit preference exists.
+- Map tiles use Leaflet/OpenStreetMap with attribution and network fallback; no paid mapping service, bulk tile download or private-data upload is added.
+- Synthetic Welcome-vault examples demonstrate the native India trip builder and gym logger. Do not rewrite the owner's live Explore World or gym content during code testing.
+- Full shell migration, unrestricted execution, optional automations/Packs, and a future rebuildable query index remain gated milestones, not prerequisites to ship the compatible document surface.

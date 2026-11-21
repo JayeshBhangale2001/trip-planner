@@ -106,7 +106,7 @@ async function setup(page: Page, mobile = false, initialPath = '/', remembered =
       await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
     }
   }
-  await expect(page.getByTestId(mobile ? 'note-view' : 'visual-editor')).toBeVisible();
+  await expect(page.getByTestId('note-view')).toBeVisible();
   if (!mobile && initialPath === '/') await expect(page).toHaveURL(/\/v\/Mindspace\/Welcome.md$/);
   await page.evaluate(() => {
     (window as unknown as { navigationMarker: string }).navigationMarker = 'same-document';
@@ -117,12 +117,14 @@ async function tree(page: Page, path: string) {
   await page.locator(`.tree-row[data-path="${path}"]`).click();
 }
 async function pageLink(page: Page, name: string, reading = false) {
+  if (!reading) await page.getByTestId('file-mode-edit').click();
   await page
     .getByTestId(reading ? 'note-view' : 'visual-editor')
     .getByRole('link', { name, exact: true })
     .click();
 }
 async function title(page: Page, name: string, reading = false) {
+  if (!reading) await page.getByTestId('file-mode-edit').click();
   await expect(
     page
       .getByTestId(reading ? 'note-view' : 'visual-editor')
@@ -245,6 +247,7 @@ test('clicking a note link flushes pending text and invalid links do not create 
 }) => {
   const f = await setup(page);
   await pageLink(page, 'Start');
+  await page.getByTestId('file-mode-edit').click();
   await page.getByTestId('visual-editor').focus();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Enter');

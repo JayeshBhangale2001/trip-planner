@@ -333,10 +333,10 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
       </div>
       @if (platform.mobile()) {
         <div class="mobile-canvas-tools" data-testid="mobile-canvas-tools" (pointerdown)="$event.stopPropagation()">
-          <button type="button" data-testid="canvas-edit-toggle" (click)="toggleMobileEdit()">{{ mobileEdit() ? 'Done' : 'Edit' }}</button>
+          @if (readonly() === undefined) { <button type="button" data-testid="canvas-edit-toggle" (click)="toggleMobileEdit()">{{ mobileEdit() ? 'Done' : 'Edit' }}</button> }
           <button type="button" data-testid="canvas-fit" (click)="fit()">Fit</button>
           <button type="button" data-testid="canvas-minimap" [class.active]="minimap()" (click)="minimap.update((on) => !on)">Map</button>
-          @if (mobileEdit()) {
+          @if (!readOnly()) {
             <button type="button" data-testid="canvas-add" (click)="addMode.set('menu'); addSheet.set(true)">+</button>
           }
         </div>
@@ -431,6 +431,9 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
 })
 export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   readonly path = input.required<string>();
+  readonly readonly = input<boolean | undefined>(undefined);
+  private unregisterEditor?: () => void;
+  protected editingEnabled(): boolean { return this.readonly() === undefined ? this.mobileEdit() : !this.readonly(); }
   readonly openLink = output<{ target: string; path?: string; heading?: string; newTab?: boolean }>();
 
   private readonly vault = inject(VaultService);
@@ -582,6 +585,16 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }));
 
   constructor() {
+    effect(() => {
+      if (!this.readonly()) return;
+      this.editing.set(null); this.addSheet.set(false); this.cardSheetId.set(null);
+      this.popover.set(null); this.edgeLabelEdit.set(null);
+    });
+    effect(() => {
+      const path = this.path();
+      this.unregisterEditor?.();
+      this.unregisterEditor = this.vault.registerEditor(this.origin, () => path, () => this.flush());
+    });
     effect(onCleanup => {
       const toolbar = this.connectorToolbar()?.nativeElement;
       if (!toolbar) return;
@@ -632,18 +645,21 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.unregisterEditor?.();
     this.resizeObserver?.disconnect();
     if (this.saveTimer) clearTimeout(this.saveTimer);
   }
 
-  flush(): void {
+  async flush(): Promise<void> {
+    for (const editor of this.cardEditors()) await editor.flush();
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    if (this.readOnly()) return;
-    void this.vault.writeText(this.path(), serializeCanvas(this.doc()), this.origin);
+    if (this.readOnly() || !this.vault.dirty(this.path())) return;
+    await this.vault.writeText(this.path(), serializeCanvas(this.doc()), this.origin);
   }
 
   protected readOnly(): boolean {
+    if (this.readonly() !== undefined) return this.readonly()! || this.locked() || !this.vault.writable();
     if (this.platform.mobile() && !this.mobileEdit()) return true;
     return this.locked() || !this.vault.writable();
   }
@@ -1122,7 +1138,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     }
     this.pressOrigin = { x: event.clientX, y: event.clientY };
     this.pressNodeId = id;
-    if (id && this.mobileEdit() && !this.readOnly()) {
+    if (id && this.editingEnabled() && !this.readOnly()) {
       if (!this.selection().includes(id)) this.selection.set([id]);
       const moving = expandMoving(this.doc().nodes, this.selection());
       const starts = new Map(moving.map(item => {
@@ -1142,7 +1158,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     const node = this.doc().nodes.find((item) => item.id === id);
     if (!node) return;
     this.selection.set([id]);
-    if (!this.mobileEdit() || this.readOnly()) {
+    if (!this.editingEnabled() || this.readOnly()) {
       if (node.type === 'file') this.openCard(node, false);
       return;
     }

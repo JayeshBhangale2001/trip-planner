@@ -132,6 +132,7 @@ test('phone graph offers a scrollable note preview before opening the page', asy
 test('canvas connectors offer a forgiving target and editable labels at either zoom', async ({ page }) => {
   const files = await openServerFixture(page);
   await page.locator('app-explorer').getByText('Board', { exact: true }).click();
+  await page.getByTestId('file-mode-edit').click();
   const canvas = page.getByTestId('canvas-view');
   const path = canvas.locator('path[data-edge="route"]');
   const toolbar = canvas.getByTestId('canvas-connector-tools');
@@ -229,7 +230,7 @@ test('mind map branch focus restores folds and standalone nodes open a dismissib
   await beside.getByRole('button', { name: 'Show all' }).click();
   await expect(beside.locator('[data-text="Check in"]')).toHaveCount(0);
   await expect(beside.locator('[data-text="Plan"]')).not.toHaveClass(/is-muted/);
-  await expect(page.getByTestId('visual-editor')).toBeVisible();
+  await expect(page.getByTestId('note-view')).toBeVisible();
 
   await page.getByTestId('ribbon-mind-map').click();
   await page.getByTestId('mind-map').locator('[data-text="Plan"] .mind-node-card').click();

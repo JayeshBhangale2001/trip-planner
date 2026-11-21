@@ -304,7 +304,11 @@
           </div>
         } @else {
           <form (submit)="$event.preventDefault(); submit()">
-            @if (kind === 'table') {
+            @if (kind === 'table-layout') {
+              <label>Column width (0 = automatic)<input type="number" aria-label="Column width" min="0" max="1200" [value]="number()" (input)="number.set(+read($event))" /></label>
+              <label>Row height (0 = automatic)<input type="number" aria-label="Table row height" min="0" max="1200" [value]="rows()" (input)="rows.set(+read($event))" /></label>
+              <label>Text wrapping<select aria-label="Table text wrapping" [value]="value()" (change)="value.set(read($event))"><option value="wrap">Wrap text</option><option value="nowrap">Single line</option></select></label>
+            } @else if (kind === 'table') {
               <label
                 >Rows<input
                   type="number"

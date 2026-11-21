@@ -1,3 +1,5 @@
+import { ConnectedDocumentComponent } from './connected-document.component';
+import { isDocumentPath } from './lib/connected-document';
 import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { VaultService } from './vault.service';
@@ -7,11 +9,14 @@ import { DrawingViewComponent } from './drawing-view.component';
 import { MindMapComponent } from './mind-map.component';
 @Component({
   selector: 'app-file-view',
-  imports: [DrawingViewComponent, MindMapComponent],
-  template: `@if (isDrawingPath(path())) {
-      <app-drawing-view [path]="path()" />
+  imports: [ConnectedDocumentComponent, DrawingViewComponent, MindMapComponent],
+  template: `@if (isDocumentPath(path())) {
+      <app-connected-document [path]="path()" [readonly]="readonly()" (openLink)="openLink.emit($event)" />
+    } @else if (isDrawingPath(path())) {
+      <app-drawing-view [readonly]="readonly()" [path]="path()" />
     } @else if (isMapPath(path())) {
       <app-mind-map
+        [readonly]="readonly()"
         [path]="path()"
         (activate)="
           openLink.emit({
@@ -67,9 +72,11 @@ import { MindMapComponent } from './mind-map.component';
 })
 export class FileViewComponent {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
   readonly openLink = output<{ target: string; heading?: string; newTab?: boolean }>();
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
+  protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDrawingPath = isDrawingPath;
   protected readonly isMapPath = isMapPath;
   protected readonly html = signal<SafeHtml | null>(null);
@@ -91,7 +98,7 @@ export class FileViewComponent {
     this.html.set(null);
     this.text.set(null);
     this.url.set(null);
-    if (isDrawingPath(path) || isMapPath(path)) return;
+    if (isDocumentPath(path) || isDrawingPath(path) || isMapPath(path)) return;
     try {
       if (isTextPath(path)) {
         const text = await this.vault.ensureText(path);
