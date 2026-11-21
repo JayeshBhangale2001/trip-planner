@@ -216,3 +216,8 @@ it.each(['|', '\\|'])('keeps wiki aliases and directions in their table cells (%
   e.commands.insertContent(source, {contentType:'markdown'});
   expect(e.getJSON().content!.filter(n=>n.type==='table')).toHaveLength(2);
 });
+
+describe('portable document table presentation',()=>{
+ it('retains resized cells and row heights across Markdown save and reopen',()=>{const e=open('| Name | Cost |\n|---|---|\n| Trip | 50 |');const tr=e.state.tr;e.state.doc.descendants((n,pos)=>{if(n.type.name==='tableCell'||n.type.name==='tableHeader')tr.setNodeMarkup(pos,undefined,{...n.attrs,colwidth:[240]});if(n.type.name==='tableRow')tr.setNodeMarkup(pos,undefined,{...n.attrs,layoutHeight:90});});e.view.dispatch(tr);const saved=pageMarkdown(e,'');expect(saved).toContain('<!--mindspace:table-layout:');expect(saved).toContain('| Name');setPageContent(e,saved);const widths:number[][]=[];e.state.doc.descendants(n=>{if(n.type.name==='tableCell')widths.push(n.attrs['colwidth']);});expect(widths[0]).toEqual([240]);expect(pageMarkdown(e,'')).toBe(saved);});
+ it('leaves normal GFM tables unchanged without explicit layout settings',()=>{const e=open('| A | B |\n|---|---|\n| x | y |');expect(pageMarkdown(e,'')).not.toContain('mindspace:table-layout');});
+});

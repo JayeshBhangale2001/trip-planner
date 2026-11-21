@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "kind": "mindspace-document",
+  "id": "example-explore",
+  "title": "Explore India",
+  "properties": {
+    "Daily budget": 2500,
+    "Days": 3
+  },
+  "blocks": [
+    {
+      "id": "intro",
+      "type": "callout",
+      "text": "Choose a place on the map, open its card and add it to your trip. These are illustrative planning inputs, not current prices or route advice."
+    },
+    {
+      "id": "days",
+      "type": "control",
+      "property": "Days",
+      "control": "number",
+      "text": "Days at each stop"
+    },
+    {
+      "id": "daily",
+      "type": "control",
+      "property": "Daily budget",
+      "control": "number",
+      "text": "Daily budget (INR)"
+    },
+    {
+      "id": "total",
+      "type": "formula",
+      "property": "Trip budget",
+      "expression": "sum(prop(\"trips.total\"))"
+    },
+    {
+      "id": "map",
+      "type": "map",
+      "binding": "places",
+      "text": "India \u00b7 places to explore",
+      "action": "shortlist"
+    },
+    {
+      "id": "trip-heading",
+      "type": "heading",
+      "level": 2,
+      "text": "My trip"
+    },
+    {
+      "id": "trip-grid",
+      "type": "database",
+      "binding": "trips"
+    },
+    {
+      "id": "html",
+      "type": "html",
+      "text": "Live trip summary",
+      "source": "<h3>Your trip, at a glance</h3><p>Estimated budget: \u20b9<strong data-ms-property=\"Trip budget\"></strong></p><p>Change the days and daily budget before shortlisting a place.</p>"
+    },
+    {
+      "id": "component",
+      "type": "component",
+      "component": "budget-card"
+    }
+  ],
+  "bindings": {
+    "places": "Connected/Places.database.json",
+    "trips": "Connected/Trip days.database.json"
+  },
+  "actions": [
+    {
+      "id": "shortlist",
+      "label": "Add to my trip",
+      "target": "Connected/Trip days.database.json",
+      "operations": [
+        {
+          "kind": "create-row",
+          "values": {},
+          "expressions": {
+            "name": "prop(\"Input.Name\")",
+            "days": "prop(\"Days\")",
+            "cost": "prop(\"Daily budget\")"
+          }
+        }
+      ]
+    },
+    {
+      "id": "mark-interest",
+      "label": "Interested",
+      "target": "Connected/Places.database.json",
+      "operations": [
+        {
+          "kind": "update-row",
+          "values": {
+            "interested": true
+          }
+        }
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "budget-card",
+      "name": "Budget card",
+      "version": 1,
+      "source": "<Card><Heading>Travel budget</Heading><Text>Estimated total in INR</Text><Value property=\"Trip budget\" /><Text>Review transport, access, weather and current prices before booking.</Text></Card>",
+      "fallback": "Budget card unavailable"
+    }
+  ]
+}

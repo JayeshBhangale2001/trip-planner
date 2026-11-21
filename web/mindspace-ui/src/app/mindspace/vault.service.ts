@@ -1,3 +1,4 @@
+import { rewriteConnectedReferences } from './lib/connected-references';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { unzipSync, zipSync } from 'fflate';
 import { AuthService } from './auth.service';
@@ -722,6 +723,8 @@ export class VaultService {
     const universe = [...new Set([...previousFiles, from])];
     const nextTexts = new Map(this.texts());
     for (const [path, text] of nextTexts) {
+      const connected=rewriteConnectedReferences(path,text,from,to);
+      if(connected!==text&&this.driver){await this.driver.write(path,new TextEncoder().encode(connected));nextTexts.set(path,connected);continue;}
       if (!path.endsWith('.md') && !path.endsWith('.canvas')) continue;
       let changed = false;
       const updated = text.replace(/(!?)\[\[([^\[\]\n]+?)\]\]/g, (raw, bang: string, inner: string) => {

@@ -350,15 +350,31 @@
           </div>
         </details>
       </div>
+      @if (current.type === 'table') {
+        <details class="table-layout-menu"><summary>Table layout</summary><div>
+          <label>Grid engine <select aria-label="Grid engine" [value]="gridEngine()" (change)="setLayout({engine:$any(text($event))})"><option value="table">Document table</option><option value="community">AG Grid Community (virtualized)</option></select></label>
+          <label><input type="checkbox" aria-label="Wrap table text" [checked]="layout().wrap !== false" (change)="setLayout({wrap:checked($event)})" /> Wrap text and headers</label>
+          <label>Row density <select aria-label="Row density" [value]="layout().density || 'comfortable'" (change)="setLayout({density:$any(text($event))})"><option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="tall">Tall</option></select></label>
+          <p>{{ readonly() ? 'Layout changes are personal on this device.' : 'Layout changes are saved with this view.' }}</p>
+          @for (p of properties(); track p.id) { <div class="column-layout-row"><span>{{p.name}}</span><button type="button" (click)="autoFit(p)" [attr.aria-label]="'Auto fit ' + p.name">Fit</button><button type="button" (click)="pinColumn(p.id)" [attr.aria-pressed]="layout().pinned?.includes(p.id)">Pin</button><button type="button" (click)="moveColumn(p.id,-1)" [attr.aria-label]="'Move ' + p.name + ' left'">←</button><button type="button" (click)="moveColumn(p.id,1)" [attr.aria-label]="'Move ' + p.name + ' right'">→</button></div> }
+          <button type="button" (click)="setLayout({widths:{},rowHeights:{},wrap:true,density:'comfortable',pinned:[],order:[]})">Reset layout</button>
+        </div></details>
+      }
+      @if(database.trashedRows?.length){<details class="database-trash"><summary>Deleted records ({{database.trashedRows?.length}})</summary>@for(row of database.trashedRows;track row.id){<button type="button" [disabled]="blocked()" (click)="restoreRow(row.id)">Restore {{title(row)}}</button>}</details>}
       @switch (current.type) {
         @case ('table') {
+          @if (gridEngine() === 'community') {
+            <app-ag-database-grid [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
+          } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table">
-            <table>
+            <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
+              <colgroup><col style="width:44px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
                 <tr>
                   <th class="record-open-head"><span class="sr-only">Open record</span></th>
                   @for (p of properties(); track p.id) {
-                    <th>
+                    <th [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
+                      <span class="column-resizer" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="'Resize ' + p.name" [attr.aria-valuenow]="columnWidth(p)" aria-valuemin="100" aria-valuemax="600" (pointerdown)="resizeColumn(p,$event)" (keydown)="columnKey(p,$event)" (dblclick)="autoFit(p)"></span>
                       <button type="button" (click)="editProperty(p.id)">
                         <app-icon [name]="propertyIcon(p.type)" />{{ p.name }}
                       </button>
@@ -368,7 +384,7 @@
               </thead>
               <tbody>
                 @for (row of rows(); track row.id) {
-                  <tr>
+                  <tr [style.height.px]="layout().rowHeights?.[row.id]">
                     <td>
                       <button
                         type="button"
@@ -379,7 +395,7 @@
                       </button>
                     </td>
                     @for (p of properties(); track p.id) {
-                      <td>
+                      <td [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
                         @if (p.type === 'multi-select' || p.type === 'relation') {
                           <button
                             type="button"
@@ -410,6 +426,18 @@
               </tfoot>
             </table>
           </div>
+          }
+        }
+        @case ('form') {
+          <form class="database-form" (submit)="submitForm($event)"><h2>{{current.name}}</h2>
+            @for(p of formProperties();track p.id){
+              <label>{{p.name}}
+                @if(p.type === 'select' || p.type === 'status'){<select [attr.aria-label]="p.name" [value]="formValues()[p.id] || ''" (change)="setForm(p.id,text($event))"><option value="">Choose…</option>@for(o of p.options || [];track o){<option [value]="o">{{o}}</option>}</select>}
+                @else if(p.type === 'checkbox'){<input type="checkbox" [attr.aria-label]="p.name" [checked]="formValues()[p.id] === 'true'" (change)="setForm(p.id,checked($event) ? 'true':'false')" />}
+                @else{<input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [required]="p.type === 'title'" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))" />}
+              </label>
+            }<button type="submit" [disabled]="!vault.writable() || saving() || retry()">Create record</button><p role="status">{{formStatus()}}</p>
+          </form>
         }
         @case ('board') {
           <div class="db-board">
@@ -569,7 +597,7 @@
             ><span><app-icon [name]="propertyIcon(p.type)" />{{ p.name }}</span
             ><ng-container
               [ngTemplateOutlet]="cellEditor"
-              [ngTemplateOutletContext]="{ $implicit: row, property: p }"
+              [ngTemplateOutletContext]="{ $implicit: row, property: p, detail: true }"
           /></label>
         }
         <div class="db-toolbar">
@@ -579,7 +607,7 @@
             [disabled]="saving() || (!row.page && blocked())"
           >
             Open page</button
-          ><button type="button" (click)="duplicateRow()" [disabled]="blocked()">
+          ><label class="row-height-label">Row height <input type="number" aria-label="Row height" min="32" max="1200" placeholder="Auto" [value]="layout().rowHeights?.[row.id] || ''" (change)="setRowHeight(row,text($event))" /></label><button type="button" (click)="duplicateRow()" [disabled]="blocked()">
             Duplicate record
           </button>
           @if (deleting()) {
@@ -646,6 +674,13 @@
                 [disabled]="blocked()"
             /></label>
           }
+          @if (propertyType() === 'button') {
+            <label>Connected page path<input name="actionPage" aria-label="Button page path" [value]="property()?.action?.page || ''" placeholder="Workout.mindpage.json" [disabled]="blocked()" /></label>
+            <label>Action ID<input name="actionId" aria-label="Button action ID" [value]="property()?.action?.id || ''" [disabled]="blocked()" /></label>
+            <label>Button label<input name="actionLabel" [value]="property()?.action?.label || ''" [disabled]="blocked()" /></label>
+            <p>The action must target this database. The current row is available as Input.rowId. Buttons operate in Read mode when the vault is writable.</p>
+          }
+          @if (propertyType() === 'document') {<p>Each record can hold an editable connected page, including formulas, HTML and React components. Row properties are available as Row.Name or Row.column-ID.</p>}
           @if (propertyType() === 'formula') {
             <label
               >Formula<textarea
@@ -743,8 +778,15 @@
     }
   }
 </section>
-<ng-template #cellEditor let-row let-p="property">
-  @if (computedProperty(p)) {
+<ng-template #cellEditor let-row let-p="property" let-detail="detail">
+  @if (p.type === 'button') {
+    <app-database-button [property]="p" [rowId]="row.id" [databasePath]="path()" />
+  } @else if (p.type === 'document') {
+    @if (format(row.values[p.id] ?? null); as documentPath) {
+      @if (detail && isDocumentPath(documentPath)) { <app-rich-cell [path]="documentPath" [readonly]="blocked()" (openLink)="openLink.emit($event)" /> }
+      @else { <button type="button" class="cell-preview" (click)="openRow(row.id)">Open {{p.name}}</button> }
+    } @else { <button type="button" [disabled]="blocked()" (click)="createRichCell(row,p)">+ Add page content</button> }
+  } @else if (computedProperty(p)) {
     @if (cell(row, p.id).error; as message) {
       <output class="cell-error" [title]="message">⚠ {{ message }}</output>
     } @else {
@@ -808,6 +850,11 @@
         <option [value]="option">{{ option }}</option>
       }
     </select>
+  } @else if ((p.type === 'url' || p.type === 'email' || p.type === 'phone') && blocked()) {
+    <a class="cell-link" [href]="cellHref(row,p)" target="_blank" rel="noopener noreferrer">{{display(row,p)}}</a>
+  } @else if (p.type === 'text' || p.type === 'title') {
+    @if (blocked()) { <span class="cell-text">{{display(row,p)}}</span> }
+    @else { <textarea rows="1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (change)="setCell(row,p,$event)"></textarea> }
   } @else {
     <input
       [attr.aria-label]="p.name"

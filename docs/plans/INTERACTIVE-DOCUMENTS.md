@@ -1,6 +1,6 @@
 # Mindspace: connected documents and component-based pages
 
-Status: proposed roadmap, 21 November 2026. This is a product and architecture plan, not a claim that the capabilities below are implemented. Collaboration is excluded. Existing vaults, per-user authentication, OAuth/MCP and the .NET 10 backend remain supported.
+Status: implementation tracking, 21 November 2026. PR #26 now includes the compatible connected-document release described in [the implementation guide](../connected-documents/README.md). This roadmap also contains later architecture milestones; those are not all delivered by this PR. Collaboration is excluded. Existing vaults, per-user authentication, OAuth/MCP and the .NET 10 backend remain supported.
 
 ## Product outcome
 
@@ -174,3 +174,19 @@ Each phase should be split into small PRs. Do not combine a frontend rewrite, a 
 - [AG Grid sizing](https://www.ag-grid.com/angular-data-grid/column-sizing/), [row height/wrapping](https://www.ag-grid.com/angular-data-grid/row-height/) and [Community/Enterprise comparison](https://www.ag-grid.com/react-data-grid/community-vs-enterprise/).
 
 This roadmap adopts useful interaction patterns while giving Mindspace its own coherent implementation. Collaboration and enterprise purchasing are outside the requested scope.
+
+
+## Implementation tracking for PR #26
+
+| Area | Working implementation | Remaining roadmap work |
+|---|---|---|
+| Read and navigation | Table alias repairs, Read defaults, visible modes, safe flush failures, stable sidebar toggle/rail/width persistence and mobile drawer sizing | Continued interaction polish as fixtures grow. |
+| Tables | Database layout persistence, widths/wrap/heights/pinning/order/density, AG Grid Community adapter with 10k-row fixture, eight views including form, portable Markdown-table layout metadata | Enterprise features are unlicensed; native grid header filters are transient, while shared view rules remain authoritative. |
+| React documents | Versioned native files, Tiptap rich text, slash insertion, block handles/order, properties, undo/redo, recovery, Markdown snapshot/full-JSON export | Explicit rich Markdown import/promotion and a universal stable-file-ID migration remain separate. |
+| Calculations | Shared reactive page, parent-row and bound-table formula context, named dependencies/errors, explicit controls | General JS calculations and a dependency-inspection UI are not shipped. |
+| Actions/forms | Native/HTML/component/database buttons, document/database forms, single-file atomic batches, revisions, bounded retry keys, recoverable trash | Cross-file transactions, general automation scheduling and third-party Packs remain separate. |
+| Rich cells/components | Native page columns, declarative HTML bindings, bounded JSX rendered by React, version history/pinning/disable, scoped declared actions | Unrestricted React packages and arbitrary script execution are not enabled. |
+| Demonstrations | Synthetic native India map/trip-budget builder and gym logger/chart in the Welcome vault, validated through the backend engine | No automatic rewrite of the owner's live vaults. |
+| Shell/index | Angular shell retained with React document islands; .NET SQLite source storage unchanged | Full shell migration and a rebuildable query index require separate parity/performance gates. |
+
+This is an incremental implementation of the requested product direction, not a claim of full Coda/Notion/AG Grid parity. See the implementation guide and grid capability matrix for the exact supported contract.

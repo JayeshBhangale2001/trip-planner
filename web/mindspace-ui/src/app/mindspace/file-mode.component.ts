@@ -1,9 +1,11 @@
+import { isDocumentPath } from './lib/connected-document';
 import { Component, input, output } from '@angular/core';
 import { isMarkdownPath, isCanvasPath, isDrawingPath, isMapPath } from './lib/paths';
 import { isDatabasePath } from './lib/database';
 export type FileMode = 'read' | 'live' | 'source';
 export function editableFile(path: string): boolean {
   return (
+    isDocumentPath(path) ||
     isMarkdownPath(path) ||
     isCanvasPath(path) ||
     isDatabasePath(path) ||

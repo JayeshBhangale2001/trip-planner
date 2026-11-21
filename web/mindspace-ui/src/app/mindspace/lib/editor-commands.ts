@@ -59,6 +59,7 @@ export const PAGE_COMMANDS: PageCommand[] = [
   ),
   c('divider', 'Divider', 'Text', 'Horizontal rule'),
   c('table', 'Table', 'Tables', 'Choose rows and columns'),
+  c('table-layout','Table layout','Tables','Width, wrapping and row height'),
   ...[
     ['row-before', 'Add row above'],
     ['row-after', 'Add row below'],

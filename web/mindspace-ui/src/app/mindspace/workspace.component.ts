@@ -1,3 +1,5 @@
+import { ConnectedDocumentComponent } from './connected-document.component';
+import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
 import { FileModeComponent, editableFile, type FileMode } from './file-mode.component';
 import { FileViewComponent } from './file-view.component';
 import { RemindersComponent } from './reminders.component';
@@ -84,7 +86,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -113,7 +115,7 @@ interface ToastNote {
     } @else {
       <div class="workspace" [class.is-zen]="zen()">
         @if (leftOpen() && !zen()) {
-          <aside class="sidebar" [style.width.px]="leftWidth()">
+          <aside id="workspace-sidebar" class="sidebar" [style.width.px]="leftWidth()" aria-label="Pages sidebar">
             <header class="side-head">
               @if (vault.kind() === 'server') { <app-vault-switcher /> } @else { <strong>{{ vault.name() }}</strong> }
               <span class="quiet">{{ vault.kind() === 'server' ? 'Workspace' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
@@ -130,6 +132,7 @@ interface ToastNote {
               <div class="workspace-tools" role="group" aria-label="Workspace tools">
                 <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+                <button type="button" title="New connected page" (click)="newConnectedDocument()"><app-icon name="file-text" /></button>
                 <button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
                 <button type="button" title="New drawing" (click)="newDrawing()"><app-icon name="image" /></button>
                 <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
@@ -159,13 +162,15 @@ interface ToastNote {
             }
 
           </aside>
-          <div class="splitter" title="Resize sidebar" (pointerdown)="startResize('left', $event)"></div>
+          <div class="splitter" title="Resize sidebar" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Sidebar width" aria-valuemin="220" aria-valuemax="400" [attr.aria-valuenow]="leftWidth()" (keydown)="resizeSidebarKey($event)" (pointerdown)="startResize('left', $event)"></div>
         }
         <section class="stage">
+          @if (!leftOpen() && !zen()) { <nav class="sidebar-rail" aria-label="Collapsed workspace navigation"><button type="button" aria-label="Show pages sidebar" (click)="toggleSidebar()"><app-icon name="menu" /></button><button type="button" aria-label="Search vault" (click)="leftTab.set('search'); toggleSidebar()"><app-icon name="search" /></button><button type="button" aria-label="Favorites" (click)="leftTab.set('bookmarks'); toggleSidebar()"><app-icon name="star" /></button></nav> }
           <div class="panes">
             @for (pane of panes(); track pane.id; let last = $last) {
               <div class="pane" [class.active]="pane.id === activePaneId()" (pointerdown)="activePaneId.set(pane.id)">
                 <div class="pane-toolbar">
+                  <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
                   <div class="tabbar" role="tablist">
                     @for (tab of pane.tabs; track tab.id) {
                       <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
@@ -212,7 +217,9 @@ interface ToastNote {
                         }
                       </header>
                   <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" />
-                  @if (isDatabasePath(file.path)) {
+                  @if (isDocumentPath(file.path)) {
+                    <div class="pane-body" style="overflow:auto"><app-connected-document [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openFile($event.target)" /></div>
+                  } @else if (isDatabasePath(file.path)) {
                     <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" /></div>
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
@@ -445,7 +452,7 @@ export class WorkspaceComponent {
   private readonly canvases = viewChildren(CanvasViewComponent);
   protected readonly panes = signal<Pane[]>([{ id: 'main', tabs: [], activeId: '' }]);
   protected readonly activePaneId = signal('main');
-  protected readonly leftOpen = signal(true);
+  protected readonly leftOpen = signal(localStorage.getItem('mindspace-sidebar-open') !== '0');
   protected readonly rightOpen = signal(false);
   protected readonly localGraphFocus = signal<string | null>(null);
   protected readonly leftTab = signal<'files' | 'search' | 'bookmarks'>('files');
@@ -453,7 +460,7 @@ export class WorkspaceComponent {
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
   protected readonly editorToolbar = signal(localStorage.getItem('mindspace-editor-toolbar') === '1');
   protected readonly zen = signal(false);
-  protected readonly leftWidth = signal(readWidth('mindspace-left-width', 248));
+  protected readonly leftWidth = signal(Math.min(400, Math.max(220, readWidth('mindspace-left-width', 264))));
   protected readonly rightWidth = signal(readWidth('mindspace-right-width', 280));
   protected readonly accent = signal(!localStorage.getItem('mindspace-accent') || localStorage.getItem('mindspace-accent') === '#7c6aef' ? '#2383e2' : localStorage.getItem('mindspace-accent')!);
   protected readonly accents = ['#2383e2', '#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
@@ -469,6 +476,7 @@ export class WorkspaceComponent {
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly isImagePath = isImagePath;
+  protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDatabasePath = isDatabasePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isCanvasPath = isCanvasPath;
@@ -563,6 +571,7 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
+    { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
     { id: 'drawing', title: 'Drawing: Create Excalidraw drawing', run: () => void this.newDrawing() },
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
@@ -757,7 +766,8 @@ export class WorkspaceComponent {
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
     const key = event.key.toLowerCase();
-    if (key === 'o' && !event.shiftKey) {
+    if (key === 'b' && event.shiftKey) { event.preventDefault(); this.toggleSidebar();
+    } else if (key === 'o' && !event.shiftKey) {
       event.preventDefault();
       this.palette.set('switcher');
     } else if (key === 'p' && !event.shiftKey) {
@@ -819,6 +829,17 @@ export class WorkspaceComponent {
     return 'Editing';
   }
 
+  protected toggleSidebar(): void {
+    this.leftOpen.update(open => !open);
+    localStorage.setItem('mindspace-sidebar-open', this.leftOpen() ? '1' : '0');
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.pane.active .sidebar-toggle')?.focus());
+  }
+  protected resizeSidebarKey(event: KeyboardEvent): void {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    this.leftWidth.set(event.key==='Home'?220:event.key==='End'?400:Math.min(400,Math.max(220,this.leftWidth()+(event.key==='ArrowRight'?16:-16))));
+    localStorage.setItem('mindspace-left-width',String(this.leftWidth()));
+  }
   protected ribbon(tab: 'files' | 'search' | 'bookmarks'): void {
     if (this.leftOpen() && this.leftTab() === tab) this.leftOpen.set(false);
     else {
@@ -1167,7 +1188,7 @@ export class WorkspaceComponent {
     const tab = this.panes().find(p => p.id === paneId)?.tabs.find(t => t.id === tabId);
     if (tab?.kind !== 'file' || tab.mode === mode) return;
     if (mode === 'live' && !this.vault.writable()) return;
-    await this.vault.flushEditors(tab.path);
+    try {await this.vault.flushEditors(tab.path);} catch(e) {this.vault.error.set((e as Error).message);return;}
     if (this.vault.dirty(tab.path) || this.vault.conflict()?.path === tab.path) {
       this.vault.error.set('Save or resolve this file’s pending changes before switching modes.');
       return;
@@ -1214,7 +1235,7 @@ export class WorkspaceComponent {
   protected openBreadcrumb(pane: string, folder: string, event?: Event): void {
     if(event?.currentTarget instanceof HTMLElement) this.crumbTrigger = event.currentTarget;
     this.breadcrumb.set({pane,folder});
-    this.leftOpen.set(true); this.leftTab.set('files');
+    this.leftTab.set('files');
     this.revealPath.set(folder); this.revealTick.update(n => n + 1);
     requestAnimationFrame(() => {
       if(this.breadcrumb()?.pane === pane && this.breadcrumb()?.folder === folder) document.querySelector<HTMLElement>('[data-breadcrumb-nav] [role="menu"] [role="menuitem"]')?.focus();
@@ -1297,18 +1318,20 @@ export class WorkspaceComponent {
     const start = side === 'left' ? this.leftWidth() : this.rightWidth();
     const move = (next: PointerEvent) => {
       const dx = next.clientX - startX;
-      const width = Math.min(560, Math.max(180, side === 'left' ? start + dx : start - dx));
+      const width = Math.min(side === 'left' ? 400 : 560, Math.max(side === 'left' ? 220 : 180, side === 'left' ? start + dx : start - dx));
       if (side === 'left') this.leftWidth.set(width);
       else this.rightWidth.set(width);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       localStorage.setItem('mindspace-left-width', String(this.leftWidth()));
       localStorage.setItem('mindspace-right-width', String(this.rightWidth()));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   private pushToast(text: string, hint: boolean, key?: string): void {
@@ -1359,6 +1382,11 @@ export class WorkspaceComponent {
     this.palette.set(null);
   }
 
+  protected async newConnectedDocument(): Promise<void> {
+    const path=`Page ${crypto.randomUUID().slice(0,8)}.mindpage.json`;
+    await this.vault.createFile(path,serializeDocument(newDocument()));
+    if(this.vault.filePaths().includes(path)){this.openFile(path);this.setActiveMode('live');}this.palette.set(null);
+  }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
     await this.vault.createFile(path, serializeDatabase(newDatabase()));

@@ -380,6 +380,7 @@ exports.csvExport = csvExport;
 exports.parseCsv = parseCsv;
 const formula_1 = require("./formula");
 exports.PROPERTY_TYPES = [
+    'document', 'button',
     'title',
     'text',
     'number',
@@ -407,6 +408,7 @@ exports.VIEW_TYPES = [
     'calendar',
     'timeline',
     'chart',
+    'form',
 ];
 const uid = () => crypto.randomUUID();
 exports.uid = uid;
@@ -470,6 +472,8 @@ function parseDatabase(source) {
         (p.options !== undefined &&
             (!Array.isArray(p.options) || p.options.some((o) => typeof o !== 'string')))))
         throw Error('Invalid property definition.');
+    if (db.properties.some(p => p.action !== undefined && (!p.action || typeof p.action.page !== 'string' || !p.action.page.endsWith('.mindpage.json') || !safeVaultPath(p.action.page) || typeof p.action.id !== 'string' || !p.action.id || p.action.label !== undefined && typeof p.action.label !== 'string')))
+        throw Error('Invalid button configuration.');
     if (db.properties.some((p, i) => db.properties.findIndex((t) => t.name === p.name) !== i))
         throw Error('Property names must be unique.');
     const value = (v, depth = 0) => depth <= 10 &&
@@ -486,12 +490,33 @@ function parseDatabase(source) {
         typeof r.updated !== 'string' ||
         (r.page !== undefined && !safeVaultPath(r.page))))
         throw Error('Invalid row data.');
+    if (db.trashedRows !== undefined && (!Array.isArray(db.trashedRows) || !unique(db.trashedRows) || db.trashedRows.some(r => !r.values || !Object.values(r.values).every(v => value(v)) || typeof r.created !== 'string' || typeof r.updated !== 'string' || r.page !== undefined && !safeVaultPath(r.page))))
+        throw Error('Invalid recoverable database rows.');
+    if (db.actionReceipts !== undefined && (!Array.isArray(db.actionReceipts) || db.actionReceipts.length > 100 || db.actionReceipts.some(x => typeof x !== 'string')))
+        throw Error('Invalid action receipts.');
     if (db.properties.some((p) => ['formula', 'database', 'relation', 'target'].some((key) => p[key] !== undefined &&
         typeof p[key] !== 'string')))
         throw Error('Invalid property configuration.');
     if (db.views.some((v) => ['group', 'date', 'endDate', 'chartValue', 'search'].some((key) => v[key] !== undefined &&
         typeof v[key] !== 'string')))
         throw Error('Invalid view configuration.');
+    for (const v of db.views) {
+        const l = v.layout;
+        if (l === undefined)
+            continue;
+        if (!l || typeof l !== 'object' || Array.isArray(l) ||
+            (l.engine !== undefined && !['table', 'community'].includes(l.engine)) ||
+            (l.wrap !== undefined && typeof l.wrap !== 'boolean') ||
+            (l.density !== undefined && !['compact', 'comfortable', 'tall'].includes(l.density)) ||
+            ['widths', 'rowHeights'].some(key => {
+                const values = l[key];
+                return values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values) || Object.entries(values).some(([id, n]) => !id || typeof n !== 'number' || !Number.isFinite(n) || n < (key === 'widths' ? 100 : 32) || n > (key === 'widths' ? 600 : 1200)));
+            }) || ['order', 'pinned'].some(key => {
+            const ids = l[key];
+            return ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length);
+        }))
+            throw Error('Invalid table layout. Widths must be 100–600 px and row heights 32–1200 px.');
+    }
     const operators = ['contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
     if (db.views.some((v) => typeof v.name !== 'string' ||
         !exports.VIEW_TYPES.includes(v.type) ||
@@ -1595,4 +1620,727 @@ function sourceMarkdown(node, files) {
         .join('\n');
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+},
+"./connected-document":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.serializeDocument = exports.isDocumentPath = exports.BLOCK_TYPES = void 0;
+exports.documentValue = documentValue;
+exports.validateBlock = validateBlock;
+exports.validateOperation = validateOperation;
+exports.parseDocument = parseDocument;
+exports.newDocument = newDocument;
+exports.findBlock = findBlock;
+exports.documentDataContext = documentDataContext;
+exports.documentContext = documentContext;
+exports.evaluateDocument = evaluateDocument;
+exports.applyDocumentOperations = applyDocumentOperations;
+exports.runDocumentAction = runDocumentAction;
+exports.documentMarkdown = documentMarkdown;
+const component_template_1 = require("./component-template");
+const formula_1 = require("./formula");
+const database_1 = require("./database");
+exports.BLOCK_TYPES = [
+    'paragraph',
+    'heading',
+    'bullet',
+    'task',
+    'toggle',
+    'callout',
+    'divider',
+    'image',
+    'link',
+    'database',
+    'formula',
+    'control',
+    'button',
+    'form',
+    'html',
+    'component',
+    'map',
+    'chart',
+    'columns',
+];
+const isDocumentPath = (path) => path.toLowerCase().endsWith('.mindpage.json');
+exports.isDocumentPath = isDocumentPath;
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function documentValue(v, depth = 0) {
+    return (depth < 12 &&
+        (v === null ||
+            typeof v === 'string' ||
+            typeof v === 'boolean' ||
+            (typeof v === 'number' && Number.isFinite(v)) ||
+            (Array.isArray(v) && v.length <= 10000 && v.every((x) => documentValue(x, depth + 1)))));
+}
+const safeKey = (v) => typeof v === 'string' &&
+    v.length > 0 &&
+    v.length <= 200 &&
+    !['__proto__', 'prototype', 'constructor'].includes(v);
+function validateBlock(block) {
+    let count = 0;
+    const ids = new Set();
+    function walk(b, depth) {
+        if (!record(b) ||
+            !safeKey(b['id']) ||
+            ids.has(b['id']) ||
+            !exports.BLOCK_TYPES.includes(b['type']) ||
+            depth > 12 ||
+            ++count > 2000)
+            throw Error('Invalid block, duplicate ID or document nesting limit exceeded.');
+        ids.add(b['id']);
+        for (const key of [
+            'text',
+            'property',
+            'expression',
+            'action',
+            'binding',
+            'source',
+            'url',
+            'component',
+        ])
+            if (b[key] !== undefined &&
+                (typeof b[key] !== 'string' || b[key].length > 200000))
+                throw Error('Invalid block field: ' + key);
+        if (b['level'] !== undefined && ![1, 2, 3].includes(b['level']))
+            throw Error('Heading level must be 1, 2 or 3.');
+        if ((b['disabled'] !== undefined && typeof b['disabled'] !== 'boolean') ||
+            (b['componentVersion'] !== undefined &&
+                (!Number.isInteger(b['componentVersion']) || b['componentVersion'] < 1)))
+            throw Error('Invalid component instance.');
+        if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
+            throw Error('Invalid task state.');
+        if (b['control'] !== undefined &&
+            !['text', 'number', 'checkbox', 'date', 'select', 'range'].includes(b['control']))
+            throw Error('Invalid control type.');
+        if (b['options'] !== undefined &&
+            (!Array.isArray(b['options']) ||
+                b['options'].length > 200 ||
+                b['options'].some((x) => typeof x !== 'string')))
+            throw Error('Invalid control options.');
+        if (b['props'] !== undefined &&
+            (!record(b['props']) ||
+                Object.entries(b['props']).some(([k, v]) => !safeKey(k) || !documentValue(v))))
+            throw Error('Invalid component properties.');
+        if (b['rich'] !== undefined)
+            validateRich(b['rich']);
+        if (b['children'] !== undefined) {
+            if (!Array.isArray(b['children']))
+                throw Error('Invalid child blocks.');
+            for (const child of b['children'])
+                walk(child, depth + 1);
+        }
+    }
+    walk(block, 0);
+}
+function validateRich(value) {
+    let count = 0;
+    const types = [
+        'doc',
+        'paragraph',
+        'text',
+        'heading',
+        'bulletList',
+        'orderedList',
+        'listItem',
+        'blockquote',
+        'codeBlock',
+        'hardBreak',
+        'horizontalRule',
+    ];
+    const attrs = (v) => record(v) &&
+        Object.values(v).every((x) => x === null || ['string', 'number', 'boolean'].includes(typeof x));
+    function walk(n, depth) {
+        if (!record(n) ||
+            !types.includes(n['type']) ||
+            depth > 20 ||
+            ++count > 10000 ||
+            (n['text'] !== undefined && typeof n['text'] !== 'string') ||
+            (n['attrs'] !== undefined && !attrs(n['attrs'])))
+            throw Error('Invalid rich text.');
+        if (n['marks'] !== undefined &&
+            (!Array.isArray(n['marks']) ||
+                n['marks'].some((m) => !record(m) ||
+                    !['bold', 'italic', 'strike', 'code', 'link', 'underline'].includes(m['type']) ||
+                    (m['attrs'] !== undefined && !attrs(m['attrs'])))))
+            throw Error('Invalid text formatting.');
+        if (n['content'] !== undefined) {
+            if (!Array.isArray(n['content']))
+                throw Error('Invalid text content.');
+            for (const child of n['content'])
+                walk(child, depth + 1);
+        }
+    }
+    walk(value, 0);
+}
+function validateOperation(op) {
+    if (!record(op))
+        throw Error('Invalid action operation.');
+    switch (op['kind']) {
+        case 'set-property':
+            if (!safeKey(op['property']) ||
+                (op['expression'] !== undefined && typeof op['expression'] !== 'string') ||
+                (op['value'] !== undefined && !documentValue(op['value'])))
+                throw Error('Invalid property operation.');
+            break;
+        case 'append-block':
+        case 'update-block':
+            validateBlock(op['block']);
+            break;
+        case 'trash-block':
+        case 'restore-block':
+            if (!safeKey(op['id']))
+                throw Error('Invalid block ID.');
+            break;
+        case 'create-row':
+        case 'update-row':
+            if (!record(op['values']) ||
+                Object.entries(op['values']).some(([k, v]) => !safeKey(k) || !documentValue(v)) ||
+                (op['expressions'] !== undefined &&
+                    (!record(op['expressions']) ||
+                        Object.entries(op['expressions']).some(([k, v]) => !safeKey(k) || typeof v !== 'string'))))
+                throw Error('Invalid row values.');
+            if (op['row'] !== undefined && !safeKey(op['row']))
+                throw Error('Invalid row ID.');
+            break;
+        case 'trash-row':
+        case 'restore-row':
+            if (op['row'] !== undefined && !safeKey(op['row']))
+                throw Error('Invalid row ID.');
+            break;
+        default:
+            throw Error('Unknown action operation.');
+    }
+}
+function parseDocument(source) {
+    if (source.length > 1_500_000)
+        throw Error('Document exceeds the 1.5 MB limit.');
+    const d = JSON.parse(source);
+    if (!record(d) ||
+        d.version !== 1 ||
+        d.kind !== 'mindspace-document' ||
+        !safeKey(d.id) ||
+        typeof d.title !== 'string' ||
+        !record(d.properties) ||
+        Object.entries(d.properties).some(([k, v]) => !safeKey(k) || !documentValue(v)) ||
+        !Array.isArray(d.blocks) ||
+        d.blocks.length > 2000 ||
+        !record(d.bindings) ||
+        Object.keys(d.bindings).length > 20 ||
+        Object.entries(d.bindings).some(([k, v]) => !safeKey(k) ||
+            typeof v !== 'string' ||
+            !v.endsWith('.database.json') ||
+            v.startsWith('/') ||
+            v.split(/[\\/]/).includes('..')) ||
+        !Array.isArray(d.actions) ||
+        d.actions.length > 100 ||
+        !Array.isArray(d.components) ||
+        d.components.length > 100)
+        throw Error('Invalid Mindspace document (expected version 1).');
+    const ids = new Set();
+    let count = 0;
+    const visit = (b) => {
+        if (ids.has(b.id) || ++count > 2000)
+            throw Error('Block IDs must be unique.');
+        ids.add(b.id);
+        b.children?.forEach(visit);
+    };
+    for (const b of d.blocks) {
+        validateBlock(b);
+        visit(b);
+    }
+    const formulas = new Set();
+    const checkFormula = (b) => {
+        if (b.type === 'formula' && b.property) {
+            if (formulas.has(b.property) || Object.hasOwn(d.properties, b.property))
+                throw Error('Formula names must be unique and distinct from stored properties.');
+            formulas.add(b.property);
+        }
+        b.children?.forEach(checkFormula);
+    };
+    d.blocks.forEach(checkFormula);
+    const actionIds = new Set();
+    for (const a of d.actions) {
+        if (!record(a) ||
+            !safeKey(a.id) ||
+            actionIds.has(a.id) ||
+            typeof a.label !== 'string' ||
+            (a.disabled !== undefined && typeof a.disabled !== 'string') ||
+            (a.target !== undefined && !Object.values(d.bindings).includes(a.target)) ||
+            !Array.isArray(a.operations) ||
+            !a.operations.length ||
+            a.operations.length > 100)
+            throw Error('Invalid action definition.');
+        actionIds.add(a.id);
+        for (const op of a.operations) {
+            validateOperation(op);
+            if (a.target ? !op.kind.endsWith('-row') : op.kind.endsWith('-row'))
+                throw Error('Actions must target one document or one bound database.');
+        }
+    }
+    const componentIds = new Set();
+    for (const c of d.components) {
+        if (!record(c) ||
+            !safeKey(c.id) ||
+            componentIds.has(c.id) ||
+            !Number.isInteger(c.version) ||
+            c.version < 1 ||
+            typeof c.name !== 'string' ||
+            typeof c.source !== 'string' ||
+            c.source.length > 100000 ||
+            typeof c.fallback !== 'string')
+            throw Error('Invalid component definition.');
+        componentIds.add(c.id);
+        (0, component_template_1.parseComponentTemplate)(c.source);
+        if (c.previous !== undefined) {
+            if (!Array.isArray(c.previous) || c.previous.length > 5)
+                throw Error('Invalid component history.');
+            for (const old of c.previous) {
+                if (!Number.isInteger(old.version) || old.version < 1 || typeof old.source !== 'string')
+                    throw Error('Invalid component history.');
+                (0, component_template_1.parseComponentTemplate)(old.source);
+            }
+        }
+    }
+    if (d.trash !== undefined) {
+        if (!Array.isArray(d.trash) || d.trash.length > 2000)
+            throw Error('Invalid document trash.');
+        for (const b of d.trash)
+            validateBlock(b);
+    }
+    if (d.receipts !== undefined &&
+        (!Array.isArray(d.receipts) ||
+            d.receipts.length > 100 ||
+            d.receipts.some((x) => typeof x !== 'string')))
+        throw Error('Invalid action receipts.');
+    return d;
+}
+function newDocument(title = 'Untitled') {
+    return {
+        version: 1,
+        kind: 'mindspace-document',
+        id: crypto.randomUUID(),
+        title,
+        properties: {},
+        blocks: [{ id: crypto.randomUUID(), type: 'paragraph', text: '' }],
+        bindings: {},
+        actions: [],
+        components: [],
+    };
+}
+const serializeDocument = (d) => JSON.stringify(d, null, 2) + '\n';
+exports.serializeDocument = serializeDocument;
+function findBlock(d, id) {
+    const visit = (list) => {
+        for (const b of list) {
+            if (b.id === id)
+                return b;
+            const child = visit(b.children ?? []);
+            if (child)
+                return child;
+        }
+        return undefined;
+    };
+    return visit(d.blocks);
+}
+/** Binding aliases and column IDs stay stable across display-name changes. */
+function documentDataContext(d, databases) {
+    const out = {}, evaluate = (0, database_1.databaseEvaluator)((path) => databases[path] ?? null);
+    for (const [alias, path] of Object.entries(d.bindings)) {
+        const db = databases[path];
+        if (!db)
+            continue;
+        out[alias + '.Count'] = db.rows.length;
+        if (alias === 'parent' && typeof d.properties['Parent row'] === 'string') {
+            const row = db.rows.find((r) => r.id === d.properties['Parent row']);
+            if (row)
+                for (const p of db.properties) {
+                    const c = evaluate(path, db, row, p.id);
+                    out['Row.' + p.name] = c.error ? null : c.value;
+                    out['Row.' + p.id] = c.error ? null : c.value;
+                }
+        }
+        for (const p of db.properties) {
+            const values = db.rows
+                .map((row) => evaluate(path, db, row, p.id))
+                .map((cell) => (cell.error ? null : cell.value));
+            out[alias + '.' + p.id] = values;
+            out[alias + '.' + p.name] = values;
+        }
+    }
+    return out;
+}
+function documentContext(d, input = {}, extra = {}) {
+    const cache = new Map(), stack = new Set();
+    const resolve = (name) => {
+        if (name.startsWith('Input.')) {
+            const key = name.slice(6);
+            if (!Object.hasOwn(input, key))
+                throw Error('Missing input: ' + key);
+            return input[key];
+        }
+        if (Object.hasOwn(extra, name))
+            return extra[name];
+        if (cache.has(name))
+            return cache.get(name);
+        if (stack.has(name))
+            throw Error('Circular dependency: ' + name);
+        const block = d.blocks
+            .flatMap(function flatten(b) {
+            return [b, ...(b.children ?? []).flatMap(flatten)];
+        })
+            .find((b) => b.type === 'formula' && b.property === name);
+        if (block) {
+            stack.add(name);
+            try {
+                const result = (0, formula_1.formula)(block.expression ?? '', { property: resolve });
+                cache.set(name, result);
+                return result;
+            }
+            finally {
+                stack.delete(name);
+            }
+        }
+        if (Object.hasOwn(d.properties, name))
+            return d.properties[name];
+        throw Error('Unknown property: ' + name);
+    };
+    return resolve;
+}
+function evaluateDocument(d, extra = {}) {
+    const resolve = documentContext(d, {}, extra), names = new Set([
+        ...Object.keys(d.properties),
+        ...d.blocks.flatMap(function walk(b) {
+            return [
+                ...(b.type === 'formula' && b.property ? [b.property] : []),
+                ...(b.children ?? []).flatMap(walk),
+            ];
+        }),
+    ]);
+    return [...names].map((name) => {
+        try {
+            return { name, value: resolve(name) };
+        }
+        catch (e) {
+            return { name, error: e.message };
+        }
+    });
+}
+function applyDocumentOperations(original, operations, input = {}, extra = {}) {
+    const d = clone(original);
+    if (operations.length > 100)
+        throw Error('Too many operations.');
+    const remove = (list, id) => {
+        const i = list.findIndex((b) => b.id === id);
+        if (i >= 0)
+            return list.splice(i, 1)[0];
+        for (const b of list) {
+            const found = remove(b.children ?? [], id);
+            if (found)
+                return found;
+        }
+        return undefined;
+    };
+    for (const op of operations) {
+        validateOperation(op);
+        switch (op.kind) {
+            case 'set-property':
+                d.properties[op.property] = op.expression
+                    ? (0, formula_1.formula)(op.expression, { property: documentContext(d, input, extra) })
+                    : (op.value ?? null);
+                break;
+            case 'append-block':
+                d.blocks.push(clone(op.block));
+                break;
+            case 'update-block': {
+                const b = findBlock(d, op.block.id);
+                if (!b)
+                    throw Error('Block not found.');
+                Object.keys(b).forEach((k) => delete b[k]);
+                Object.assign(b, clone(op.block));
+                break;
+            }
+            case 'trash-block': {
+                const b = remove(d.blocks, op.id);
+                if (!b)
+                    throw Error('Block not found.');
+                (d.trash ??= []).push(b);
+                break;
+            }
+            case 'restore-block': {
+                const b = remove(d.trash ?? [], op.id);
+                if (!b)
+                    throw Error('Trashed block not found.');
+                d.blocks.push(b);
+                break;
+            }
+            default:
+                throw Error('Row actions require a bound database.');
+        }
+    }
+    return parseDocument((0, exports.serializeDocument)(d));
+}
+function runDocumentAction(d, actionId, targetSource, input, key, now, databases = {}) {
+    if (!safeKey(key) ||
+        !record(input) ||
+        Object.entries(input).some(([k, v]) => !safeKey(k) || !documentValue(v)))
+        throw Error('Invalid action input or idempotency key.');
+    const a = d.actions.find((a) => a.id === actionId);
+    if (!a)
+        throw Error('Action not found.');
+    const resolve = documentContext(d, input, documentDataContext(d, databases));
+    if (a.disabled && (0, formula_1.formula)(a.disabled, { property: resolve }))
+        throw Error('Action is disabled.');
+    if (!a.target) {
+        const current = parseDocument(targetSource);
+        if ((current.receipts ?? []).includes(key))
+            return targetSource;
+        const next = applyDocumentOperations(current, a.operations, input, documentDataContext(d, databases));
+        next.receipts = [...(current.receipts ?? []), key].slice(-100);
+        return (0, exports.serializeDocument)(next);
+    }
+    const db = (0, database_1.parseDatabase)(targetSource);
+    if ((db.actionReceipts ?? []).includes(key))
+        return targetSource;
+    let created = 0;
+    for (const op of a.operations) {
+        switch (op.kind) {
+            case 'create-row':
+            case 'update-row': {
+                const row = op.kind === 'create-row'
+                    ? {
+                        id: 'action-' + key,
+                        values: {},
+                        created: now,
+                        updated: now,
+                    }
+                    : db.rows.find((r) => r.id === (op.row ?? input['rowId']));
+                if (!row)
+                    throw Error('Record not found.');
+                const values = { ...op.values };
+                for (const [id, expr] of Object.entries(op.expressions ?? {}))
+                    values[id] = (0, formula_1.formula)(expr, {
+                        property: documentContext(d, input, {
+                            ...documentDataContext(d, databases),
+                            ...Object.fromEntries(db.properties.map((p) => ['Row.' + p.name, row.values[p.id] ?? null])),
+                        }),
+                    });
+                for (const [id, v] of Object.entries(values)) {
+                    const prop = db.properties.find((p) => p.id === id);
+                    if (!prop || ['formula', 'rollup', 'created', 'updated', 'id'].includes(prop.type))
+                        throw Error('Unknown or calculated property: ' + id);
+                    row.values[id] = v;
+                }
+                row.updated = now;
+                if (op.kind === 'create-row') {
+                    row.id = 'action-' + key + '-' + created++;
+                    row.created = now;
+                    db.rows.push(row);
+                }
+                break;
+            }
+            case 'trash-row': {
+                const i = db.rows.findIndex((r) => r.id === (op.row ?? input['rowId']));
+                if (i < 0)
+                    throw Error('Record not found.');
+                (db.trashedRows ??= []).push(db.rows.splice(i, 1)[0]);
+                break;
+            }
+            case 'restore-row': {
+                const i = (db.trashedRows ?? []).findIndex((r) => r.id === (op.row ?? input['rowId']));
+                if (i < 0)
+                    throw Error('Trashed record not found.');
+                const row = db.trashedRows.splice(i, 1)[0];
+                if (db.rows.some((r) => r.id === row.id))
+                    throw Error('Record already exists.');
+                db.rows.push(row);
+                break;
+            }
+            default:
+                throw Error('Action target mismatch.');
+        }
+    }
+    db.actionReceipts = [...(db.actionReceipts ?? []), key].slice(-100);
+    return (0, database_1.serializeDatabase)((0, database_1.parseDatabase)((0, database_1.serializeDatabase)(db)));
+}
+function documentMarkdown(d) {
+    const resolve = documentContext(d);
+    const render = (b) => {
+        const text = b.text ?? '';
+        switch (b.type) {
+            case 'heading':
+                return '#'.repeat(b.level ?? 2) + ' ' + text;
+            case 'bullet':
+                return '- ' + text;
+            case 'task':
+                return '- [' + (b.checked ? 'x' : ' ') + '] ' + text;
+            case 'divider':
+                return '---';
+            case 'image':
+                return '![' + text + '](' + (b.url ?? '') + ')';
+            case 'link':
+                return '[' + text + '](' + (b.url ?? '') + ')';
+            case 'formula':
+                try {
+                    return (0, formula_1.formatFormula)((0, formula_1.formula)(b.expression ?? '', { property: resolve }));
+                }
+                catch {
+                    return '[Formula error]';
+                }
+            case 'paragraph':
+            case 'callout':
+            case 'toggle':
+                return text;
+            default:
+                return '[' + b.type + ': ' + (text || b.binding || b.property || b.id) + ']';
+        }
+    };
+    return ('# ' +
+        d.title +
+        '\n\n' +
+        d.blocks
+            .map(function walk(b) {
+            return render(b) + (b.children?.length ? '\n\n' + b.children.map(walk).join('\n\n') : '');
+        })
+            .join('\n\n') +
+        '\n');
+}
+
+},
+"./component-template":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.COMPONENT_TAGS = void 0;
+exports.parseComponentTemplate = parseComponentTemplate;
+exports.templateValue = templateValue;
+exports.componentUrl = componentUrl;
+const formula_1 = require("./formula");
+exports.COMPONENT_TAGS = [
+    'Card',
+    'Heading',
+    'Text',
+    'Badge',
+    'Button',
+    'Image',
+    'Stack',
+    'Columns',
+    'Value',
+    'Divider',
+    'Link',
+];
+function parseComponentTemplate(source) {
+    if (source.length > 100000)
+        throw Error('Component source exceeds 100 KB.');
+    let pos = 0, count = 0;
+    const fail = () => {
+        throw Error('Invalid component near character ' +
+            (pos + 1) +
+            '. Use the supported JSX tags and formula expressions.');
+    };
+    const whitespace = () => {
+        while (/\s/.test(source[pos] ?? '') && pos < source.length)
+            pos++;
+    };
+    const nodes = (end, depth = 0) => {
+        if (depth > 12)
+            throw Error('Invalid component syntax at ' + pos);
+        const out = [];
+        while (pos < source.length) {
+            if (++count > 2000)
+                throw Error('Component node limit exceeded.');
+            if (source.startsWith('</', pos)) {
+                if (!end)
+                    throw Error('Invalid component syntax at ' + pos);
+                const match = /^<\/([A-Za-z]+)\s*>/.exec(source.slice(pos));
+                if (!match || match[1] !== end)
+                    throw Error('Invalid component syntax at ' + pos);
+                pos += match[0].length;
+                return out;
+            }
+            if (source[pos] === '<') {
+                const m = /^<([A-Za-z]+)/.exec(source.slice(pos));
+                if (!m || !exports.COMPONENT_TAGS.includes(m[1]))
+                    throw Error('Invalid component syntax at ' + pos);
+                const tag = m[1];
+                pos += m[0].length;
+                const attrs = {};
+                whitespace();
+                while (pos < source.length && !source.startsWith('/>', pos) && source[pos] !== '>') {
+                    const a = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*("([^"]*)"|'([^']*)')/.exec(source.slice(pos));
+                    if (!a ||
+                        !['action', 'href', 'src', 'alt', 'level', 'tone', 'property', 'label'].includes(a[1]))
+                        throw Error('Invalid component syntax at ' + pos);
+                    attrs[a[1]] = a[3] ?? a[4] ?? '';
+                    pos += a[0].length;
+                    whitespace();
+                }
+                if (source.startsWith('/>', pos)) {
+                    pos += 2;
+                    out.push({ tag, attrs, children: [] });
+                }
+                else if (source[pos] === '>') {
+                    pos++;
+                    out.push({ tag, attrs, children: nodes(tag, depth + 1) });
+                }
+                else
+                    fail();
+            }
+            else if (source[pos] === '{') {
+                pos++;
+                const start = pos;
+                let quote = '', escaped = false;
+                while (pos < source.length) {
+                    const c = source[pos];
+                    if (escaped) {
+                        escaped = false;
+                        pos++;
+                        continue;
+                    }
+                    if (c === '\\' && quote) {
+                        escaped = true;
+                        pos++;
+                        continue;
+                    }
+                    if (quote) {
+                        if (c === quote)
+                            quote = '';
+                        pos++;
+                        continue;
+                    }
+                    if (c === '"' || c === "'") {
+                        quote = c;
+                        pos++;
+                        continue;
+                    }
+                    if (c === '}')
+                        break;
+                    if (c === '{')
+                        throw Error('Invalid component syntax at ' + pos);
+                    pos++;
+                }
+                if (source[pos] !== '}')
+                    throw Error('Invalid component syntax at ' + pos);
+                out.push({ expression: source.slice(start, pos).trim() });
+                pos++;
+            }
+            else {
+                const start = pos;
+                while (pos < source.length && source[pos] !== '<' && source[pos] !== '{')
+                    pos++;
+                out.push({ text: source.slice(start, pos) });
+            }
+        }
+        if (end)
+            throw Error('Invalid component syntax at ' + pos);
+        return out;
+    };
+    return nodes();
+}
+function templateValue(expression, property) {
+    return (0, formula_1.formatFormula)((0, formula_1.formula)(expression, { property }));
+}
+function componentUrl(value, image = false) {
+    return /^(https?:\/\/)/i.test(value) || (image && /^blob:/i.test(value)) ? value : '';
+}
+
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]))));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

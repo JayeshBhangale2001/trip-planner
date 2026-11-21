@@ -1,3 +1,5 @@
+import { ConnectedDocumentComponent } from './connected-document.component';
+import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
 import { FileModeComponent, type FileMode } from './file-mode.component';
 import { normalizeServerUrl } from './lib/server-config';
 import { FileViewComponent } from './file-view.component';
@@ -42,7 +44,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -136,7 +138,9 @@ interface TreeRow {
           } @else if (path(); as current) {
             <app-reminders [path]="current" />
             <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" />
-            @if (isDatabasePath(current)) {
+            @if (isDocumentPath(current)) {
+              <section class="page connected-mobile-page"><app-connected-document [path]="current" [readonly]="!editing()" (openLink)="followLink($event)" /></section>
+            } @else if (isDatabasePath(current)) {
               <section class="page" data-testid="mobile-database"><app-database-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" /></section>
             } @else if (isCanvasPath(current)) {
               <section class="stage-screen" data-testid="mobile-canvas">
@@ -221,6 +225,7 @@ interface TreeRow {
               <header><strong>New page</strong></header>
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
+              <button type="button" (click)="newConnectedDocument()">New connected page</button>
               <button type="button" (click)="newDatabase()">New database</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
@@ -389,6 +394,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly emojis = ['📝', '💡', '⭐', '📌', '🌱', '📚'];
   protected readonly focusHeading = signal<string | undefined>(undefined);
   protected readonly isCanvasPath = isCanvasPath;
+  protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDatabasePath = isDatabasePath;
   protected readonly isMarkdownPath = isMarkdownPath;
   protected readonly isImagePath = isImagePath;
@@ -635,7 +641,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected async setFileMode(mode: FileMode): Promise<void> {
     if (mode === 'live' && !this.vault.writable()) return;
     const path = this.path();
-    await this.vault.flushEditors(path);
+    try {await this.vault.flushEditors(path);} catch(e) {this.formError.set((e as Error).message);this.vault.error.set(this.formError());return;}
     if (this.vault.dirty(path) || this.vault.conflict()?.path === path) {
       this.formError.set('Save or resolve pending changes before switching modes.');
       this.vault.error.set(this.formError());
@@ -739,6 +745,11 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     const path=`Drawing ${crypto.randomUUID().slice(0,8)}.excalidraw`;
     await this.vault.createFile(path,JSON.stringify({type:'excalidraw',version:2,source:'Mindspace',elements:[],appState:{},files:{}}));
     this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path, true);
+  }
+  protected async newConnectedDocument(): Promise<void> {
+    const path=`Page ${crypto.randomUUID().slice(0,8)}.mindpage.json`;
+    await this.vault.createFile(path,serializeDocument(newDocument()));
+    this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path,true);
   }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;

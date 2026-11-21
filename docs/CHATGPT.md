@@ -45,7 +45,7 @@ Existing note/canvas tools remain. There are now **55 tools**, covering the serv
 | Canvas cards, edges, groups and layout | `read_canvas`, `write_canvas`, `add_canvas_nodes`, `add_canvas_edges`; full revision-checked JSON updates can change/remove any node or edge |
 | Any file, image, attachment or folder | `read_file`, `write_file`, `move_file`, `delete_file`, `create_folder`, `import_files` |
 | Synchronization and archives | `get_vault_snapshot`, `get_vault_changes`, `export_vault`, `import_vault_zip` |
-| Database definitions, rows, properties, formulas, relations, rollups, templates and all seven view types | `read_database`, `create_database`, `write_database`, `update_database_item` |
+| Database definitions, rows, properties, formulas, relations, rollups, templates and all eight view types | `read_database`, `create_database`, `write_database`, `update_database_item` |
 | Calculated values, filters, sorts, saved views and CSV | `query_database`, `export_database_csv`, `import_database_csv`, `evaluate_formula`, `read_inline_fields` |
 | Vault sharing | `list_vault_sharing`, `invite_vault_member`, `accept_vault_invitation`, `revoke_vault_invitation`, `remove_vault_member` |
 | Personal page and date-property reminders | `list_reminders`, `save_reminder`, `dismiss_reminder`, `delete_reminder` |
@@ -83,3 +83,8 @@ The implementation was checked with 297 frontend tests, 35 backend tests and a f
 Delegations are independent of a browser login/logout. Their account name/email are the verified identity captured at consent; reconnect to update those labels. Directory-wide account deletion/disable events are not currently propagated from the external shared-auth service to Mindspace grants. An operator must revoke affected grants as part of account offboarding; a future shared-auth revocation hook can automate that. This PR does not assert that production ChatGPT linking or native device interaction was tested.
 
 The browser regression suite also exposed a canvas connector toolbar whose real wrapped height could exceed its fixed positioning estimate. Its position now follows measured dimensions. The connector test waits for rendered geometry and dismisses prior controls before clicking an edge they cover; hit-target, focus, editing, zoom and persistence assertions remain.
+
+
+## Connected native pages
+
+The MCP catalog includes `get_document_capabilities`, `create_document`, `read_document`, `write_document`, `edit_document_blocks`, `run_document_action` and `export_document_markdown`. Native files end in `.mindpage.json`. Read first; retain revisions for edits and stable idempotency keys for action retries. Defining an action/component does not execute it. Existing database tools configure all eight views, saved layouts and document/button columns. See [connected documents](connected-documents/README.md) for the shared schema, HTML binding attributes, restricted JSX tags and scope/recovery rules.

@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "name": "India places",
+  "properties": [
+    {
+      "id": "name",
+      "name": "Name",
+      "type": "title"
+    },
+    {
+      "id": "lat",
+      "name": "Latitude",
+      "type": "number"
+    },
+    {
+      "id": "lon",
+      "name": "Longitude",
+      "type": "number"
+    },
+    {
+      "id": "region",
+      "name": "Region",
+      "type": "text"
+    },
+    {
+      "id": "photo",
+      "name": "Photo",
+      "type": "url"
+    },
+    {
+      "id": "info",
+      "name": "Information",
+      "type": "url"
+    },
+    {
+      "id": "shortlist",
+      "name": "Shortlist",
+      "type": "button",
+      "action": {
+        "page": "Connected/Explore India.mindpage.json",
+        "id": "mark-interest",
+        "label": "Interested"
+      }
+    },
+    {
+      "id": "interested",
+      "name": "Interested",
+      "type": "checkbox"
+    }
+  ],
+  "rows": [
+    {
+      "id": "r0",
+      "values": {
+        "name": "Srinagar",
+        "lat": 34.0837,
+        "lon": 74.7973,
+        "region": "Kashmir \u00b7 lake walks and mountain views",
+        "info": "https://en.wikivoyage.org/wiki/Srinagar"
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    },
+    {
+      "id": "r1",
+      "values": {
+        "name": "Leh",
+        "lat": 34.1526,
+        "lon": 77.5771,
+        "region": "Ladakh \u00b7 acclimatize before exploring",
+        "info": "https://en.wikivoyage.org/wiki/Leh"
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    },
+    {
+      "id": "r2",
+      "values": {
+        "name": "Manali",
+        "lat": 32.2396,
+        "lon": 77.1887,
+        "region": "Himachal Pradesh \u00b7 forest and valley walks",
+        "info": "https://en.wikivoyage.org/wiki/Manali"
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    },
+    {
+      "id": "r3",
+      "values": {
+        "name": "Munnar",
+        "lat": 10.0889,
+        "lon": 77.0595,
+        "region": "Kerala \u00b7 tea country and misty hills",
+        "info": "https://en.wikivoyage.org/wiki/Munnar"
+      },
+      "created": "2026-11-21T00:00:00Z",
+      "updated": "2026-11-21T00:00:00Z"
+    }
+  ],
+  "views": [
+    {
+      "id": "table",
+      "name": "Table",
+      "type": "table",
+      "filters": [],
+      "filterMode": "and",
+      "sorts": [],
+      "layout": {
+        "wrap": true,
+        "widths": {
+          "name": 260
+        },
+        "density": "comfortable"
+      }
+    }
+  ],
+  "templates": []
+}

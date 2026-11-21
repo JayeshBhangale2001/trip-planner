@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "kind": "mindspace-document",
+  "id": "example-gym",
+  "title": "Workout logger",
+  "properties": {
+    "Exercise": "Bench press",
+    "Weight": 40,
+    "Reps": 8,
+    "Sets": 3
+  },
+  "blocks": [
+    {
+      "id": "intro",
+      "type": "paragraph",
+      "text": "Log a set explicitly; calculations update without writing records while you read. Choose loads that suit your ability and training plan."
+    },
+    {
+      "id": "control-exercise",
+      "type": "control",
+      "property": "Exercise",
+      "control": "text",
+      "text": "Exercise"
+    },
+    {
+      "id": "control-weight",
+      "type": "control",
+      "property": "Weight",
+      "control": "number",
+      "text": "Weight"
+    },
+    {
+      "id": "control-reps",
+      "type": "control",
+      "property": "Reps",
+      "control": "number",
+      "text": "Reps"
+    },
+    {
+      "id": "control-sets",
+      "type": "control",
+      "property": "Sets",
+      "control": "number",
+      "text": "Sets"
+    },
+    {
+      "id": "planned",
+      "type": "formula",
+      "property": "Planned volume",
+      "expression": "prop(\"Weight\") * prop(\"Reps\") * prop(\"Sets\")"
+    },
+    {
+      "id": "log",
+      "type": "button",
+      "action": "log-set",
+      "text": "Log set"
+    },
+    {
+      "id": "volume",
+      "type": "formula",
+      "property": "Logged volume",
+      "expression": "sum(prop(\"sets.volume\"))"
+    },
+    {
+      "id": "grid",
+      "type": "database",
+      "binding": "sets"
+    },
+    {
+      "id": "chart",
+      "type": "chart",
+      "binding": "sets",
+      "property": "volume",
+      "text": "Training volume per entry"
+    },
+    {
+      "id": "component",
+      "type": "component",
+      "component": "session-summary"
+    }
+  ],
+  "bindings": {
+    "sets": "Connected/Workout sets.database.json"
+  },
+  "actions": [
+    {
+      "id": "log-set",
+      "label": "Log set",
+      "target": "Connected/Workout sets.database.json",
+      "operations": [
+        {
+          "kind": "create-row",
+          "values": {},
+          "expressions": {
+            "name": "prop(\"Exercise\")",
+            "weight": "prop(\"Weight\")",
+            "reps": "prop(\"Reps\")",
+            "sets": "prop(\"Sets\")"
+          }
+        }
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "session-summary",
+      "name": "Session summary",
+      "version": 1,
+      "source": "<Card><Heading>Session volume</Heading><Value property=\"Logged volume\" /><Button action=\"log-set\">Log this set</Button></Card>",
+      "fallback": "Session summary unavailable"
+    }
+  ]
+}

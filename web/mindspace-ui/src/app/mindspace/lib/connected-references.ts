@@ -1,0 +1,53 @@
+/** Typed path migration for local vaults. Content and component source stay byte-for-byte intact. */
+export function rewriteConnectedReferences(
+  path: string,
+  source: string,
+  from: string,
+  to: string,
+): string {
+  if (!/\.(mindpage|database)\.json$/i.test(path)) return source;
+  try {
+    const d = JSON.parse(source);
+    let changed = false;
+    const next = (v: string) =>
+      v === from ? to : v.startsWith(from + '/') ? to + v.slice(from.length) : v;
+    const field = (obj: Record<string, unknown>, key: string) => {
+      if (typeof obj[key] === 'string') {
+        const old = obj[key] as string,
+          v = next(old);
+        if (v !== old) {
+          obj[key] = v;
+          changed = true;
+        }
+      }
+    };
+    const blocks = (list: unknown) => {
+      if (!Array.isArray(list)) return;
+      for (const b of list) {
+        if (!b || typeof b !== 'object') continue;
+        if (['image', 'link'].includes(b.type)) field(b, 'url');
+        blocks(b.children);
+      }
+    };
+    if (path.toLowerCase().endsWith('.mindpage.json')) {
+      if (d.bindings) for (const key of Object.keys(d.bindings)) field(d.bindings, key);
+      for (const a of d.actions ?? []) field(a, 'target');
+      blocks(d.blocks);
+      blocks(d.trash);
+    } else {
+      const ids: string[] = [];
+      for (const p of d.properties ?? []) {
+        field(p, 'database');
+        if (p.action) field(p.action, 'page');
+        if (p.type === 'document') ids.push(p.id);
+      }
+      for (const row of [...(d.rows ?? []), ...(d.trashedRows ?? [])]) {
+        field(row, 'page');
+        if (row.values) for (const id of ids) field(row.values, id);
+      }
+    }
+    return changed ? JSON.stringify(d, null, 2) + '\n' : source;
+  } catch {
+    return source;
+  }
+}

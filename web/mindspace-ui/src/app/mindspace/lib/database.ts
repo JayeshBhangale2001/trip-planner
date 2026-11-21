@@ -1,5 +1,7 @@
 import { formula, formatFormula, type FormulaValue } from './formula';
 export type PropertyType =
+  | 'document'
+  | 'button'
   | 'title'
   | 'text'
   | 'number'
@@ -18,8 +20,9 @@ export type PropertyType =
   | 'created'
   | 'updated'
   | 'id';
-export type ViewType = 'table' | 'board' | 'list' | 'gallery' | 'calendar' | 'timeline' | 'chart';
+export type ViewType = 'table' | 'board' | 'list' | 'gallery' | 'calendar' | 'timeline' | 'chart' | 'form';
 export interface DbProperty {
+  action?: {page:string;id:string;label?:string};
   id: string;
   name: string;
   type: PropertyType;
@@ -43,7 +46,17 @@ export interface DbFilter {
   operator: 'contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
   value: string;
 }
+export interface DbTableLayout {
+  engine?: 'table' | 'community';
+  widths?: Record<string, number>;
+  rowHeights?: Record<string, number>;
+  wrap?: boolean;
+  density?: 'compact' | 'comfortable' | 'tall';
+  pinned?: string[];
+  order?: string[];
+}
 export interface DbView {
+  layout?: DbTableLayout;
   id: string;
   name: string;
   type: ViewType;
@@ -69,9 +82,12 @@ export interface Database {
   properties: DbProperty[];
   rows: DbRow[];
   views: DbView[];
+  trashedRows?: DbRow[];
+  actionReceipts?: string[];
   templates: DbTemplate[];
 }
 export const PROPERTY_TYPES: PropertyType[] = [
+  'document','button',
   'title',
   'text',
   'number',
@@ -99,6 +115,7 @@ export const VIEW_TYPES: ViewType[] = [
   'calendar',
   'timeline',
   'chart',
+  'form',
 ];
 export const uid = () => crypto.randomUUID();
 export const isDatabasePath = (path: string) => path.toLowerCase().endsWith('.database.json');
@@ -175,6 +192,7 @@ export function parseDatabase(source: string): Database {
     )
   )
     throw Error('Invalid property definition.');
+  if(db.properties.some(p=>p.action!==undefined&&(!p.action||typeof p.action.page!=='string'||!p.action.page.endsWith('.mindpage.json')||!safeVaultPath(p.action.page)||typeof p.action.id!=='string'||!p.action.id||p.action.label!==undefined&&typeof p.action.label!=='string')))throw Error('Invalid button configuration.');
   if (db.properties.some((p, i) => db.properties.findIndex((t) => t.name === p.name) !== i))
     throw Error('Property names must be unique.');
   const value = (v: unknown, depth = 0): boolean =>
@@ -197,6 +215,8 @@ export function parseDatabase(source: string): Database {
     )
   )
     throw Error('Invalid row data.');
+  if(db.trashedRows!==undefined&&(!Array.isArray(db.trashedRows)||!unique(db.trashedRows)||db.trashedRows.some(r=>!r.values||!Object.values(r.values).every(v=>value(v))||typeof r.created!=='string'||typeof r.updated!=='string'||r.page!==undefined&&!safeVaultPath(r.page))))throw Error('Invalid recoverable database rows.');
+  if(db.actionReceipts!==undefined&&(!Array.isArray(db.actionReceipts)||db.actionReceipts.length>100||db.actionReceipts.some(x=>typeof x!=='string')))throw Error('Invalid action receipts.');
   if (
     db.properties.some((p) =>
       ['formula', 'database', 'relation', 'target'].some(
@@ -217,6 +237,21 @@ export function parseDatabase(source: string): Database {
     )
   )
     throw Error('Invalid view configuration.');
+  for (const v of db.views) {
+    const l = v.layout;
+    if (l === undefined) continue;
+    if (!l || typeof l !== 'object' || Array.isArray(l) ||
+      (l.engine !== undefined && !['table','community'].includes(l.engine)) ||
+      (l.wrap !== undefined && typeof l.wrap !== 'boolean') ||
+      (l.density !== undefined && !['compact', 'comfortable', 'tall'].includes(l.density)) ||
+      ['widths', 'rowHeights'].some(key => {
+        const values = l[key as 'widths'];
+        return values !== undefined && (!values || typeof values !== 'object' || Array.isArray(values) || Object.entries(values).some(([id, n]) => !id || typeof n !== 'number' || !Number.isFinite(n) || n < (key === 'widths' ? 100 : 32) || n > (key === 'widths' ? 600 : 1200)));
+      }) || ['order', 'pinned'].some(key => {
+        const ids = l[key as 'order'];
+        return ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length);
+      })) throw Error('Invalid table layout. Widths must be 100–600 px and row heights 32–1200 px.');
+  }
   const operators = ['contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
   if (
     db.views.some(

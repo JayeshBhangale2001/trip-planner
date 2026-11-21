@@ -11,7 +11,7 @@ namespace Mindspace.Api.Mcp;
 public sealed class DatabaseTools(VaultService vaults)
 {
     [McpServerTool(Name = "read_database", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
-    [Description("Read a database definition including all properties, rows, seven saved-view types, formulas, rollups, relations and templates. Returns the file revision for safe updates.")]
+    [Description("Read a database definition including all properties, rows, eight saved-view types, formulas, rollups, relations and templates. Returns the file revision for safe updates.")]
     public async Task<object> Read(string path, string? vault = null, CancellationToken cancellationToken = default) { var f = await vaults.ReadAsync(vault, Path(path), cancellationToken); return new { f.Path, f.Revision, database = DataEngine.Run("validate", new { source = f.Text ?? "" }) }; }
     [McpServerTool(Name = "write_database", Destructive = true, UseStructuredContent = true)]
     [Description("Create/replace a complete version-1 database JSON definition, using the same validation as the web editor. Supports every property, saved view, formula, relation, rollup and template. Read first; pass expected_revision for updates.")]
