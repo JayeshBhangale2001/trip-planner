@@ -356,7 +356,8 @@ export function buildContentMap(
       if (!add(parent, table)) continue;
       let j = i + 2;
       for (; j < lines.length && lines[j]?.includes('|') && lines[j]?.trim(); j++) {
-        const values = cells(lines[j]!);
+        const rowText = lines[j]!.replace(/\[\[[^\]]+\]\]/g, raw => raw.replace(/\\\|/g, '|'));
+        const values = cells(rowText);
         const details =
           '| ' +
           headers.map(tableCell).join(' | ') +
@@ -366,7 +367,7 @@ export function buildContentMap(
           values.map(tableCell).join(' | ') +
           ' |';
         let body = details;
-        const links = [...lines[j]!.matchAll(/\[\[([^\]|#]+)(?:[^\]]*)\]\]/g)];
+        const links = [...rowText.matchAll(/\[\[([^\]|#]+)(?:[^\]]*)\]\]/g)];
         if ((options.linkDepth ?? 1) > 0)
           for (const link of links.slice(0, 5)) {
             const p = resolveContentPath(link[1]!, path, files);

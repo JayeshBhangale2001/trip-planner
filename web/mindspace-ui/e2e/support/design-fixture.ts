@@ -81,10 +81,11 @@ export async function designFixture(page: Page, mobile: boolean, dark = false) {
     await page.getByTestId('save-setup').click();
     await page.getByTestId('open-drawer').click();
     await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
-    await page.getByTestId('note-body').click({ position: { x: 20, y: 20 } });
+    await page.getByTestId('file-mode-edit').click();
   } else {
     await page.getByPlaceholder('Server token').fill('test-token');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+    await page.getByTestId('file-mode-edit').click();
   }
   return { files, writes };
 }
@@ -98,4 +99,5 @@ export async function designDatabase(page: Page, mobile: boolean) {
     await page
       .getByRole('treeitem', { name: 'Note Launch projects.database.json', exact: true })
       .click();
+  await page.getByTestId('file-mode-edit').click();
 }

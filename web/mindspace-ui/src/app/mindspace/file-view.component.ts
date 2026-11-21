@@ -9,9 +9,10 @@ import { MindMapComponent } from './mind-map.component';
   selector: 'app-file-view',
   imports: [DrawingViewComponent, MindMapComponent],
   template: `@if (isDrawingPath(path())) {
-      <app-drawing-view [path]="path()" />
+      <app-drawing-view [readonly]="readonly()" [path]="path()" />
     } @else if (isMapPath(path())) {
       <app-mind-map
+        [readonly]="readonly()"
         [path]="path()"
         (activate)="
           openLink.emit({
@@ -67,6 +68,7 @@ import { MindMapComponent } from './mind-map.component';
 })
 export class FileViewComponent {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
   readonly openLink = output<{ target: string; heading?: string; newTab?: boolean }>();
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);

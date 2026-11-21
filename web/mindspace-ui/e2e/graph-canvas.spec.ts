@@ -11,12 +11,13 @@ async function canvas(page: Page, mobile: boolean) {
     await page.getByTestId('open-drawer').click();
     await page.locator('[data-testid="tree-item"][data-path="Maps"]').click();
     await page.locator('[data-testid="tree-item"][data-path="Maps/Welcome.canvas"]').click();
-    await page.getByTestId('canvas-edit-toggle').click();
+
   } else {
     await page.locator('app-explorer [data-path="Maps"]').click();
     await page.locator('app-explorer [data-path="Maps/Welcome.canvas"]').click();
   }
   await expect(page.locator('.canvas-viewport')).toBeVisible();
+  await page.getByTestId('file-mode-edit').click();
 }
 async function graph(page: Page, mobile: boolean) {
   if (mobile) {

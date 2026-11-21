@@ -200,3 +200,19 @@ it('round-trips inline formulas and database embeds as source rather than result
   setPageContent(e, saved);
   expect(pageMarkdown(e, '')).toBe(saved);
 });
+
+it.each(['|', '\\|'])('keeps wiki aliases and directions in their table cells (%s)', pipe => {
+  const source = `| Place | Km | Route |\n|---|---:|---|\n| [[India/Places/Leh.md${pipe}Leh]] | 256 | [Directions](https://www.google.com/maps/dir/?api=1) |`;
+  const e = open(source);
+  const cells = e.getJSON().content![0]!.content![1]!.content!;
+  expect(cells).toHaveLength(3);
+  expect(cells[0]!.content![0]!.content![0]!.attrs?.['source']).toBe('[[India/Places/Leh.md|Leh]]');
+  expect(cells[1]!.content![0]!.content![0]!.text).toBe('256');
+  expect(e.getHTML()).toContain('Directions');
+  const saved = e.getMarkdown();
+  setPageContent(e, saved);
+  expect(e.getMarkdown()).toBe(saved);
+  expect(e.getJSON().content![0]!.content![1]!.content).toHaveLength(3);
+  e.commands.insertContent(source, {contentType:'markdown'});
+  expect(e.getJSON().content!.filter(n=>n.type==='table')).toHaveLength(2);
+});

@@ -15,9 +15,9 @@ import { VaultService } from './vault.service';
 @Component({
   selector: 'app-drawing-view',
   template: `<div class="drawing-actions">
-      <button [disabled]="!vault.writable()" (click)="importMermaid()">Import Mermaid</button
+      <button [disabled]="readonly() || !vault.writable()" (click)="importMermaid()">Import Mermaid</button
       ><span role="status">{{ status() }}</span
-      ><button type="button" (click)="retry()">Save drawing</button
+      ><button type="button" [disabled]="readonly() || !vault.writable()" (click)="retry()">Save drawing</button
       ><button type="button" (click)="fit()">Fit drawing</button>
     </div>
     <div #drawing class="drawing-host"></div>`,
@@ -48,6 +48,7 @@ import { VaultService } from './vault.service';
 })
 export class DrawingViewComponent implements AfterViewInit {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
   protected readonly vault = inject(VaultService);
   protected readonly status = signal('Loading drawing…');
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('drawing');
@@ -69,6 +70,7 @@ export class DrawingViewComponent implements AfterViewInit {
     });
     effect(() => {
       const p = this.path();
+      this.readonly();
       untracked(() => {
         if (this.root) void this.load(p);
       });
@@ -113,14 +115,14 @@ export class DrawingViewComponent implements AfterViewInit {
       this.root.render(
         React.createElement(editor.Excalidraw, {
           initialData: data,
-          viewModeEnabled: !this.vault.writable(),
+          viewModeEnabled: this.readonly() || !this.vault.writable(),
           excalidrawAPI: (api: any) => (this.api = api),
           onChange: (elements: any, appState: any, files: any) => {
             if (fitAfterLoad && elements.length) {
               fitAfterLoad = false;
               requestAnimationFrame(() => this.fit());
             }
-            if (!this.vault.writable() || generation !== this.generation) return;
+            if (this.readonly() || !this.vault.writable() || generation !== this.generation) return;
             const serialized = JSON.stringify({
               type: 'excalidraw',
               version: 2,
@@ -179,6 +181,7 @@ export class DrawingViewComponent implements AfterViewInit {
     this.status.set('Saved');
   }
   protected async importMermaid() {
+    if (this.readonly() || !this.vault.writable()) return;
     const source = window.prompt('Paste Mermaid source. This adds editable shapes to the drawing.');
     if (!source || !this.api) return;
     try {

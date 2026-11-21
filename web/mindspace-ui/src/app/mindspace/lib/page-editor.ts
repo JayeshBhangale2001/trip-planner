@@ -1,3 +1,5 @@
+import { Marked, Lexer } from 'marked';
+import { wikiTablePipes } from './wiki-tables';
 import {
   Editor,
   Extension,
@@ -10,7 +12,7 @@ import {
 import { isDatabasePath } from './database';
 import { parseWikiInner, resolveLinkTarget } from './wikilinks';
 import StarterKit from '@tiptap/starter-kit';
-import { Markdown } from '@tiptap/markdown';
+import { Markdown, type MarkdownExtensionOptions } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import { TextStyleKit } from '@tiptap/extension-text-style';
@@ -50,7 +52,12 @@ function rich(node: JSONContent): boolean {
   );
 }
 
+class VaultTableLexer<ParserOutput = string, RendererOutput = string> extends Lexer<ParserOutput, RendererOutput> {
+  override lex(source: string) { return super.lex(wikiTablePipes(source, true)); }
+}
 export function pageExtensions(context: PageEditorContext = {}): Extensions {
+  const parser = new Marked({ gfm: true });
+  parser.Lexer = VaultTableLexer;
   let extensions: Extensions = [];
   const html = (node: JSONContent) =>
     sanitizeRichHtml(generateHTML({ type: 'doc', content: [node] }, extensions))
@@ -423,7 +430,7 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
     Columns,
     Media,
     PreservedHTML,
-    Markdown,
+    Markdown.configure({ marked: parser as unknown as MarkdownExtensionOptions['marked'] }),
   ];
   return extensions;
 }

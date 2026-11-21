@@ -6,10 +6,10 @@ import { VisualPageComponent } from './visual-page.component';
   selector: 'app-editor',
   imports: [SourceEditorComponent, VisualPageComponent],
   template: `
-    <div class="page-mode-bar" role="group" aria-label="Editor mode">
+    @if (showModeBar()) { <div class="page-mode-bar" role="group" aria-label="Editor mode">
       <button type="button" [class.active]="!source()" (click)="switchMode(false)">Visual</button>
       <button type="button" [class.active]="source()" (click)="switchMode(true)">Source</button>
-    </div>
+    </div> }
     @if (source()) {
       <app-source-editor [path]="path()" mode="source" (openLink)="openLink.emit($event)" />
     } @else {
@@ -49,6 +49,7 @@ export class EditorComponent {
   readonly path = input.required<string>();
   readonly heading = input<string | undefined>(undefined);
   readonly mode = input<'live' | 'source'>('live');
+  readonly showModeBar = input(true);
   readonly mobileSlash = input(false);
   readonly openLink = output<{
     target: string;

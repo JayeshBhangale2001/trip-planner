@@ -22,12 +22,12 @@ import { VaultService } from './vault.service';
             class="document-icon"
             aria-label="Change page icon"
             (click)="editing.set(!editing())"
-            [disabled]="!vault.writable()"
+            [disabled]="readonly() || !vault.writable()"
           >
             {{ icon() }}
           </button>
         }
-        <button type="button" (click)="editing.set(!editing())" [disabled]="!vault.writable()">
+        <button type="button" (click)="editing.set(!editing())" [disabled]="readonly() || !vault.writable()">
           <app-icon name="image" />{{ cover() ? 'Change cover' : 'Add icon or cover' }}
         </button>
       </div>
@@ -79,6 +79,8 @@ import { VaultService } from './vault.service';
 })
 export class PageAppearanceComponent {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
+  private readonly closeReadEditor = effect(() => { if (this.readonly()) this.editing.set(false); });
   protected readonly vault = inject(VaultService);
   protected readonly editing = signal(false);
   protected readonly saving = signal(false);
@@ -107,7 +109,7 @@ export class PageAppearanceComponent {
     await this.write(String(data.get('icon') ?? ''), String(data.get('cover') ?? '').trim());
   }
   private async write(icon: string, cover: string): Promise<void> {
-    if (this.saving() || !this.vault.writable()) return;
+    if (this.saving() || this.readonly() || !this.vault.writable()) return;
     if (cover && !/^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(cover) && !this.images().includes(cover)) {
       this.error.set('Choose a color or an image in this vault.');
       return;

@@ -77,10 +77,11 @@ async function setup(page: Page, mobile: boolean) {
     await page.getByTestId('save-setup').click();
     await page.getByTestId('open-drawer').click();
     await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
-    await page.getByTestId('note-body').click({ position: { x: 24, y: 20 } });
+    await page.getByTestId('file-mode-edit').click();
   } else {
     await page.getByPlaceholder('Server token').fill('test-token');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+    await page.getByTestId('file-mode-edit').click();
   }
   await expect(page.getByTestId('visual-editor')).toBeVisible();
   return {
@@ -259,8 +260,8 @@ test('a zip vault stays read-only in both visual and source modes', async ({ pag
       mimeType: 'application/zip',
       buffer: Buffer.from(zipSync({ 'Welcome.md': strToU8('# Read only\n\nDo not modify.') })),
     });
-  await expect(page.getByTestId('visual-editor')).toHaveAttribute('contenteditable', 'false');
-  await expect(page.getByRole('button', { name: 'Insert block', exact: true })).toBeDisabled();
+  await expect(page.getByTestId('note-view')).toContainText('Do not modify.');
+  await expect(page.getByTestId('file-mode-edit')).toBeDisabled();
   await page.getByRole('button', { name: 'Source', exact: true }).last().click();
   await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'false');
 });
@@ -278,8 +279,11 @@ test('save failures retain edits for retry and successful saves do not echo fore
   await page.keyboard.type('Keep this failed draft');
   await expect(page.getByTestId('save-state')).toContainText('Save failed');
   await page.getByRole('button', { name: 'Source', exact: true }).last().click();
-  await expect(page.locator('.cm-content')).toContainText('Keep this failed draft');
+  await expect(page.getByTestId('visual-editor')).toContainText('Keep this failed draft');
+  await expect(page.locator('.cm-content')).toHaveCount(0);
   fail = false;
+  await page.getByRole('button', { name: 'Source', exact: true }).last().click();
+  await expect(page.locator('.cm-content')).toContainText('Keep this failed draft');
   await page.getByRole('button', { name: 'Visual', exact: true }).click();
   await expect.poll(() => fixture.current()).toContain('Keep this failed draft');
   const count = fixture.writes.length;
@@ -318,7 +322,7 @@ test('Capacitor layout keeps touch commands and stacked columns at a wide viewpo
   await page.getByTestId('try-welcome').click();
   await page.getByTestId('open-drawer').click();
   await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
-  await page.getByTestId('note-body').click({ position: { x: 24, y: 20 } });
+  await page.getByTestId('file-mode-edit').click();
   await expect(page.getByTestId('visual-editor')).toBeVisible();
   await page.getByRole('button', { name: 'Insert block', exact: true }).click();
   const menu = page.getByTestId('slash-menu');

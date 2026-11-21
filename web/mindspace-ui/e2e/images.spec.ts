@@ -76,6 +76,6 @@ for (const mobile of [false, true]) {
     await expect(page.getByTestId('attachment-image')).toBeVisible();
     await open('Welcome.md');
     await expect(page.getByTestId('image-preview')).toHaveCount(0);
-    await expect(page.locator(mobile ? '[data-testid="note-view"]' : '[data-testid="visual-editor"]')).toContainText('Notes still open.');
+    await expect(page.getByTestId('note-view')).toContainText('Notes still open.');
   });
 }

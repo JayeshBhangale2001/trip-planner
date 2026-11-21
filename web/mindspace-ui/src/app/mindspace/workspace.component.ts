@@ -1,3 +1,4 @@
+import { FileModeComponent, editableFile, type FileMode } from './file-mode.component';
 import { FileViewComponent } from './file-view.component';
 import { RemindersComponent } from './reminders.component';
 import { currentApiBase } from './lib/server-config';
@@ -83,7 +84,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -205,24 +206,22 @@ interface ToastNote {
                         <app-reminders [path]="file.path" />
                         @if (isMarkdownPath(file.path)) {
                           <div class="note-actions"><button type="button" class="icon-btn" title="Page details" [attr.aria-expanded]="rightOpen()" (click)="rightOpen.set(!rightOpen())"><app-icon name="more" /></button>
-                            <button type="button" class="icon-btn" title="Live preview" [class.active]="file.mode === 'live'" (click)="setMode(pane.id, file.id, 'live')"><app-icon name="pencil" /></button>
-                            <button type="button" class="icon-btn" title="Reading view (Ctrl+E)" [class.active]="file.mode === 'read'" (click)="setMode(pane.id, file.id, 'read')"><app-icon name="book" /></button>
-                            <button type="button" class="icon-btn" title="Source" [class.active]="file.mode === 'source'" (click)="setMode(pane.id, file.id, 'source')"><app-icon name="code" /></button>
                             <button type="button" class="icon-btn" data-testid="mind-map-toggle" title="Mind map beside the note" [class.active]="file.mind" (click)="toggleMind(pane.id, file.id)"><app-icon name="waypoints" /></button>
                             <button type="button" class="icon-btn" title="Formatting toolbar" [class.active]="editorToolbar()" (click)="toggleToolbar()"><app-icon name="type" /></button>
                           </div>
                         }
                       </header>
+                  <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" />
                   @if (isDatabasePath(file.path)) {
-                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" (openLink)="openTarget($event)" /></div>
+                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" /></div>
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
-                      <app-canvas-view [path]="file.path" (openLink)="openTarget($event)" />
+                      <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
                     </div>
                   } @else {
                     <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
 
-                      @if (isMarkdownPath(file.path)) { <app-page-appearance [path]="file.path" /> }
+                      @if (isMarkdownPath(file.path)) { <app-page-appearance [readonly]="file.mode === 'read'" [path]="file.path" /> }
                       @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
                         <div class="editor-toolbar">
                           <button type="button" class="icon-btn" title="Bold (Ctrl+B)" (click)="format('bold')"><app-icon name="bold" /></button>
@@ -236,18 +235,18 @@ interface ToastNote {
                         </div>
                       }
                       @if (propertiesMode() === 'inline' && isMarkdownPath(file.path)) {
-                        <app-properties [path]="file.path" />
+                        <app-properties [readonly]="file.mode === 'read'" [path]="file.path" />
                       }
                       <div class="note-split">
                         <div class="note-editor">
                           @if (isImagePath(file.path)) {
                             <app-image-view [path]="file.path" />
                           } @else if (!isMarkdownPath(file.path)) {
-                            <app-file-view [path]="file.path" (openLink)="openTarget($event)" />
+                            <app-file-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
                           } @else if (file.mode === 'read') {
-                            <app-reading [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
+                            <app-reading [readonly]="true" [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
                           } @else {
-                            <app-editor [path]="file.path" [heading]="file.heading" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
+                            <app-editor [showModeBar]="false" [path]="file.path" [heading]="file.heading" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
                           }
                         </div>
                         @if (file.mind && isMarkdownPath(file.path)) {
@@ -309,7 +308,7 @@ interface ToastNote {
             @if (propertiesMode() === 'sidebar' && rightTab() === 'properties') {
               <section class="side-properties">
                 @if (activePath() && isMarkdownPath(activePath()!)) {
-                  <app-properties [path]="activePath()!" />
+                  <app-properties [readonly]="activeFileMode() === 'read'" [path]="activePath()!" />
                 } @else {
                   <p class="quiet">Open a note to edit its properties.</p>
                 }
@@ -484,6 +483,7 @@ export class WorkspaceComponent {
   private crumbTrigger: HTMLElement | null = null;
 
   private readonly lastFile = signal<string | null>(null);
+  protected readonly activeFileMode = computed(() => this.currentFileTab()?.mode ?? 'read');
   protected readonly activePath = computed(() => this.currentFileTab()?.path ?? this.lastFile());
 
   protected readonly stats = computed(() => {
@@ -656,7 +656,7 @@ export class WorkspaceComponent {
         for (const tab of pane.tabs) {
           if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault', focusPath: tab.focusPath ?? null });
           else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
-          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode ?? 'live', mind: Boolean(tab.mind) });
+          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: 'read', mind: Boolean(tab.mind) });
         }
         return { id: index === 0 ? 'main' : uid(), tabs, activeId: (tabs.find(t => t.kind === 'file' && t.path === pane.activePath) ?? tabs[pane.activeIndex ?? 0] ?? tabs[0])?.id ?? '', focused:pane.focused };
       }).filter((pane) => pane.tabs.length);
@@ -912,7 +912,7 @@ export class WorkspaceComponent {
   protected toggleReading(): void {
     const pane = this.panes().find((item) => item.id === this.activePaneId());
     const tab = pane ? this.fileTab(pane) : null;
-    if (!pane || !tab || !isMarkdownPath(tab.path)) return;
+    if (!pane || !tab || !editableFile(tab.path)) return;
     this.setMode(pane.id, tab.id, tab.mode === 'read' ? 'live' : 'read');
     this.palette.set(null);
   }
@@ -952,7 +952,7 @@ export class WorkspaceComponent {
     }
     const paneId = this.activePaneId();
     this.lastFile.set(path);
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live', heading };
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read', heading };
     this.panes.set(panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.remember();
     if (publish) this.publishUrl(path, heading);
@@ -991,6 +991,7 @@ export class WorkspaceComponent {
     const path = ensureNotePath(link.target);
     await this.vault.createFile(path, `# ${stem(path)}\n\n`);
     this.openFile(path, link.heading, Boolean(link.newTab));
+    this.setActiveMode('live');
   }
 
   protected openMind(path: string | null): void {
@@ -1047,8 +1048,7 @@ export class WorkspaceComponent {
       this.mindBridge.focusLine(path, line);
       return;
     }
-    this.openFile(path);
-    this.ensureLive(path);
+    this.openFile(path, heading ?? extractHeadings(this.vault.text(path)).filter(h => h.line <= line).at(-1)?.text);
     this.mindBridge.focusLine(path, line);
   }
 
@@ -1069,10 +1069,10 @@ export class WorkspaceComponent {
       this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? {
         ...pane,
         activeId: existing.id,
-        tabs: pane.tabs.map((tab) => tab.id === existing.id && tab.kind === 'file' ? { ...tab, mode: tab.mode === 'read' ? 'live' as const : tab.mode } : tab)
+        tabs: pane.tabs.map((tab) => tab.id === existing.id && tab.kind === 'file' ? { ...tab, mode: tab.mode } : tab)
       } : pane));
     } else {
-      const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'live' };
+      const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
       this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     }
     this.lastFile.set(path);
@@ -1121,7 +1121,7 @@ export class WorkspaceComponent {
     const adjacent = panes.find((pane) => pane.id !== graphPaneId);
     const pane = adjacent ?? { id: uid(), tabs: [], activeId: '' };
     const existing = newTab ? undefined : pane.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
-    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live' };
+    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: 'read' };
     const next = { ...pane, tabs: existing ? pane.tabs : [...pane.tabs, tab], activeId: tab.id };
     this.closeHoverPreview();
     this.rememberRecent(path);
@@ -1163,7 +1163,15 @@ export class WorkspaceComponent {
     if (pane?.activeId) this.closeTab(pane.id, pane.activeId);
   }
 
-  protected setMode(paneId: string, tabId: string, mode: EditorMode): void {
+  protected async setMode(paneId: string, tabId: string, mode: FileMode): Promise<void> {
+    const tab = this.panes().find(p => p.id === paneId)?.tabs.find(t => t.id === tabId);
+    if (tab?.kind !== 'file' || tab.mode === mode) return;
+    if (mode === 'live' && !this.vault.writable()) return;
+    await this.vault.flushEditors(tab.path);
+    if (this.vault.dirty(tab.path) || this.vault.conflict()?.path === tab.path) {
+      this.vault.error.set('Save or resolve this file’s pending changes before switching modes.');
+      return;
+    }
     this.panes.update((panes) => panes.map((pane) => pane.id !== paneId ? pane : {
       ...pane,
       tabs: pane.tabs.map((tab) => tab.id === tabId && tab.kind === 'file' ? { ...tab, mode } : tab)
@@ -1329,7 +1337,7 @@ export class WorkspaceComponent {
       this.remember();
       return;
     }
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: isCanvasPath(path) ? 'read' : 'live' };
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
     this.panes.update((panes) => panes.map((pane) => pane.id === right.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.activePaneId.set(right.id);
     this.rememberRecent(path);
@@ -1339,34 +1347,36 @@ export class WorkspaceComponent {
   private async dailyNote(): Promise<void> {
     const day = new Date().toISOString().slice(0, 10);
     const path = `Daily Notes/${day}.md`;
-    if (!this.vault.filePaths().includes(path)) {
+    const created = !this.vault.filePaths().includes(path);
+    if (created) {
       const template = this.vault.text('Templates/Daily.md') || `# ${day}\n\n`;
       const time = new Date().toTimeString().slice(0, 5);
       const filled = template.replaceAll('{{date}}', day).replaceAll('{{time}}', time).replaceAll('{{title}}', day);
       await this.vault.createFile(path, filled);
     }
     this.openFile(path);
+    if (created) this.setActiveMode('live');
     this.palette.set(null);
   }
 
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;
     await this.vault.createFile(path, serializeDatabase(newDatabase()));
-    if (this.vault.filePaths().includes(path)) this.openFile(path);
+    if (this.vault.filePaths().includes(path)) { this.openFile(path); this.setActiveMode('live'); }
     this.palette.set(null);
   }
 
   protected async newDrawing():Promise<void> {
     const path=`Drawing ${crypto.randomUUID().slice(0,8)}.excalidraw`;
     await this.vault.createFile(path,JSON.stringify({type:'excalidraw',version:2,source:'Mindspace',elements:[],appState:{},files:{}}));
-    if(this.vault.filePaths().includes(path))this.openFile(path);this.palette.set(null);
+    if(this.vault.filePaths().includes(path)){ this.openFile(path); this.setActiveMode('live'); }this.palette.set(null);
   }
 
   private async newCanvas(): Promise<void> {
     const count = this.vault.filePaths().filter((file) => file.endsWith('.canvas') && file.startsWith('Untitled')).length + 1;
     const path = `Untitled ${count}.canvas`;
     await this.vault.createFile(path, '{ "nodes": [], "edges": [] }\n');
-    this.openFile(path);
+    this.openFile(path); this.setActiveMode('live');
     this.palette.set(null);
   }
 
@@ -1398,7 +1408,7 @@ export class WorkspaceComponent {
   private async newNote(): Promise<void> {
     const path = ensureNotePath(`Untitled ${this.vault.filePaths().filter((file) => file.startsWith('Untitled')).length + 1}`);
     await this.vault.createFile(path, `# ${stem(path)}\n\n`);
-    this.openFile(path);
+    this.openFile(path); this.setActiveMode('live');
   }
 
   private currentFileTab(): FileTab | null {

@@ -225,3 +225,10 @@ Canvas features:
 - Account-based mobile settings may reconnect to the same server without a separate server token. Switching servers still requires credentials for that server.
 - Record workout data contradictions as data review findings instead of guessing the intended exercise prescription. Stale map structure is expected after source edits; raw JSON in its content cards is an application defect.
 - Browser checks use Chromium and the shared Angular UI. The original authenticated browser tab and a physical Android device are unavailable; APK CI validates packaging, not device-only notifications or hardware touch behavior. This audit PR remains open for review.
+
+## Reading modes, table links and connected-document roadmap
+
+- Existing file tabs start in Read, including restored sessions. Explicit editing is per open tab; new documents created through New commands start ready to author. Source remains viewable in a read-only vault. Images, HTML and generic attachments keep their native viewers; HTML interaction does not grant file-write access.
+- Read is a document viewing mode, not a replacement for account permissions. Metadata and direct database/canvas/drawing edits are gated. Pending edits must flush before a mode change; a failed save keeps the editor/draft visible. Native HTML remains sandboxed.
+- A GFM table must protect the alias separator in `[[path|label]]` before tokenization. The visual parser normalizes table aliases; reading and link indexing also support escaped table aliases. The Explore World tables were repaired in place with compatible Markdown links, preserving their distances and surrounding content.
+- The Coda/AG Grid/React proposal in docs/plans/INTERACTIVE-DOCUMENTS.md is a separate phased roadmap. It does not claim full product parity, authorize purchases, discard Markdown, run arbitrary JSX in the main app context, or include collaboration.

@@ -28,7 +28,7 @@ import { VaultService } from './vault.service';
             }
           </label>
         }
-        @if (adding()) {
+        @if (adding() && writable()) {
           <form class="property property-add" (submit)="add($event)">
             <input name="key" placeholder="property" required />
             <input name="value" placeholder="value" />
@@ -45,10 +45,11 @@ import { VaultService } from './vault.service';
 })
 export class PropertiesComponent {
   readonly path = input.required<string>();
+  readonly readonly = input(false);
   private readonly vault = inject(VaultService);
   protected readonly collapsed = signal(localStorage.getItem('mindspace-properties-collapsed') !== '0');
   protected readonly adding = signal(false);
-  protected readonly writable = this.vault.writable;
+  protected readonly writable = computed(() => this.vault.writable() && !this.readonly());
   protected readonly markdown = computed(() => isMarkdownPath(this.path()));
   protected readonly rows = computed(() => {
     if (!this.markdown()) return [];
