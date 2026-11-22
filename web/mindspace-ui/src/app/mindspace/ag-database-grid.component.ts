@@ -86,6 +86,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
       }),
       rowData: this.rows(),
       getRowId: (p) => p.data.id,
+      rowSelection: { mode: 'multiRow', checkboxes: true, headerCheckbox: false, enableClickSelection: false },
+      selectionColumnDef: { width: 48, minWidth: 48, maxWidth: 48, pinned: 'left' },
       defaultColDef: {
         sortable: true,
         filter: true,
@@ -162,7 +164,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
           widths: Object.fromEntries(
             e.api
               .getColumns()!
-              .filter((c) => c.getColId() !== '_open')
+              .filter((c) => this.dataColumn(c.getColId()))
               .map((c) => [c.getColId(), c.getActualWidth()]),
           ),
         });
@@ -173,7 +175,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
           order: e.api
             .getAllGridColumns()
             .map((c) => c.getColId())
-            .filter((id) => id !== '_open'),
+            .filter((id) => this.dataColumn(id)),
         });
       },
       onColumnPinned: (e) => {
@@ -181,11 +183,17 @@ export class AgDatabaseGridComponent implements AfterViewInit {
         this.layoutChange.emit({
           pinned: e.api
             .getAllGridColumns()
-            .filter((c) => c.isPinned() && c.getColId() !== '_open')
+            .filter((c) => c.isPinned() && this.dataColumn(c.getColId()))
             .map((c) => c.getColId()),
         });
       },
     });
     this.restoring = false;
+  }
+  selectedIds(): string[] {
+    return this.api?.getSelectedRows().map((row: { id: string }) => row.id) ?? [];
+  }
+  private dataColumn(id: string): boolean {
+    return id !== '_open' && !id.startsWith('ag-');
   }
 }

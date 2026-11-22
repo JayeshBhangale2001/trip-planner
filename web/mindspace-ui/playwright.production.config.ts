@@ -1,6 +1,6 @@
 import {defineConfig} from '@playwright/test';
 export default defineConfig({
- testDir:'./e2e',testMatch:['content-documents.spec.ts','audit-regressions.spec.ts','reading-mode.spec.ts','connected-documents.spec.ts','advanced-controls.spec.ts','formula-diagnostics.spec.ts','markdown-promotion.spec.ts','vault-index.spec.ts','vault-commands.spec.ts','js-prototype.spec.ts','calculation-preview.spec.ts','component-containment.spec.ts','component-catalog.spec.ts'],timeout:60000,workers:1,
+ testDir:'./e2e',testMatch:['content-documents.spec.ts','audit-regressions.spec.ts','reading-mode.spec.ts','connected-documents.spec.ts','advanced-controls.spec.ts','formula-diagnostics.spec.ts','markdown-promotion.spec.ts','vault-index.spec.ts','vault-commands.spec.ts','js-prototype.spec.ts','calculation-preview.spec.ts','component-containment.spec.ts','component-catalog.spec.ts','database-selection.spec.ts'],timeout:60000,workers:1,
  use:{baseURL:'http://127.0.0.1:4323',screenshot:'only-on-failure'},
  webServer:{command:'node scripts/serve-production.mjs',url:'http://127.0.0.1:4323',reuseExistingServer:false,timeout:30000},
 });
