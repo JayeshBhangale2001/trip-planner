@@ -31,6 +31,7 @@ export const BLOCK_TYPES = [
   'map',
   'chart',
   'columns',
+  'diagram',
 ] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
 export interface RichNode {
@@ -81,6 +82,7 @@ export interface DocumentBlock {
   url?: string;
   component?: string;
   componentVersion?: number;
+  diagram?: 'mermaid' | 'excalidraw';
   disabled?: boolean;
   props?: Record<string, FormulaValue>;
 }
@@ -193,6 +195,16 @@ export function validateBlock(block: unknown): asserts block is DocumentBlock {
       throw Error('Invalid component instance.');
     if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
       throw Error('Invalid task state.');
+    if (
+      b['diagram'] !== undefined &&
+      b['diagram'] !== 'mermaid' &&
+      b['diagram'] !== 'excalidraw'
+    )
+      throw Error('Invalid diagram kind.');
+    if (b['type'] === 'diagram' && b['diagram'] !== 'mermaid' && b['diagram'] !== 'excalidraw')
+      throw Error('Diagram blocks need a mermaid or excalidraw kind.');
+    if (b['type'] === 'diagram' && typeof b['text'] === 'string' && b['text'].length > 100_000)
+      throw Error('Diagram source exceeds 100,000 characters.');
     if (
       b['control'] !== undefined &&
       ![

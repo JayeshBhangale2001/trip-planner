@@ -2956,6 +2956,7 @@ exports.BLOCK_TYPES = [
     'map',
     'chart',
     'columns',
+    'diagram',
 ];
 const isDocumentPath = (path) => path.toLowerCase().endsWith('.mindpage.json');
 exports.isDocumentPath = isDocumentPath;
@@ -3015,6 +3016,14 @@ function validateBlock(block) {
             throw Error('Invalid component instance.');
         if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
             throw Error('Invalid task state.');
+        if (b['diagram'] !== undefined &&
+            b['diagram'] !== 'mermaid' &&
+            b['diagram'] !== 'excalidraw')
+            throw Error('Invalid diagram kind.');
+        if (b['type'] === 'diagram' && b['diagram'] !== 'mermaid' && b['diagram'] !== 'excalidraw')
+            throw Error('Diagram blocks need a mermaid or excalidraw kind.');
+        if (b['type'] === 'diagram' && typeof b['text'] === 'string' && b['text'].length > 100_000)
+            throw Error('Diagram source exceeds 100,000 characters.');
         if (b['control'] !== undefined &&
             ![
                 'text',
@@ -3890,14 +3899,21 @@ function componentUrl(value, image = false) {
 "./formula-diagnostics":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.formulaValueType = void 0;
+exports.columnFocusKey = exports.formulaValueType = void 0;
 exports.previewFormula = previewFormula;
 exports.inspectDocumentDependencies = inspectDocumentDependencies;
 exports.formulaCompletions = formulaCompletions;
+exports.dependencyIdentity = dependencyIdentity;
+exports.dependencyInputStamp = dependencyInputStamp;
+exports.explainDependency = explainDependency;
+exports.affectedConsumers = affectedConsumers;
+exports.requestColumnFocus = requestColumnFocus;
+exports.takeColumnFocus = takeColumnFocus;
 exports.inspectDatabaseDependencies = inspectDatabaseDependencies;
 const formula_1 = require("./formula");
 const connected_document_1 = require("./connected-document");
 const database_1 = require("./database");
+const component_template_1 = require("./component-template");
 const formulaValueType = (value) => value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value;
 exports.formulaValueType = formulaValueType;
 function previewFormula(source, values = {}) {
@@ -3998,6 +4014,8 @@ function inspectDocumentDependencies(d, databases) {
         ? (db?.properties.find((p) => p.id === name) ?? db?.properties.find((p) => p.name === name))
         : db?.properties.find((p) => p.name === name);
     function resolve(name, scope) {
+        if (scope.props?.has(name))
+            return scope.props.get(name);
         if (name.startsWith('Input.')) {
             const key = name.slice(6);
             if (scope.fields)
@@ -4037,7 +4055,7 @@ function inspectDocumentDependencies(d, databases) {
         }
         return undefined;
     }
-    const inspect = (node, scope = {}) => {
+    const inspect = (node, scope = {}, missing = 'reference') => {
         if (node.expression === undefined)
             return;
         characters += node.expression.length;
@@ -4053,11 +4071,29 @@ function inspectDocumentDependencies(d, databases) {
             node.issues.push('Dynamic property name: full dependency set cannot be determined statically.');
         node.references = result.dependencies.map((ref) => {
             const id = resolve(ref.name, scope);
-            if (!id)
-                node.issues.push('Missing reference: ' + ref.name);
-            else if (!node.dependencies.includes(id))
-                node.dependencies.push(id);
-            return { ...ref, ...(id ? { id } : {}) };
+            let classification;
+            if (!id) {
+                node.issues.push((missing === 'runtime' ? 'Missing runtime input: ' : 'Missing reference: ') + ref.name);
+                classification = result.dynamicDependencies
+                    ? 'dynamic'
+                    : missing === 'runtime'
+                        ? 'missing-runtime'
+                        : 'missing';
+            }
+            else {
+                if (!node.dependencies.includes(id))
+                    node.dependencies.push(id);
+                classification =
+                    id.startsWith('component-prop:') || id.startsWith('property:')
+                        ? 'stored-property'
+                        : id.startsWith('column:') ||
+                            id.startsWith('formula:') ||
+                            id.startsWith('rollup:') ||
+                            id.startsWith('database:')
+                            ? 'stored-field'
+                            : 'reference';
+            }
+            return { ...ref, ...(id ? { id } : {}), classification };
         });
     };
     for (const b of pageFormula.values())
@@ -4161,6 +4197,95 @@ function inspectDocumentDependencies(d, databases) {
             node.valueType = (0, exports.formulaValueType)(value.value ?? null);
         }
     }
+    const pageValues = {
+        ...(0, connected_document_1.documentDataContext)(d, databases),
+        ...Object.fromEntries(values.filter((v) => !v.error).map((v) => [v.name, v.value ?? null])),
+    };
+    const activeVersions = new Set();
+    const walkTemplate = (list, visit) => {
+        for (const node of list) {
+            visit(node);
+            if (node.children)
+                walkTemplate(node.children, visit);
+        }
+    };
+    for (const b of blocks) {
+        if (b.type !== 'component' || !b.component)
+            continue;
+        const def = d.components.find((c) => c.id === b.component);
+        if (!def) {
+            basic('component-missing:' + b.id, b.component, 'component', {
+                block: b.id,
+                active: true,
+                issues: ['Missing component definition.'],
+            });
+            continue;
+        }
+        const pinned = typeof b.componentVersion === 'number' && b.componentVersion !== def.version;
+        const version = pinned ? b.componentVersion : def.version;
+        const source = pinned
+            ? def.previous?.find((v) => v.version === version)?.source
+            : def.source;
+        const catalogId = 'component:' + def.id + ':v' + version;
+        activeVersions.add(catalogId);
+        const catalog = basic(catalogId, def.name + ' v' + version, 'component', {
+            block: b.id,
+            active: true,
+            pinned,
+        });
+        if (!source) {
+            catalog.issues.push('Pinned component version is missing.');
+            continue;
+        }
+        const props = new Map();
+        for (const [key, stored] of Object.entries(b.props ?? {})) {
+            const id = 'component-prop:' + b.id + ':' + key;
+            props.set(key, id);
+            basic(id, def.name + ' / ' + key, 'input', {
+                block: b.id,
+                active: true,
+                value: stored,
+                valueType: (0, exports.formulaValueType)(stored),
+            });
+        }
+        let tree;
+        try {
+            tree = (0, component_template_1.parseComponentTemplate)(source);
+        }
+        catch (e) {
+            catalog.issues.push('Component syntax: ' + e.message);
+            continue;
+        }
+        let index = 0;
+        const previewValues = { ...pageValues, ...(b.props ?? {}) };
+        walkTemplate(tree, (template) => {
+            const expression = template.expression ??
+                (template.tag === 'Value' && template.attrs?.['property']
+                    ? 'prop(' + JSON.stringify(template.attrs['property']) + ')'
+                    : undefined);
+            if (!expression)
+                return;
+            const node = basic('component-expr:' + b.id + ':' + index, def.name + ' / expression ' + (index + 1), 'formula', { block: b.id, expression, active: true, pinned });
+            index++;
+            inspect(node, { props }, 'runtime');
+            const preview = previewFormula(expression, previewValues);
+            node.value = preview.value;
+            node.valueType = preview.type;
+            node.valueError = preview.error;
+        });
+    }
+    for (const def of d.components) {
+        const versions = [def.version, ...(def.previous ?? []).map((v) => v.version)];
+        for (const version of versions) {
+            const id = 'component:' + def.id + ':v' + version;
+            if (activeVersions.has(id))
+                continue;
+            basic(id, def.name + ' v' + version, 'component', {
+                active: false,
+                issues: ['Inactive component version. Expressions are not active dependencies.'],
+            });
+        }
+    }
     const cycles = [], seenCycles = new Set(), state = new Map();
     for (const root of nodes.keys()) {
         if (state.get(root))
@@ -4199,14 +4324,28 @@ function inspectDocumentDependencies(d, databases) {
     for (const cycle of cycles)
         for (const id of new Set(cycle))
             nodes.get(id).issues.push('Circular dependency.');
+    for (const node of nodes.values())
+        node.explanation = explainDependency(node, nodes);
+    const subscriptions = [];
+    for (const node of nodes.values()) {
+        if (node.expression === undefined || node.active === false)
+            continue;
+        subscriptions.push({
+            consumer: node.id,
+            dependencies: [...node.dependencies],
+            clock: !!node.inspection?.clock,
+            identity: dependencyIdentity(node.dependencies, !!node.inspection?.clock),
+        });
+    }
     return {
         version: 1,
         nodes: [...nodes.values()],
         cycles,
+        subscriptions,
         clock: {
             used: [...nodes.values()].some((n) => n.inspection?.clock),
             refresh: 'minute',
-            policy: 'Clock-based page formulas refresh on UTC minute boundaries; query/preview results use the request snapshot.',
+            policy: 'Clock-based formulas refresh on UTC minute boundaries and do not write the document. Other subscriptions recompute only when a dependency identity or its stored value changes.',
         },
         limits: { maxNodes: MAX, maxSourceCharacters: 1_000_000 },
     };
@@ -4253,6 +4392,112 @@ function formulaCompletions(d, databases) {
         })),
     ];
 }
+function dependencyIdentity(dependencies, clock) {
+    return [...dependencies].sort().join('\n') + (clock ? '\nclock:utc-minute' : '');
+}
+function dependencyInputStamp(node) {
+    const stored = !node.expression &&
+        (node.kind === 'property' || node.kind === 'input' || node.kind === 'column')
+        ? (node.value ?? null)
+        : null;
+    return JSON.stringify({
+        expression: node.expression ?? null,
+        stored,
+        active: node.active !== false,
+    });
+}
+function problemReaches(id, nodes, seen) {
+    if (seen.has(id))
+        return false;
+    seen.add(id);
+    const node = nodes.get(id);
+    if (!node)
+        return true;
+    if (node.issues.length || node.valueError)
+        return true;
+    return node.dependencies.some((next) => problemReaches(next, nodes, seen));
+}
+function explainDependency(node, nodes) {
+    if (node.issues.length)
+        return node.issues.join(' ') + (node.value !== undefined ? ' Stored values are unchanged.' : '');
+    if (node.valueError)
+        return 'No current value: ' + node.valueError;
+    const stale = node.dependencies.filter((id) => problemReaches(id, nodes, new Set([node.id])));
+    if (stale.length)
+        return ('Stale: ' +
+            stale
+                .map((id) => {
+                const dep = nodes.get(id);
+                return dep
+                    ? dep.label + ' (' + (dep.valueError || dep.issues[0] || 'upstream problem') + ')'
+                    : id;
+            })
+                .join('; ') +
+            '.');
+    if (node.inspection?.clock)
+        return 'Current for this UTC minute. Clock refresh does not write the document.';
+    if (node.inspection?.dynamicDependencies)
+        return 'Dynamic reference: the full dependency set is known only when the expression runs.';
+    if (node.value !== undefined || node.kind === 'property' || node.kind === 'input')
+        return 'Current.';
+    return 'No preview value.';
+}
+/** Consumers whose dependency identities, stored inputs, bound files or the minute clock changed. */
+function affectedConsumers(report, changed) {
+    const byId = new Map(report.nodes.map((node) => [node.id, node]));
+    const dirty = new Set(changed.ids ?? []);
+    const paths = new Set(changed.paths ?? []);
+    for (const node of report.nodes) {
+        if (node.active === false)
+            continue;
+        if (node.path && paths.has(node.path))
+            dirty.add(node.id);
+    }
+    const seen = new Set();
+    const affected = [];
+    let progressed = true;
+    while (progressed) {
+        progressed = false;
+        for (const sub of report.subscriptions) {
+            if (seen.has(sub.consumer) || byId.get(sub.consumer)?.active === false)
+                continue;
+            const hit = (!!changed.clock && sub.clock) ||
+                dirty.has(sub.consumer) ||
+                sub.dependencies.some((id) => dirty.has(id) || seen.has(id));
+            if (!hit)
+                continue;
+            seen.add(sub.consumer);
+            dirty.add(sub.consumer);
+            affected.push(sub.consumer);
+            progressed = true;
+        }
+    }
+    return affected;
+}
+exports.columnFocusKey = 'mindspace-column-focus';
+function requestColumnFocus(path, column) {
+    if (typeof sessionStorage === 'undefined')
+        return;
+    sessionStorage.setItem(exports.columnFocusKey, JSON.stringify({ path, column }));
+}
+function takeColumnFocus(path) {
+    if (typeof sessionStorage === 'undefined')
+        return null;
+    const raw = sessionStorage.getItem(exports.columnFocusKey);
+    if (!raw)
+        return null;
+    try {
+        const parsed = JSON.parse(raw);
+        if (parsed.path !== path || typeof parsed.column !== 'string' || !parsed.column)
+            return null;
+        sessionStorage.removeItem(exports.columnFocusKey);
+        return parsed.column;
+    }
+    catch {
+        sessionStorage.removeItem(exports.columnFocusKey);
+        return null;
+    }
+}
 /** Inspect a database with its related sources using the same graph engine as native pages. */
 function inspectDatabaseDependencies(path, databases) {
     if (!databases[path])
@@ -4283,6 +4528,17 @@ const paths_1 = require("./paths");
 const wikilinks_1 = require("./wikilinks");
 const note_navigation_1 = require("./note-navigation");
 const wiki_tables_1 = require("./wiki-tables");
+function excalidrawScene(source) {
+    try {
+        const parsed = JSON.parse(source);
+        return parsed?.type === 'excalidraw' && Array.isArray(parsed.elements)
+            ? { type: 'excalidraw', elements: parsed.elements }
+            : null;
+    }
+    catch {
+        return null;
+    }
+}
 /** Explicit, loss-aware conversion. Unknown constructs remain source blocks, never evaluated HTML. */
 function promoteMarkdown(source, path, id, files = [], revision) {
     if (source.length > 200_000)
@@ -4508,6 +4764,27 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                     break;
                 case 'code': {
                     const t = token;
+                    const lang = (t.lang ?? '').split(/\s/)[0]?.toLowerCase() ?? '';
+                    if (lang === 'mermaid' || lang === 'excalidraw') {
+                        const diagramSource = t.text ?? '';
+                        if (diagramSource.length > 100_000) {
+                            out.push(fallback(token.raw, 'Diagram source exceeds 100,000 characters and stays recoverable.'));
+                            break;
+                        }
+                        const scene = lang === 'excalidraw' ? excalidrawScene(diagramSource) : null;
+                        out.push({
+                            id: block,
+                            type: 'diagram',
+                            diagram: lang,
+                            text: diagramSource,
+                        });
+                        warn(block, lang === 'mermaid'
+                            ? 'Mermaid diagram promoted to a native block. The original fence remains in the recovery copy.'
+                            : scene
+                                ? 'Excalidraw diagram promoted to a native block. The original fence remains in the recovery copy.'
+                                : 'Excalidraw source is not a valid scene. It stays editable and is not rendered.', token.raw);
+                        break;
+                    }
                     out.push({
                         id: block,
                         type: 'paragraph',
@@ -4520,8 +4797,6 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                             },
                         ]),
                     });
-                    if (/^(mermaid|excalidraw)\b/i.test(t.lang ?? ''))
-                        warn(block, 'Diagram source preserved; native diagram rendering is not promoted yet.', token.raw);
                     break;
                 }
                 case 'blockquote': {
@@ -4659,6 +4934,17 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                 return list.reduce((n, b) => n + 1 + count(b.children ?? []), 0);
             })(d.blocks),
             warnings,
+            comparisons: (function compare(list) {
+                return list.flatMap((b) => [
+                    {
+                        block: b.id,
+                        type: b.type,
+                        ...(b.diagram ? { diagram: b.diagram } : {}),
+                        source: (warnings.find((w) => w.block === b.id)?.source ?? b.text ?? '').slice(0, 500),
+                    },
+                    ...compare(b.children ?? []),
+                ]);
+            })(d.blocks),
             originalPreserved: true,
         },
     };
@@ -5266,6 +5552,16 @@ function portableDocument(d, resolve) {
                             mode === 'html'
                                 ? '<a href="' + escape(href) + '">' + text + '</a>'
                                 : '[' + text + '](' + target(href) + ')';
+                    break;
+                }
+                case 'diagram': {
+                    const lang = b.diagram === 'excalidraw' ? 'excalidraw' : 'mermaid';
+                    const body = b.text ?? '';
+                    out =
+                        mode === 'html'
+                            ? '<pre><code>' + escape(body) + '</code></pre>'
+                            : '```' + lang + '\n' + body.replaceAll('```', '\\`\\`\\`') + '\n```';
+                    notice(b.id, 'diagram', 'Diagram source exported as a fenced block. The live preview stays in the native page.');
                     break;
                 }
                 case 'formula': {

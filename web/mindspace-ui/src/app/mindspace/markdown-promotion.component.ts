@@ -68,6 +68,22 @@ interface Preview extends MarkdownPromotion {
             }
           </section>
         }
+        <section aria-label="Source and result">
+          <h3>Source and result</h3>
+          @for (c of p.report.comparisons; track c.block) {
+            <div class="comparison">
+              <p>
+                <strong>{{ c.type }}</strong>
+                @if (c.diagram) {
+                  <span>{{ c.diagram }}</span>
+                }
+              </p>
+              @if (c.source) {
+                <pre>{{ c.source }}</pre>
+              }
+            </div>
+          }
+        </section>
         <section aria-label="Promoted page outline">
           <h3>Page outline</h3>
           @for (b of p.document.blocks; track b.id) {
@@ -154,6 +170,17 @@ interface Preview extends MarkdownPromotion {
       font-size: 12px;
       max-height: 240px;
       overflow: auto;
+    }
+    .comparison {
+      display: grid;
+      gap: 6px;
+      margin: 8px 0;
+    }
+    @media (min-width: 700px) {
+      .comparison {
+        grid-template-columns: 120px minmax(0, 1fr);
+        align-items: start;
+      }
     }
     .preview-block {
       padding: 8px;

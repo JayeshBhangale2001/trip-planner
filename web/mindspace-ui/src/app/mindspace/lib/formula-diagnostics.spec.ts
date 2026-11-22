@@ -5,6 +5,8 @@ import {
   inspectDatabaseDependencies,
   previewFormula,
   formulaCompletions,
+  affectedConsumers,
+  dependencyIdentity,
 } from './formula-diagnostics';
 import { newDocument, serializeDocument, evaluateDocument } from './connected-document';
 import { newDatabase, newRow, serializeDatabase } from './database';
@@ -202,6 +204,80 @@ describe('dependency graph', () => {
         'sum()',
       ]),
     );
+  });
+  it('inspects the active component version and keeps inactive expressions out of the graph', () => {
+    const { d, databases } = setup();
+    d.components = [
+      {
+        id: 'badge',
+        version: 2,
+        name: 'Badge',
+        source: '<Card><Text>{prop("Price")}</Text></Card>',
+        fallback: 'Unavailable',
+        previous: [{ version: 1, source: '<Card><Text>{prop("Retired")}</Text></Card>' }],
+      },
+    ];
+    d.blocks.push({
+      id: 'badge',
+      type: 'component',
+      component: 'badge',
+      props: { Guest: 'Ada' },
+    });
+    d.components[0]!.source = '<Card><Text>{prop("Guest")}</Text>{prop("MissingGuest")}</Card>';
+    const g = inspectDocumentDependencies(d, databases);
+    const active = g.nodes.find((n) => n.id === 'component-expr:badge:0')!;
+    const missing = g.nodes.find((n) => n.id === 'component-expr:badge:1')!;
+    expect(active.dependencies).toContain('component-prop:badge:Guest');
+    expect(active.references.find((r) => r.name === 'Guest')?.classification).toBe(
+      'stored-property',
+    );
+    expect(active.value).toBe('Ada');
+    expect(missing.issues).toContain('Missing runtime input: MissingGuest');
+    expect(missing.references.find((r) => r.name === 'MissingGuest')?.classification).toBe(
+      'missing-runtime',
+    );
+    const inactive = g.nodes.find((n) => n.id === 'component:badge:v1')!;
+    expect(inactive.active).toBe(false);
+    expect(inactive.expression).toBeUndefined();
+    expect(JSON.stringify(g)).not.toContain('Retired');
+    expect(g.subscriptions.some((s) => s.consumer === inactive.id)).toBe(false);
+  });
+  it('invalidates multi-hop consumers by dependency identity and keeps the minute clock separate', () => {
+    const { d, databases } = setup();
+    const g = inspectDocumentDependencies(d, databases);
+    const grand = g.nodes.find((n) => n.label === 'Grand')!;
+    const subtotal = g.nodes.find((n) => n.label === 'Subtotal')!;
+    const total = g.nodes.find((n) => n.column === 'total')!;
+    const tax = g.nodes.find((n) => n.label === 'Tax')!;
+    const fromOrders = affectedConsumers(g, { paths: ['Orders.database.json'] });
+    expect(fromOrders).toEqual(expect.arrayContaining([total.id, subtotal.id, grand.id]));
+    const fromTax = affectedConsumers(g, { ids: [tax.id] });
+    expect(fromTax).toContain(grand.id);
+    expect(fromTax).not.toContain(subtotal.id);
+    expect(affectedConsumers(g, { paths: ['Notes/Unrelated.md'] })).toEqual([]);
+    expect(grand.explanation).toBe('Current.');
+    const sub = g.subscriptions.find((s) => s.consumer === grand.id)!;
+    expect(sub.identity).toBe(dependencyIdentity(sub.dependencies, false));
+    expect(sub.clock).toBe(false);
+    d.blocks[0]!.expression = 'if(true,5,prop("Gone"))';
+    const stale = inspectDocumentDependencies(d, databases);
+    expect(stale.nodes.find((n) => n.label === 'Subtotal')!.value).toBe(5);
+    expect(stale.nodes.find((n) => n.label === 'Grand')!.explanation).toMatch(/^Stale:/);
+    const clocked = newDocument('Clock');
+    clocked.properties = { Tax: 1 };
+    clocked.blocks = [
+      { id: 'clock', type: 'formula', property: 'Clock', expression: 'now()' },
+      { id: 'taxed', type: 'formula', property: 'Taxed', expression: 'prop("Tax")' },
+    ];
+    const report = inspectDocumentDependencies(clocked, {});
+    const clock = report.subscriptions.find((s) => s.consumer.endsWith(':clock'))!;
+    const taxed = report.subscriptions.find((s) => s.consumer.endsWith(':taxed'))!;
+    expect(clock.clock).toBe(true);
+    expect(affectedConsumers(report, { clock: true })).toEqual([clock.consumer]);
+    expect(affectedConsumers(report, { ids: [report.nodes.find((n) => n.label === 'Tax')!.id] })).toEqual([
+      taxed.consumer,
+    ]);
+    expect(report.nodes.find((n) => n.id === clock.consumer)!.explanation).toMatch(/does not write/);
   });
   it('refreshes the page clock at UTC minute boundaries and never changes source', () => {
     vi.useFakeTimers();

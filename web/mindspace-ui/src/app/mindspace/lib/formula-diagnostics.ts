@@ -14,28 +14,62 @@ import {
   type DocumentBlock,
 } from './connected-document';
 import { databaseEvaluator, type Database, type DbProperty } from './database';
+import { parseComponentTemplate, type TemplateNode } from './component-template';
+export type DependencyKind =
+  | 'property'
+  | 'formula'
+  | 'column'
+  | 'rollup'
+  | 'dataset'
+  | 'rule'
+  | 'action'
+  | 'input'
+  | 'component';
+export type ReferenceClass =
+  | 'stored-property'
+  | 'stored-field'
+  | 'reference'
+  | 'dynamic'
+  | 'missing'
+  | 'missing-runtime';
 export interface DependencyNode {
   id: string;
   label: string;
-  kind: 'property' | 'formula' | 'column' | 'rollup' | 'dataset' | 'rule' | 'action' | 'input';
+  kind: DependencyKind;
   path?: string;
   block?: string;
   column?: string;
   expression?: string;
   dependencies: string[];
-  references: { name: string; id?: string; position: number }[];
+  references: { name: string; id?: string; position: number; classification?: ReferenceClass }[];
   issues: string[];
   inspection?: FormulaInspection;
   value?: FormulaValue;
   valueType?: string;
   valueError?: string;
+  /** False for component versions no block currently runs. */
+  active?: boolean;
+  pinned?: boolean;
+  explanation?: string;
+}
+export interface DependencySubscription {
+  consumer: string;
+  identity: string;
+  dependencies: string[];
+  clock: boolean;
 }
 export interface DependencyReport {
   version: 1;
   nodes: DependencyNode[];
   cycles: string[][];
+  subscriptions: DependencySubscription[];
   clock: { used: boolean; refresh: 'minute'; policy: string };
   limits: { maxNodes: number; maxSourceCharacters: number };
+}
+export interface InvalidationChange {
+  paths?: string[];
+  ids?: string[];
+  clock?: boolean;
 }
 export const formulaValueType = (value: FormulaValue): string =>
   value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value;
@@ -155,8 +189,15 @@ export function inspectDocumentDependencies(
       : db?.properties.find((p) => p.name === name);
   function resolve(
     name: string,
-    scope: { db?: string; row?: string; fields?: Map<string, string>; inputScope?: string },
+    scope: {
+      db?: string;
+      row?: string;
+      fields?: Map<string, string>;
+      inputScope?: string;
+      props?: Map<string, string>;
+    },
   ): string | undefined {
+    if (scope.props?.has(name)) return scope.props.get(name);
     if (name.startsWith('Input.')) {
       const key = name.slice(6);
       if (scope.fields) return scope.fields.get(key);
@@ -193,7 +234,11 @@ export function inspectDocumentDependencies(
     }
     return undefined;
   }
-  const inspect = (node: DependencyNode, scope: Parameters<typeof resolve>[1] = {}): void => {
+  const inspect = (
+    node: DependencyNode,
+    scope: Parameters<typeof resolve>[1] = {},
+    missing: 'reference' | 'runtime' = 'reference',
+  ): void => {
     if (node.expression === undefined) return;
     characters += node.expression.length;
     if (characters > 1_000_000) throw Error('Dependency expression budget exceeded.');
@@ -207,9 +252,29 @@ export function inspectDocumentDependencies(
       );
     node.references = result.dependencies.map((ref) => {
       const id = resolve(ref.name, scope);
-      if (!id) node.issues.push('Missing reference: ' + ref.name);
-      else if (!node.dependencies.includes(id)) node.dependencies.push(id);
-      return { ...ref, ...(id ? { id } : {}) };
+      let classification: ReferenceClass;
+      if (!id) {
+        node.issues.push(
+          (missing === 'runtime' ? 'Missing runtime input: ' : 'Missing reference: ') + ref.name,
+        );
+        classification = result.dynamicDependencies
+          ? 'dynamic'
+          : missing === 'runtime'
+            ? 'missing-runtime'
+            : 'missing';
+      } else {
+        if (!node.dependencies.includes(id)) node.dependencies.push(id);
+        classification =
+          id.startsWith('component-prop:') || id.startsWith('property:')
+            ? 'stored-property'
+            : id.startsWith('column:') ||
+                id.startsWith('formula:') ||
+                id.startsWith('rollup:') ||
+                id.startsWith('database:')
+              ? 'stored-field'
+              : 'reference';
+      }
+      return { ...ref, ...(id ? { id } : {}), classification };
     });
   };
   for (const b of pageFormula.values()) inspect(nodes.get('formula:' + d.id + ':' + b.id)!);
@@ -313,6 +378,98 @@ export function inspectDocumentDependencies(
       node.valueType = formulaValueType(value.value ?? null);
     }
   }
+  const pageValues: Record<string, FormulaValue> = {
+    ...documentDataContext(d, databases),
+    ...Object.fromEntries(
+      values.filter((v) => !v.error).map((v) => [v.name, v.value ?? null]),
+    ),
+  };
+  const activeVersions = new Set<string>();
+  const walkTemplate = (list: TemplateNode[], visit: (node: TemplateNode) => void) => {
+    for (const node of list) {
+      visit(node);
+      if (node.children) walkTemplate(node.children, visit);
+    }
+  };
+  for (const b of blocks) {
+    if (b.type !== 'component' || !b.component) continue;
+    const def = d.components.find((c) => c.id === b.component);
+    if (!def) {
+      basic('component-missing:' + b.id, b.component, 'component', {
+        block: b.id,
+        active: true,
+        issues: ['Missing component definition.'],
+      });
+      continue;
+    }
+    const pinned = typeof b.componentVersion === 'number' && b.componentVersion !== def.version;
+    const version = pinned ? b.componentVersion! : def.version;
+    const source = pinned
+      ? def.previous?.find((v) => v.version === version)?.source
+      : def.source;
+    const catalogId = 'component:' + def.id + ':v' + version;
+    activeVersions.add(catalogId);
+    const catalog = basic(catalogId, def.name + ' v' + version, 'component', {
+      block: b.id,
+      active: true,
+      pinned,
+    });
+    if (!source) {
+      catalog.issues.push('Pinned component version is missing.');
+      continue;
+    }
+    const props = new Map<string, string>();
+    for (const [key, stored] of Object.entries(b.props ?? {})) {
+      const id = 'component-prop:' + b.id + ':' + key;
+      props.set(key, id);
+      basic(id, def.name + ' / ' + key, 'input', {
+        block: b.id,
+        active: true,
+        value: stored,
+        valueType: formulaValueType(stored),
+      });
+    }
+    let tree: TemplateNode[];
+    try {
+      tree = parseComponentTemplate(source);
+    } catch (e) {
+      catalog.issues.push('Component syntax: ' + (e as Error).message);
+      continue;
+    }
+    let index = 0;
+    const previewValues = { ...pageValues, ...(b.props ?? {}) };
+    walkTemplate(tree, (template) => {
+      const expression =
+        template.expression ??
+        (template.tag === 'Value' && template.attrs?.['property']
+          ? 'prop(' + JSON.stringify(template.attrs['property']) + ')'
+          : undefined);
+      if (!expression) return;
+      const node = basic(
+        'component-expr:' + b.id + ':' + index,
+        def.name + ' / expression ' + (index + 1),
+        'formula',
+        { block: b.id, expression, active: true, pinned },
+      );
+      index++;
+      inspect(node, { props }, 'runtime');
+      const preview = previewFormula(expression, previewValues);
+      node.value = preview.value;
+      node.valueType = preview.type;
+      node.valueError = preview.error;
+    });
+  }
+  for (const def of d.components) {
+    const versions = [def.version, ...(def.previous ?? []).map((v) => v.version)];
+    for (const version of versions) {
+      const id = 'component:' + def.id + ':v' + version;
+      if (activeVersions.has(id)) continue;
+      basic(id, def.name + ' v' + version, 'component', {
+        active: false,
+        issues: ['Inactive component version. Expressions are not active dependencies.'],
+      });
+    }
+  }
   const cycles: string[][] = [],
     seenCycles = new Set<string>(),
     state = new Map<string, number>();
@@ -352,15 +509,27 @@ export function inspectDocumentDependencies(
   }
   for (const cycle of cycles)
     for (const id of new Set(cycle)) nodes.get(id)!.issues.push('Circular dependency.');
+  for (const node of nodes.values()) node.explanation = explainDependency(node, nodes);
+  const subscriptions: DependencySubscription[] = [];
+  for (const node of nodes.values()) {
+    if (node.expression === undefined || node.active === false) continue;
+    subscriptions.push({
+      consumer: node.id,
+      dependencies: [...node.dependencies],
+      clock: !!node.inspection?.clock,
+      identity: dependencyIdentity(node.dependencies, !!node.inspection?.clock),
+    });
+  }
   return {
     version: 1,
     nodes: [...nodes.values()],
     cycles,
+    subscriptions,
     clock: {
       used: [...nodes.values()].some((n) => n.inspection?.clock),
       refresh: 'minute',
       policy:
-        'Clock-based page formulas refresh on UTC minute boundaries; query/preview results use the request snapshot.',
+        'Clock-based formulas refresh on UTC minute boundaries and do not write the document. Other subscriptions recompute only when a dependency identity or its stored value changes.',
     },
     limits: { maxNodes: MAX, maxSourceCharacters: 1_000_000 },
   };
@@ -410,6 +579,109 @@ export function formulaCompletions(
   ];
 }
 
+export function dependencyIdentity(dependencies: string[], clock: boolean): string {
+  return [...dependencies].sort().join('\n') + (clock ? '\nclock:utc-minute' : '');
+}
+export function dependencyInputStamp(node: DependencyNode): string {
+  const stored =
+    !node.expression &&
+    (node.kind === 'property' || node.kind === 'input' || node.kind === 'column')
+      ? (node.value ?? null)
+      : null;
+  return JSON.stringify({
+    expression: node.expression ?? null,
+    stored,
+    active: node.active !== false,
+  });
+}
+function problemReaches(
+  id: string,
+  nodes: Map<string, DependencyNode>,
+  seen: Set<string>,
+): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  const node = nodes.get(id);
+  if (!node) return true;
+  if (node.issues.length || node.valueError) return true;
+  return node.dependencies.some((next) => problemReaches(next, nodes, seen));
+}
+export function explainDependency(
+  node: DependencyNode,
+  nodes: Map<string, DependencyNode>,
+): string {
+  if (node.issues.length)
+    return node.issues.join(' ') + (node.value !== undefined ? ' Stored values are unchanged.' : '');
+  if (node.valueError) return 'No current value: ' + node.valueError;
+  const stale = node.dependencies.filter((id) => problemReaches(id, nodes, new Set([node.id])));
+  if (stale.length)
+    return (
+      'Stale: ' +
+      stale
+        .map((id) => {
+          const dep = nodes.get(id);
+          return dep
+            ? dep.label + ' (' + (dep.valueError || dep.issues[0] || 'upstream problem') + ')'
+            : id;
+        })
+        .join('; ') +
+      '.'
+    );
+  if (node.inspection?.clock)
+    return 'Current for this UTC minute. Clock refresh does not write the document.';
+  if (node.inspection?.dynamicDependencies)
+    return 'Dynamic reference: the full dependency set is known only when the expression runs.';
+  if (node.value !== undefined || node.kind === 'property' || node.kind === 'input') return 'Current.';
+  return 'No preview value.';
+}
+/** Consumers whose dependency identities, stored inputs, bound files or the minute clock changed. */
+export function affectedConsumers(report: DependencyReport, changed: InvalidationChange): string[] {
+  const byId = new Map(report.nodes.map((node) => [node.id, node]));
+  const dirty = new Set<string>(changed.ids ?? []);
+  const paths = new Set(changed.paths ?? []);
+  for (const node of report.nodes) {
+    if (node.active === false) continue;
+    if (node.path && paths.has(node.path)) dirty.add(node.id);
+  }
+  const seen = new Set<string>();
+  const affected: string[] = [];
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const sub of report.subscriptions) {
+      if (seen.has(sub.consumer) || byId.get(sub.consumer)?.active === false) continue;
+      const hit =
+        (!!changed.clock && sub.clock) ||
+        dirty.has(sub.consumer) ||
+        sub.dependencies.some((id) => dirty.has(id) || seen.has(id));
+      if (!hit) continue;
+      seen.add(sub.consumer);
+      dirty.add(sub.consumer);
+      affected.push(sub.consumer);
+      progressed = true;
+    }
+  }
+  return affected;
+}
+export const columnFocusKey = 'mindspace-column-focus';
+export function requestColumnFocus(path: string, column: string): void {
+  if (typeof sessionStorage === 'undefined') return;
+  sessionStorage.setItem(columnFocusKey, JSON.stringify({ path, column }));
+}
+export function takeColumnFocus(path: string): string | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  const raw = sessionStorage.getItem(columnFocusKey);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { path?: unknown; column?: unknown };
+    if (parsed.path !== path || typeof parsed.column !== 'string' || !parsed.column) return null;
+    sessionStorage.removeItem(columnFocusKey);
+    return parsed.column;
+  } catch {
+    sessionStorage.removeItem(columnFocusKey);
+    return null;
+  }
+}
 /** Inspect a database with its related sources using the same graph engine as native pages. */
 export function inspectDatabaseDependencies(
   path: string,

@@ -3,6 +3,7 @@ import {
   inspectDocumentDependencies,
   formulaCompletions,
   previewFormula,
+  requestColumnFocus,
   type DependencyNode,
 } from './lib/formula-diagnostics';
 import { evaluateDocument } from './lib/connected-document';
@@ -196,18 +197,41 @@ export function FormulaInspector({ props }: { props: DocumentSurfaceProps }) {
     lookup = new Map(nodes.map((n) => [n.id, n])),
     visible = nodes.filter(
       (n) =>
-        (n.expression !== undefined || n.kind === 'rollup') &&
+        (n.expression !== undefined || n.kind === 'rollup' || n.kind === 'component') &&
         (!search ||
-          (n.label + ' ' + n.expression + ' ' + n.issues.join(' '))
+          (n.label + ' ' + (n.expression ?? '') + ' ' + n.issues.join(' ') + ' ' + (n.explanation ?? ''))
             .toLowerCase()
             .includes(search.toLowerCase())),
     ),
     current = lookup.get(selected) || visible[0];
   const navigate = (node: DependencyNode) => {
+    if (node.column && node.path) {
+      const header = document.querySelector<HTMLElement>(
+        'app-database-view[data-database-path="' +
+          CSS.escape(node.path) +
+          '"] th[data-column="' +
+          CSS.escape(node.column) +
+          '"]',
+      );
+      if (header) {
+        header.tabIndex = -1;
+        header.scrollIntoView({ block: 'center', inline: 'center' });
+        header.focus();
+        return;
+      }
+      requestColumnFocus(node.path, node.column);
+      props.open(node.path);
+      return;
+    }
     if (node.block) {
-      document
-        .querySelector<HTMLElement>('[data-block-id="' + CSS.escape(node.block) + '"]')
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const block = document.querySelector<HTMLElement>(
+        '[data-block-id="' + CSS.escape(node.block) + '"]',
+      );
+      block?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (block) {
+        block.setAttribute('tabindex', '-1');
+        block.focus();
+      }
     } else if (node.path) props.open(node.path);
   };
   return h(
@@ -297,6 +321,8 @@ export function FormulaInspector({ props }: { props: DocumentSurfaceProps }) {
                         ': ' +
                         formatFormula(current.value ?? null),
                   ),
+                  current.explanation && h('p', null, current.explanation),
+                  current.active === false && h('p', null, 'This version is not used by a block.'),
                   current.issues.map((issue, i) => h('p', { key: i, role: 'alert' }, issue)),
                   current.block || current.path
                     ? h(
@@ -311,6 +337,7 @@ export function FormulaInspector({ props }: { props: DocumentSurfaceProps }) {
                       'div',
                       { key: ref.name + i },
                       h('code', null, ref.name),
+                      ref.classification && h('span', null, ' ' + ref.classification.replaceAll('-', ' ')),
                       ref.id && lookup.has(ref.id)
                         ? h(
                             'button',

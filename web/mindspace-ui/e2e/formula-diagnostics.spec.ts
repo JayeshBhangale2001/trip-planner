@@ -135,6 +135,19 @@ async function setup(page: Page, mobile: boolean) {
     },
     { id: 'clock', type: 'formula', property: 'Clock', expression: 'formatDate(now(),"HH:mm")' },
     { id: 'invalid', type: 'formula', property: 'Invalid', expression: 'if(true,1,prop("Gone"))' },
+    { id: 'costs', type: 'formula', property: 'Costs', expression: 'sum(prop("places.cost"))' },
+    { id: 'places', type: 'database', binding: 'places' },
+    { id: 'badge', type: 'component', component: 'badge' },
+  ];
+  d.components = [
+    {
+      id: 'badge',
+      version: 2,
+      name: 'Badge',
+      source: '<Card><Text>{prop("Price")}</Text></Card>',
+      fallback: 'Badge unavailable',
+      previous: [{ version: 1, source: '<Card><Text>{prop("Retired")}</Text></Card>' }],
+    },
   ];
   d.actions = [
     {
@@ -231,6 +244,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator('[data-atom-id="inline-total"]')).toHaveText('10');
     await page.getByRole('button', { name: 'Add one', exact: true }).click();
     await expect(page.locator('[data-atom-id="inline-total"]')).toHaveText('12');
+    await expect(page.locator('[data-block-id="result"] output')).toHaveText('12');
     await expect
       .poll(() => JSON.parse(f.files.get('Advanced.mindpage.json')!).properties.Price)
       .toBe(6);
@@ -245,6 +259,14 @@ for (const mobile of [false, true]) {
     await page.screenshot({
       path: `../../docs/screenshots/formula-inspector-${mobile ? 'mobile' : 'desktop'}.png`,
     });
+    await inspector.getByRole('button', { name: /Badge v1/ }).click();
+    await expect(inspector).toContainText('Inactive component version');
+    await expect(inspector).not.toContainText('Retired');
+    await inspector.getByRole('button', { name: 'Costs', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Inspect Places / Cost', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Open source', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('th[data-column="cost"]')).toBeFocused();
     await inspector.getByRole('button', { name: 'Close formula inspector' }).click();
     const before = f.writes.length;
     await page.goto('/');
