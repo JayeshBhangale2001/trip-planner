@@ -114,7 +114,7 @@ public sealed class VaultServiceTests
         await db.Vault.DeleteAsync(null, "Folder", CancellationToken.None);
         await Assert.ThrowsAsync<VaultException>(() => db.Vault.ReadAsync(null, "Folder/Note.md", CancellationToken.None));
         var imported = await db.Vault.ImportZipAsync(null, zip, CancellationToken.None);
-        Assert.True(imported >= 1);
+        Assert.True(imported.Imported >= 1);
         Assert.Equal("inside", (await db.Vault.ReadAsync(null, "Folder/Note.md", CancellationToken.None)).Text);
     }
 

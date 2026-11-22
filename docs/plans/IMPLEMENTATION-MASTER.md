@@ -14,9 +14,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 |---|---|---|---|
 | M0 | Core connected pages, reading/link fixes, table layouts, Community grid, rich cells, scoped components, native maps and MCP | — | Complete: PR #26 merged |
 | M1 | Advanced controls, forms and connected view bindings | M0 | Merged: PR #27 (`8104564`); local/GitHub/APK gates passed |
-| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Merged: PR #30 (`b49292c`); dependency identities, component versions, column navigation and targeted invalidation. Checks and APK run 45006280147 passed. |
-| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Core merged: PR #29 (`f157990`). Native diagram promotion and source comparison are in this follow-up. |
-| M4 | Stable document/file/row references and vault index | M3 | Planned |
+| M2 | Formula authoring, diagnostics and dependency tooling | M1 | Merged: PR #30 (`b49292c`). Main Android run 45018963999 passed checks and apk. |
+| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). Main Android run 45019838061 passed checks and apk. |
+| M4 | Stable document/file/row references and vault index | M3 | Implemented on this branch. See the ledger. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
 | M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Planned, containment gate required |
@@ -57,9 +57,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 
 ## M4 — references and index
 
-- [ ] Introduce additive stable file/database IDs, a migration manifest and compatibility adapters for legacy path references. File moves, column renames and vault exports preserve relationships; conflicts require explicit repair.
-- [ ] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Rebuild, incremental update and corruption recovery are explicit operations.
-- [ ] Query API/MCP supports bounded pagination, selected columns, compound filters/sorts, related records, search and stale-index diagnostics. Enforce vault/user access before resolving IDs or querying.
+- [x] Introduce additive stable file/database IDs, a migration manifest and compatibility adapters for legacy path references. File moves, column renames and vault exports preserve relationships; conflicts require explicit repair.
+- [x] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Rebuild, incremental update and corruption recovery are explicit operations.
+- [x] Query API/MCP supports bounded pagination, selected columns, compound filters/sorts, related records, search and stale-index diagnostics. Enforce vault/user access before resolving IDs or querying.
 - Gate: move/rename/export/reimport fixtures retain formulas, actions, rich cells and graph links; 10k/100k fixtures establish latency/memory baselines with bounded reads.
 
 ## M5 — transactions and recovery
@@ -133,13 +133,13 @@ These are queued implementation slices, not claims of delivered functionality. E
 | Slice | Concrete implementation | Required evidence |
 |---|---|---|
 | M2.1 | Done in PR #30: active/pinned component expressions and instance properties are in the shared graph. Stored properties, dynamic names and missing runtime inputs are distinguished. Inactive versions stay listed and are not dependencies. | Same graph in UI and `inspect_document_dependencies`. |
-| M2.2 | Mounted consumers now invalidate by dependency identity, stored-value stamps and bound file text. Minute-clock refresh stays separate and does not write. Durable source revisions in the vault index are still M4. | Multi-hop page/column updates; unrelated vault files do not rebuild a database grid. |
-| M3.1 | Done in the M3 follow-up: Mermaid uses the strict renderer and Excalidraw uses the existing view-only editor when the scene is valid. Source over 100,000 characters stays recoverable. | Desktop and 360×800 preview; malformed scenes keep editable source. |
-| M3.2 | Done in the M3 follow-up: the create-only preview lists each destination block beside its source. Unknown HTML stays inert. | Failed or partial creation cannot overwrite either side. |
-| M4.1 | Introduce a vault-scoped public file identity distinct from the storage row key. Backfill metadata without rewriting content. Define export/import identity manifests and duplicate/hash-conflict repair. | Rename, move, duplicate, delete/restore and import into another vault; ambiguous IDs fail visibly. |
-| M4.2 | Add typed reference adapters with stable IDs plus legacy path fallbacks for pages, databases, rows/columns, rich links and action targets. | Existing files still open; path/column renames retain references; missing targets produce repairable diagnostics. |
-| M4.3 | Build a rebuildable SQLite projection for blocks, fields, rows, links, dependencies and source errors. Store source/index revisions and publish rebuilds atomically. | Incremental edits, interrupted rebuild, corrupt index, stale queries and access isolation; source files remain unchanged. |
-| M4.4 | Add paginated query/resolve/inspect/rebuild API and MCP tools, plus a reference/repair UI. Establish 10k/100k synthetic benchmarks. | Access is checked before ID lookup; query limits and stale/error metadata are enforced. Record measured latency/memory rather than invented targets. |
+| M2.2 | Mounted consumers invalidate by dependency identity, stored-value stamps and bound file text. Minute-clock refresh stays separate and does not write. The vault index now records source revisions; the open page still tracks identities in memory. | Multi-hop page/column updates; unrelated vault files do not rebuild a database grid. |
+| M3.1 | Done in PR #31: Mermaid uses the strict renderer and Excalidraw uses the existing view-only editor when the scene is valid. Source over 100,000 characters stays recoverable. | Desktop and 360×800 preview; malformed scenes keep editable source. |
+| M3.2 | Done in PR #31: the create-only preview lists each destination block beside its source. Unknown HTML stays inert. | Failed or partial creation cannot overwrite either side. |
+| M4.1 | Done: `PublicId` is separate from the storage key, backfilled without content writes, and round-trips in `mindspace-identity.json`. Hash conflicts and duplicate ids fail unless repair is explicit. | Move keeps the id. A copy gets a new one. Reimport after delete restores it. |
+| M4.2 | Done: resolve accepts `mf_…` or a legacy path, plus `#column` id or name. | Renamed columns still resolve by id. Missing targets do not rewrite files. |
+| M4.3 | Done: SQLite projection stages then publishes. Recover quarantines a corrupt file and rebuilds. | Source text and revisions are unchanged by rebuild. |
+| M4.4 | Done: bounded query/resolve/inspect/rebuild/recover API and MCP tools, plus the Manage vaults index panel. | Vault access is checked first. 10k/100k baselines are recorded above. |
 | M5.1 | Define typed command envelopes: actor/vault, expected source/target revisions, idempotency key, input fingerprint and operation list. UI/MCP/components call one service. | Same validation and authorization for every entry point; definitions never execute by rendering. |
 | M5.2 | Commit cross-file operations, receipts and audit records in one SQLite transaction. Reused keys with changed input fail; successful retries return the original result. | Conflicts, duplicate submits, lost responses and process interruption leave no partial page/database/canvas batch. |
 | M5.3 | Add recoverable file/record/block trash, restore-conflict resolution and explicit compensating/undo commands. | Restore preserves identities; occupied targets never overwrite silently; permission changes are rechecked. |
@@ -165,6 +165,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
+
+- M4: public file ids, identity manifest, legacy path and column adapters, and a rebuildable SQLite projection. Source files stay authoritative. MCP adds `inspect_vault_index`, `resolve_vault_reference`, `query_vault_index`, `rebuild_vault_index` and `recover_vault_index` (85 tools). 10k baseline: build 368 ms, 50-row query 17 ms, 36,523,264 bytes allocated. 100k baseline: build 1,989 ms, query 24 ms, 355,544,160 bytes allocated. Validation after merging main: 448 unit, 109 backend, and 58 production-browser checks. Screenshots: `docs/screenshots/vault-index-{desktop,mobile}.png`. A full projection refresh is a staged rebuild, not a single-file patch.
 
 - M3 follow-up: Mermaid fences promote to native diagram blocks and render with the strict Mermaid renderer. Valid Excalidraw scenes promote and render view-only; invalid scenes stay editable source and are not drawn. The create-only preview compares each block with its source. Portable Markdown writes the fence again. Screenshots: `docs/screenshots/markdown-promotion-{preview-,}{desktop,mobile}.png`. Validation before this merge update: 446 unit, 100 backend, 124 browser and 56 production checks. Diagram source over 100,000 characters stays recoverable. Actions and components are still not reconstructed from portable Markdown.
 

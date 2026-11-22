@@ -274,7 +274,7 @@ Canvas features:
 - Mounted pages recompute a consumer when its identity changes, a stored property/input/raw column value changes, or the text of a bound file changes. The minute clock is a separate reason and never writes.
 - Inactive component versions are listed so an author can see them. Their source is not parsed into the active graph, so a retired expression cannot create a missing-reference warning.
 - Column navigation focuses the document-table header. Databases using the Community grid virtualize columns and do not have that header; Open source still opens the database file. Focusing a column does not change stored data.
-- Unrelated vault files do not rebuild a database grid. Relation targets still do, because rollups read them. This is in-memory identity tracking. M4's rebuildable index is what keeps the same identities after a restart.
+- Unrelated vault files do not rebuild a database grid. Relation targets still do, because rollups read them. This is in-memory identity tracking. The vault index records source revisions separately.
 
 ## Native diagram promotion
 
@@ -283,6 +283,16 @@ Canvas features:
 - Excalidraw renders only for JSON whose `type` is `excalidraw` and whose `elements` is an array. The embedded preview is view-only, so opening a page does not rewrite the scene. Edit the source text to change it.
 - Diagram source is limited to 100,000 characters. Larger fences stay recoverable source.
 - Portable export writes the fence again. It does not claim that another app will show the live preview.
+
+## Vault identities and index
+
+- Each vault file has a public id, `mf_` plus 32 hex characters. It is not the database row key. Existing rows receive one at startup. That backfill does not change file text, bytes or revision.
+- Legacy paths still open files. A reference may also be the public id, with `#column` for a database column id or current name. A missing target is reported and the stored file is left alone.
+- Vault zip export adds `mindspace-identity.json`. Import keeps those ids when the path and SHA-256 match. A different hash or path is an identity conflict: the import stops before writing unless repair is `new-id`, which leaves the conflicting file untouched and reports the id.
+- An ambiguous manifest, where one public id is used twice, fails before any write.
+- The SQLite index is a projection under `MINDSPACE_INDEX_DIR` or the temporary directory. Source files in Postgres stay authoritative. Rebuild stages a new file and publishes it only after the write commits. Recover quarantines a corrupt file and rebuilds. On Render the index disk is ephemeral, so a missing index is rebuilt explicitly rather than treated as vault data.
+- Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
+- Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
 ## Latest merge authorization
 

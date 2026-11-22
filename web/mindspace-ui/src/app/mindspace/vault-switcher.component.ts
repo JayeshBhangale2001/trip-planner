@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
 import { VaultService } from './vault.service';
+import { VaultApi } from './vault-api';
 
 @Component({
   selector: 'app-vault-switcher',
@@ -62,6 +63,18 @@ import { VaultService } from './vault.service';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="vault-index" (toggle)="loadIndex($event)">
+            <summary>Vault index</summary>
+            <p role="status">{{ indexStatus() || 'Index status has not been loaded.' }}</p>
+            @if (indexError()) { <p role="alert">{{ indexError() }}</p> }
+            <button type="button" (click)="rebuildIndex()">Rebuild index</button>
+            <button type="button" (click)="recoverIndex()">Recover index</button>
+            @if (indexIssues().length) {
+              <ul aria-label="Index diagnostics">
+                @for (item of indexIssues(); track item) { <li>{{ item }}</li> }
+              </ul>
+            }
+          </details>
           <form class="create-vault" (submit)="create($event)">
             <label>New vault<input name="name" required placeholder="Vault name" data-testid="new-vault-name" /></label>
             <label>Start
@@ -83,6 +96,10 @@ export class VaultSwitcherComponent {
   readonly managerOnly = input(false);
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
+  private readonly api = new VaultApi(inject(AuthService));
+  protected readonly indexStatus = signal('');
+  protected readonly indexError = signal('');
+  protected readonly indexIssues = signal<string[]>([]);
   protected readonly auth = inject(AuthService);
   protected readonly sharing = signal('');
   private readonly router = inject(Router);
@@ -140,6 +157,45 @@ export class VaultSwitcherComponent {
       this.manage.set(false);
       await this.router.navigateByUrl('/');
     }
+  }
+
+  protected async loadIndex(event: Event): Promise<void> {
+    const details = event.currentTarget;
+    if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+    await this.refreshIndex();
+  }
+
+  protected async rebuildIndex(): Promise<void> {
+    await this.mutateIndex('rebuild');
+  }
+
+  protected async recoverIndex(): Promise<void> {
+    await this.mutateIndex('recover');
+  }
+
+  private async mutateIndex(action: 'rebuild' | 'recover'): Promise<void> {
+    this.indexError.set('');
+    try {
+      const body = await this.api.indexAction(this.vault.name(), action);
+      this.applyIndex(body);
+    } catch (e) {
+      this.indexError.set((e as Error).message);
+    }
+  }
+
+  private async refreshIndex(): Promise<void> {
+    this.indexError.set('');
+    try {
+      this.applyIndex(await this.api.indexStatus(this.vault.name()));
+    } catch (e) {
+      this.indexError.set((e as Error).message);
+    }
+  }
+
+  private applyIndex(body: { state?: string; files?: number; stale?: boolean; issues?: string[] }): void {
+    const state = body.state ?? 'unknown';
+    this.indexStatus.set(state + ' · ' + (body.files ?? 0) + ' files' + (body.stale ? ' · stale' : ''));
+    this.indexIssues.set(body.issues ?? []);
   }
 
   protected async download(name: string): Promise<void> {

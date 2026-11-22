@@ -108,8 +108,9 @@ public static class VaultEndpoints
         {
             using var buffer = new MemoryStream();
             await context.Request.Body.CopyToAsync(buffer, ct);
-            var count = await vaults.ImportZipAsync(vault, buffer.ToArray(), ct, includeHidden == true);
-            return Results.Ok(new { imported = count });
+            var repair = context.Request.Query["identityRepair"].ToString();
+            var result = await vaults.ImportZipAsync(vault, buffer.ToArray(), ct, includeHidden == true, string.IsNullOrWhiteSpace(repair) ? null : repair);
+            return Results.Ok(new { imported = result.Imported, repairs = result.Repairs });
         });
 
         app.MapPost("/api/vault/files", async (BulkBody body, string? vault, VaultService vaults, CancellationToken ct) =>
