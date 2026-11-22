@@ -294,6 +294,14 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## Author calculations (M6)
+
+- A calculation preview accepts declared input names and a JSON object of primitive values. Extra or missing names are rejected before the source runs.
+- The clock is the supplied UTC timestamp. `Date.now()` returns that instant. `new Date()` is not a supported clock.
+- `random()` and `Math.random()` use the supplied seed. The same source, inputs, clock, and seed produce the same fingerprint and result.
+- The preview cache holds at most 32 fingerprints in process memory. It is not vault data. Saving a `.calculation.json` definition stores the source and does not execute it.
+- Formulas remain the default calculation language. There is no parity corpus against every formula function.
+
 ## JavaScript prototype (M6)
 
 - The prototype runs a fixed fixture list. It does not take author source, and it does not replace the formula engine.

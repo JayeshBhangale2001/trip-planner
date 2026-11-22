@@ -132,6 +132,7 @@ app.MapVaultEndpoints();
 app.MapIndexEndpoints();
 app.MapCommandEndpoints();
 app.MapJsPrototypeEndpoints();
+app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
 app.MapContentEndpoints();
 app.MapSharedAuthEndpoints();
