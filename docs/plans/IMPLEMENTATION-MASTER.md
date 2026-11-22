@@ -23,7 +23,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
 | M9 | Durable automations and reminders/actions | M5 | Planned |
 | M10 | External integrations and per-user credentials | M5, M9 | Planned |
-| M11 | React shell migration and offline durability | M3, M4, M5, M7 | Planned, parity matrix required |
+| M11 | React shell migration and offline durability | M3, M4, M5, M7 | Parity matrix on this branch. The shell stays Angular. |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
 
 ## M1 — advanced controls, forms and connected views
@@ -161,13 +161,15 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M9.3 | Add per-page/database rule authoring, notification inbox, scheduling preview and MCP management. | Creating a rule explains its next run and authorized effects; disabled rules do nothing. |
 | M10.1 | Add per-user encrypted credential storage and explicit connector capability grants; secrets never enter page/component source or MCP output. | Redaction, revocation, rotation, vault/account separation and export exclusions. |
 | M10.2 | Add connector adapters and an execution outbox tied to M5/M9. External effects require an explicit authorized action/rule. | Mocked integration tests, retry/deduplication behavior and honest at-least-once limits where a provider lacks idempotency. No unsolicited live sends. |
-| M11.1 | Document route, auth, vault, pane, editor, accessibility and Android parity contracts before replacing shell components. | Deep links, breadcrumbs, shared auth, account switching and existing file types retain current behavior. |
+| M11.1 | Done as a gate: `docs/plans/PARITY-MATRIX.md` records routes, auth, vault, editor, and Android behavior that has evidence on main, and the gaps that do not. | The React shell is not replaced by this document. |
 | M11.2 | Persist drafts and queued intents by account/vault/device identity, with source revisions and explicit conflict recovery. | Offline restart, quota exhaustion, revoked access and reconnect do not leak or discard another account's work. |
 | M11.3 | Migrate shell surfaces incrementally to React through compatibility adapters; retain rollback until each parity slice passes. | Same desktop/mobile/production/APK gates; no parallel competing document stores or automatic Markdown/native dual writes. |
 | M12.1 | Maintain a reproducible synthetic audit vault and a route/form/action inventory. Capture review screenshots and keyboard/touch/error-state coverage per delivered slice. | Keep functional failures, visual defects and unsupported features distinct; link each fix to its regression evidence. |
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
+
+- M11 parity matrix: `docs/plans/PARITY-MATRIX.md` is the gate before a React shell. It lists the production specs on this commit and leaves connection routes, unknown-path redirects, offline drafts, and physical-device checks unverified. The shell file is unchanged.
 
 - M7 probe: an opaque iframe with `sandbox="allow-scripts"` cannot read the parent token. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX, the component SDK, and the capability bridge stay closed. Screenshots: `docs/screenshots/component-containment-{desktop,mobile}.png`. Validation: 449 unit tests and the desktop and 360×800 probe.
 
