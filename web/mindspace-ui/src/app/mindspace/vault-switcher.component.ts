@@ -6,6 +6,7 @@ import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
 import { VaultService } from './vault.service';
 import { acceptContainmentMessage, containmentFrameHtml } from './lib/component-containment';
+import { COMPONENT_CATALOG } from './lib/component-template';
 import { VaultApi } from './vault-api';
 
 @Component({
@@ -64,6 +65,15 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="component-catalog">
+            <summary>Built-in components</summary>
+            <p>Custom JSX stays closed. These tags are the supported catalog.</p>
+            <ul aria-label="Built-in components">
+              @for (item of componentCatalog; track item.tag) {
+                <li><strong>{{ item.tag }}</strong> {{ item.role }}. {{ item.notes }}</li>
+              }
+            </ul>
+          </details>
           <details data-testid="component-containment" (toggle)="loadContainment($event)">
             <summary>Component containment</summary>
             <p>Custom JSX stays closed. This probe uses an opaque frame and checks the message source.</p>
@@ -151,6 +161,7 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly componentCatalog = COMPONENT_CATALOG;
   protected readonly containmentStatus = signal('');
   private containmentFrame?: HTMLIFrameElement;
   private containmentListener?: (event: MessageEvent) => void;
