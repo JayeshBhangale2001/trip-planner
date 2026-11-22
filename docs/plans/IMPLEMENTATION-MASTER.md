@@ -21,7 +21,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M6 | Pure JavaScript calculation runtime | M2 | Author preview on this branch. Formulas stay the default. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Containment probe on this branch. Custom JSX stays closed. |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
-| M9 | Durable automations and reminders/actions | M5 | Planned |
+| M9 | Durable automations and reminders/actions | M5 | Pause, resume, and dismissal history on this branch. No background worker and no external sends. |
 | M10 | External integrations and per-user credentials | M5, M9 | Planned |
 | M11 | React shell migration and offline durability | M3, M4, M5, M7 | Planned, parity matrix required |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
@@ -156,7 +156,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M8.2 | Add compound filters, grouping/subtotals, accessible column/row controls, keyboard selection, clipboard and bulk validated edits. | Rich cells/buttons/relations/formulas survive edits; partial validation and save failures retain drafts. |
 | M8.3 | Add pivot/summary/report views and richer charts, typed relations/rollups and calculated-column authoring with the shared query engine. | Deterministic UI/MCP results, stable view definitions and bounded large-data performance. |
 | M8.4 | Design phone property sheets/cards and touch/keyboard equivalents for every grid command. | 360×800 and Capacitor checks; controls are reachable without relying on tiny hover targets or accidental horizontal page scrolling. |
-| M9.1 | Store durable trigger definitions, timezone/recurrence rules, execution cursors and run history. Reuse existing reminder infrastructure. | DST, month boundaries, missed executions and restart recovery; explicit one-time versus recurring behavior. |
+| M9.1 | Partial: reminders already store timezone, recurrence and a dismiss cursor. This slice adds pause/resume and one history row per dismissed occurrence. | A paused reminder has no occurrences. Dismissing the same instant twice stores one row. |
 | M9.2 | Execute automation actions through M5 with deduplication, bounded retries, cancellation and readable failure states. | Duplicate delivery cannot duplicate writes; permission revocation stops subsequent runs. |
 | M9.3 | Add per-page/database rule authoring, notification inbox, scheduling preview and MCP management. | Creating a rule explains its next run and authorized effects; disabled rules do nothing. |
 | M10.1 | Add per-user encrypted credential storage and explicit connector capability grants; secrets never enter page/component source or MCP output. | Redaction, revocation, rotation, vault/account separation and export exclusions. |
@@ -168,6 +168,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
+
+- M9 reminders: `set_reminder_enabled` pauses or resumes a personal reminder without editing the page. `list_reminder_runs` returns dismissal history for that account (94 tools). The same occurrence is stored once. Delivery stays on the signed-in device. There is no server worker and no external send. Screenshots: `docs/screenshots/reminders-{desktop,mobile}.png`. Validation: 449 unit tests, 118 backend tests, and the desktop and 360×800 reminder panel.
 
 - M7 probe: an opaque iframe with `sandbox="allow-scripts"` cannot read the parent token. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX, the component SDK, and the capability bridge stay closed. Screenshots: `docs/screenshots/component-containment-{desktop,mobile}.png`. Validation: 449 unit tests and the desktop and 360×800 probe.
 

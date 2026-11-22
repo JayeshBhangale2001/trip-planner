@@ -17,4 +17,10 @@ public sealed class ReminderTools(ReminderService reminders)
     [McpServerTool(Name="delete_reminder", Idempotent=true, Destructive=true, UseStructuredContent=true)]
     [Description("Delete this account's reminder in an approved vault. Leaves its page and date unchanged.")]
     public async Task<object> Delete(string vault, Guid id, CancellationToken cancellationToken=default) { await reminders.DeleteAsync(vault,id,cancellationToken); return new { deleted=true }; }
+    [McpServerTool(Name="set_reminder_enabled", Destructive=false, UseStructuredContent=true)]
+    [Description("Pause or resume this account's reminder. A paused reminder has no occurrences and does not notify. Requires the current revision. Does not edit the page.")]
+    public Task<Mindspace.Infrastructure.Data.Reminder> SetEnabled(string vault, Guid id, bool enabled, long revision, CancellationToken cancellationToken=default) => reminders.SetEnabledAsync(vault, id, enabled, revision, cancellationToken);
+    [McpServerTool(Name="list_reminder_runs", ReadOnly=true, Idempotent=true, Destructive=false, UseStructuredContent=true)]
+    [Description("List this account's reminder dismissals in an approved vault. Each occurrence is recorded once. The list does not include page text.")]
+    public Task<IReadOnlyList<Mindspace.Infrastructure.Data.ReminderRun>> Runs(string vault, CancellationToken cancellationToken=default) => reminders.RunsAsync(vault, cancellationToken);
 }

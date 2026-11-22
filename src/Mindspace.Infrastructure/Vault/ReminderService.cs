@@ -33,8 +33,10 @@ public sealed class ReminderService(AppDbContext db, VaultService vaults, VaultA
                 {
                     if (!sources.TryGetValue(reminder.Path, out var text)) throw new VaultNotFoundException(reminder.Path);
                     var anchor = SafeAnchor(reminder, text ?? "");
-                    result.Add(new(reminder, ReminderSchedule.Occurrences(anchor, reminder.TimeZone, reminder.Repeat,
-                        reminder.OffsetMinutes, reminder.DismissedThrough, DateTimeOffset.UtcNow), null));
+                    var occurrences = reminder.Enabled
+                        ? ReminderSchedule.Occurrences(anchor, reminder.TimeZone, reminder.Repeat, reminder.OffsetMinutes, reminder.DismissedThrough, DateTimeOffset.UtcNow)
+                        : [];
+                    result.Add(new(reminder, occurrences, null));
                 }
                 catch (Exception ex) when (ex is VaultException or FormatException or JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException)
                 {
@@ -90,9 +92,52 @@ public sealed class ReminderService(AppDbContext db, VaultService vaults, VaultA
             if (current is null || current.DismissedThrough >= through) return;
             var changed = await db.Reminders.Where(r => r.Id == id && r.Subject == subject && r.VaultId == opened.Id && r.Revision == current.Revision)
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.DismissedThrough, through).SetProperty(r => r.Revision, current.Revision + 1), ct);
-            if (changed == 1) return;
+            if (changed == 1)
+            {
+                await RecordRunAsync(current, through, ct);
+                return;
+            }
         }
         throw new VaultException("Reminder changed. Try marking it read again.");
+    }
+
+    public async Task<Reminder> SetEnabledAsync(string vault, Guid id, bool enabled, long revision, CancellationToken ct)
+    {
+        var subject = Subject; access.RequireScope("vault:write");
+        var opened = await vaults.OpenAsync(vault, ct);
+        var reminder = await db.Reminders.SingleOrDefaultAsync(r => r.Id == id && r.VaultId == opened.Id && r.Subject == subject, ct)
+            ?? throw new VaultNotFoundException("Reminder not found.");
+        if (revision != reminder.Revision) throw new VaultException("Reminder changed. Reload before editing.");
+        reminder.Enabled = enabled;
+        reminder.Revision++;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw new VaultException("Reminder changed. Reload before editing."); }
+        return reminder;
+    }
+
+    public async Task<IReadOnlyList<ReminderRun>> RunsAsync(string vault, CancellationToken ct)
+    {
+        var subject = Subject;
+        var opened = await vaults.OpenAsync(vault, ct);
+        var runs = await db.ReminderRuns.AsNoTracking().Where(run => run.Subject == subject && run.VaultId == opened.Id).ToListAsync(ct);
+        return runs.OrderByDescending(run => run.CreatedAt).Take(50).ToList();
+    }
+
+    private async Task RecordRunAsync(Reminder reminder, DateTimeOffset through, CancellationToken ct)
+    {
+        var occurrence = through.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'");
+        if (await db.ReminderRuns.AnyAsync(run => run.ReminderId == reminder.Id && run.Occurrence == occurrence && run.Outcome == "dismissed", ct)) return;
+        db.ReminderRuns.Add(new ReminderRun
+        {
+            ReminderId = reminder.Id,
+            VaultId = reminder.VaultId,
+            Subject = reminder.Subject,
+            Occurrence = occurrence,
+            Outcome = "dismissed",
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { db.ChangeTracker.Clear(); }
     }
 
     public async Task DeleteAsync(string vault, Guid id, CancellationToken ct)
