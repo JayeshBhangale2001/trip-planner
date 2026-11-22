@@ -162,6 +162,8 @@ for (const mobile of [false, true]) {
     await command(page, 'table', 'Table');
     await page.getByRole('spinbutton', { name: 'Table rows' }).fill('2');
     await page.getByRole('spinbutton', { name: 'Table columns' }).fill('2');
+    await expect(page.getByRole('spinbutton', { name: 'Table rows' })).toHaveValue('2');
+    await expect(page.getByRole('spinbutton', { name: 'Table columns' })).toHaveValue('2');
     await page.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(editor.locator('table tr')).toHaveCount(2);
     await editor.locator('table th').first().click();

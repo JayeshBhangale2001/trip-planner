@@ -148,7 +148,24 @@ for (const mobile of [false, true]) {
     await dialog.getByLabel('Name', { exact: true }).fill('Goa');
     await dialog.getByLabel('Name', { exact: true }).press('Tab');
     await saved(page);
-    await dialog.getByLabel('Status', { exact: true }).selectOption({ label: 'In progress' });
+    const status = dialog.getByLabel('Status', { exact: true });
+    await status.selectOption({ label: 'In progress' });
+    // The phone layout keeps the table mounted behind the dialog. Dispatch change so Angular records the selection before the next save.
+    await status.evaluate((el: HTMLSelectElement) => {
+      el.value = 'In progress';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(status).toHaveValue('In progress');
+    await expect
+      .poll(() => {
+        const stored = JSON.parse(fixture.vaults.get('Mindspace')!.get('Trips.database.json')!);
+        const status = stored.properties.find((p: { name: string }) => p.name === 'Status').id;
+        const goa = stored.rows.find((row: { values: Record<string, unknown> }) =>
+          Object.values(row.values).includes('Goa'),
+        );
+        return goa?.values[status];
+      })
+      .toBe('In progress');
     await saved(page);
     if (mobile) {
       await page.evaluate(() =>

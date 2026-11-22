@@ -28,7 +28,13 @@ import {
   type DocumentOperation,
 } from './lib/connected-document';
 import { isDatabasePath, parseDatabase, type Database } from './lib/database';
-import type { FormulaValue } from './lib/formula';
+import { formatFormula, type FormulaValue } from './lib/formula';
+import {
+  affectedConsumers,
+  dependencyInputStamp,
+  inspectDocumentDependencies,
+  type DependencyReport,
+} from './lib/formula-diagnostics';
 import type { DocumentSurfaceProps } from './connected-document.react';
 @Component({
   selector: 'app-connected-document',
@@ -393,6 +399,59 @@ export class ConnectedDocumentComponent implements AfterViewInit {
       this.busy.set(false);
     }
   };
+  private formulaCache = new Map<string, { text: string; identity: string }>();
+  private inputStamps = new Map<string, string>();
+  private databaseSources = new Map<string, string>();
+  private seenClock = '';
+  private formulasReady = false;
+  private formulaResults(
+    d: ConnectedDocument,
+    databases: Record<string, Database>,
+  ): Record<string, { text: string; identity: string }> {
+    const minute = this.clock.minute();
+    const clock = minute !== this.seenClock;
+    const paths: string[] = [];
+    const bound = new Set(Object.values(d.bindings));
+    for (const path of bound) {
+      const source = this.vault.text(path);
+      if (this.databaseSources.get(path) !== source) paths.push(path);
+      this.databaseSources.set(path, source);
+    }
+    for (const path of [...this.databaseSources.keys()])
+      if (!bound.has(path)) this.databaseSources.delete(path);
+    let report: DependencyReport;
+    try {
+      report = inspectDocumentDependencies(d, databases);
+    } catch {
+      return Object.fromEntries(this.formulaCache);
+    }
+    const ids: string[] = [];
+    const live = new Set(report.nodes.map((node) => node.id));
+    for (const node of report.nodes) {
+      const stamp = dependencyInputStamp(node);
+      if (this.inputStamps.get(node.id) !== stamp) ids.push(node.id);
+      this.inputStamps.set(node.id, stamp);
+    }
+    for (const id of [...this.inputStamps.keys()]) if (!live.has(id)) this.inputStamps.delete(id);
+    const affected = new Set(
+      this.formulasReady
+        ? affectedConsumers(report, { paths, ids, clock })
+        : report.subscriptions.map((sub) => sub.consumer),
+    );
+    this.formulasReady = true;
+    this.seenClock = minute;
+    for (const node of report.nodes) {
+      if (node.expression === undefined || !affected.has(node.id)) continue;
+      const identity =
+        report.subscriptions.find((sub) => sub.consumer === node.id)?.identity ?? node.id;
+      const text = node.valueError
+        ? '⚠ ' + node.valueError
+        : formatFormula(node.value ?? null);
+      this.formulaCache.set(node.id, { text, identity });
+    }
+    for (const id of [...this.formulaCache.keys()]) if (!live.has(id)) this.formulaCache.delete(id);
+    return Object.fromEntries(this.formulaCache);
+  }
   private open = (target: string): void => {
     const link = resolveVaultLink(target, {
       files: this.vault.filePaths(),
@@ -441,6 +500,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
       open: this.open,
       canUndo: !!this.history.length,
       canRedo: !!this.future.length,
+      formulaResults: this.formulaResults(d, databases),
       undo: () => {
         if (this.readonly() || this.busy() || !this.history.length) return;
         this.future.push(d);

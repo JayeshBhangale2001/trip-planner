@@ -91,6 +91,7 @@ export interface DocumentSurfaceProps {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  formulaResults?: Record<string, { text: string; identity: string }>;
 }
 const labels: Record<BlockType, string> = {
   paragraph: 'Text',
@@ -612,19 +613,29 @@ function Block({
       );
       break;
     case 'formula': {
-      let value: string;
-      try {
-        value = formatFormula(
-          formula(b.expression ?? '', { property: resolve, now: formulaClockNow() }),
-        );
-      } catch (e) {
-        value = '⚠ ' + (e as Error).message;
+      const cached = props.formulaResults?.['formula:' + props.document.id + ':' + b.id];
+      let value = cached?.text;
+      if (value === undefined) {
+        try {
+          value = formatFormula(
+            formula(b.expression ?? '', { property: resolve, now: formulaClockNow() }),
+          );
+        } catch (e) {
+          value = '⚠ ' + (e as Error).message;
+        }
       }
       content = h(
         'div',
         { className: 'formula-value' },
         b.property && h('span', null, b.property + ': '),
-        h('output', { 'aria-label': b.property || 'Formula result' }, value),
+        h(
+          'output',
+          {
+            'aria-label': b.property || 'Formula result',
+            'data-subscription': cached?.identity ?? '',
+          },
+          value,
+        ),
       );
       break;
     }

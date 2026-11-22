@@ -374,7 +374,7 @@
                 <tr>
                   <th class="record-open-head"><span class="sr-only">Open record</span></th>
                   @for (p of properties(); track p.id) {
-                    <th [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
+                    <th [attr.data-column]="p.id" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
                       <span class="column-resizer" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="'Resize ' + p.name" [attr.aria-valuenow]="columnWidth(p)" aria-valuemin="100" aria-valuemax="600" (pointerdown)="resizeColumn(p,$event)" (keydown)="columnKey(p,$event)" (dblclick)="autoFit(p)"></span>
                       <button type="button" (click)="editProperty(p.id)">
                         <app-icon [name]="propertyIcon(p.type)" />{{ p.name }}

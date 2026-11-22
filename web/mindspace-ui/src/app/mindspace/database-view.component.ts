@@ -48,6 +48,7 @@ import {
   type ViewType,
 } from './lib/database';
 import { formula, formatFormula, inspectFormula, FORMULA_FUNCTIONS, type FormulaValue } from './lib/formula';
+import { takeColumnFocus } from './lib/formula-diagnostics';
 import { dirname, joinPath, isImagePath } from './lib/paths';
 
 @Component({
@@ -55,6 +56,7 @@ import { dirname, joinPath, isImagePath } from './lib/paths';
   imports: [DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
+  host: { '[attr.data-database-path]': 'path()' },
 })
 export class DatabaseViewComponent {
   readonly path = input.required<string>();
@@ -138,13 +140,32 @@ export class DatabaseViewComponent {
     const pinned = this.layout().pinned ?? [];
     return [...props].sort((a,b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || (order.indexOf(a.id) < 0 ? 9999 : order.indexOf(a.id)) - (order.indexOf(b.id) < 0 ? 9999 : order.indexOf(b.id)));
   });
-  protected readonly evaluator = computed(() => {
-    this.db();
+  /** Bound file plus relation targets. Unrelated vault edits keep the same snapshot object. */
+  private relatedCache: { key: string; texts: Map<string, string> } | null = null;
+  private readonly relatedTexts = computed(() => {
+    const db = this.db();
     const texts = this.vault.texts();
+    const paths = [...new Set([this.path(), ...(db?.properties ?? []).flatMap((p) => (p.database ? [p.database] : []))])].sort();
+    const entries = paths.map((path) => [path, texts.get(path) ?? ''] as const);
+    const previous = this.relatedCache;
+    if (
+      previous &&
+      previous.texts.size === entries.length &&
+      entries.every(([path, text]) => previous.texts.get(path) === text)
+    )
+      return previous;
+    this.relatedCache = { key: paths.join('\n'), texts: new Map(entries) };
+    return this.relatedCache;
+  });
+  protected readonly evaluator = computed(() => {
+    const local = this.db();
+    const snapshot = this.relatedTexts().texts;
     const now = new Date(this.clock.minute());
+    const self = this.path();
     return databaseEvaluator((path) => {
+      if (path === self && local) return local;
       try {
-        return parseDatabase(texts.get(path) ?? '');
+        return parseDatabase(snapshot.get(path) ?? '');
       } catch {
         return null;
       }
@@ -232,8 +253,16 @@ export class DatabaseViewComponent {
   private lastSource = '';
   private pendingSave: Promise<void> = Promise.resolve();
   private lastFailureWrite: unknown;
+  private saveAgain = false;
   constructor() {
     effect(() => { const name = this.vault.name(); try { const parsed=JSON.parse(localStorage.getItem('mindspace-table-layout:' + name) ?? '{}');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length>100)throw Error('Invalid personal layouts');for(const layout of Object.values(parsed)){const candidate=newDatabase();candidate.views[0]!.layout=layout as DbTableLayout;parseDatabase(serializeDatabase(candidate));}this.personalLayouts.set(parsed); } catch { this.personalLayouts.set({}); } });
+    effect(() => {
+      const path = this.path();
+      if (!this.db()) return;
+      const column = takeColumnFocus(path);
+      if (!column) return;
+      setTimeout(() => this.revealColumn(column));
+    });
     effect(() => {
       const db = this.db();
       const images =
@@ -385,12 +414,17 @@ export class DatabaseViewComponent {
   }
   protected async persist(): Promise<void> {
     const db = this.db();
-    if (!db || this.readonly() || !this.vault.writable() || this.saving()) return;
+    if (!db || this.readonly() || !this.vault.writable()) return;
+    if (this.saving()) {
+      this.saveAgain = true;
+      return;
+    }
     const path = this.loadedPath,
       vault = this.loadedVault,
       source = serializeDatabase(db);
     this.vault.touchDirty(path);
     this.saving.set(true);
+    this.saveAgain = false;
     this.error.set('');
     this.pendingSave = this.vault.writeText(path, source, 'database');
     await this.pendingSave;
@@ -407,6 +441,10 @@ export class DatabaseViewComponent {
       this.error.set(
         'Could not save this database. Your draft is retained. Retry, or resolve the vault conflict before continuing.',
       );
+    if (ok && (this.saveAgain || serializeDatabase(this.db() ?? db) !== source)) {
+      this.saveAgain = false;
+      await this.persist();
+    }
   }
   protected async reload(): Promise<void> {
     this.vault.discardDraft(this.path());
@@ -580,6 +618,15 @@ export class DatabaseViewComponent {
   protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
   protected gridCell(event:{row:string;property:string;value:string}):void { const row=this.db()?.rows.find(r=>r.id===event.row),property=this.db()?.properties.find(p=>p.id===event.property);if(!row||!property)return;void this.change(db=>{db.rows.find(r=>r.id===row.id)!.values[property.id]=parseCell(property,event.value);}); }
   protected columnWidth(p: DbProperty): number { return this.layout().widths?.[p.id] ?? (p.type === 'title' ? 260 : 180); }
+  private revealColumn(id: string): void {
+    const header = this.host.nativeElement.querySelector<HTMLElement>(
+      'th[data-column="' + CSS.escape(id) + '"]',
+    );
+    if (!header) return;
+    header.tabIndex = -1;
+    header.scrollIntoView({ block: 'center', inline: 'center' });
+    header.focus();
+  }
   protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
   protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
   protected setLayout(patch: Partial<DbTableLayout>): void {

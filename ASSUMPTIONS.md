@@ -268,6 +268,14 @@ Canvas features:
 
 - Android file exports use the app's existing native export/share-sheet model rather than relying on WebView blob-download links. Generic hand-offs are bounded to 16 MB, use distinct app-cache files and grant read-only access to the selected recipient. Browser downloads retain their current behavior.
 
+## Dependency identities (M2 follow-up)
+
+- A dependency subscription identity is the sorted list of stable node IDs, plus `clock:utc-minute` when the expression calls `now()` or `today()`. It is not a hash of the result.
+- Mounted pages recompute a consumer when its identity changes, a stored property/input/raw column value changes, or the text of a bound file changes. The minute clock is a separate reason and never writes.
+- Inactive component versions are listed so an author can see them. Their source is not parsed into the active graph, so a retired expression cannot create a missing-reference warning.
+- Column navigation focuses the document-table header. Databases using the Community grid virtualize columns and do not have that header; Open source still opens the database file. Focusing a column does not change stored data.
+- Unrelated vault files do not rebuild a database grid. Relation targets still do, because rollups read them. This is in-memory identity tracking. M4's rebuildable index is what keeps the same identities after a restart.
+
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.
