@@ -268,6 +268,16 @@ Canvas features:
 
 - Android file exports use the app's existing native export/share-sheet model rather than relying on WebView blob-download links. Generic hand-offs are bounded to 16 MB, use distinct app-cache files and grant read-only access to the selected recipient. Browser downloads retain their current behavior.
 
+## Vault identities and index
+
+- Each vault file has a public id, `mf_` plus 32 hex characters. It is not the database row key. Existing rows receive one at startup. That backfill does not change file text, bytes or revision.
+- Legacy paths still open files. A reference may also be the public id, with `#column` for a database column id or current name. A missing target is reported and the stored file is left alone.
+- Vault zip export adds `mindspace-identity.json`. Import keeps those ids when the path and SHA-256 match. A different hash or path is an identity conflict: the import stops before writing unless repair is `new-id`, which leaves the conflicting file untouched and reports the id.
+- An ambiguous manifest, where one public id is used twice, fails before any write.
+- The SQLite index is a projection under `MINDSPACE_INDEX_DIR` or the temporary directory. Source files in Postgres stay authoritative. Rebuild stages a new file and publishes it only after the write commits. Recover quarantines a corrupt file and rebuilds. On Render the index disk is ephemeral, so a missing index is rebuilt explicitly rather than treated as vault data.
+- Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
+- Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
+
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.

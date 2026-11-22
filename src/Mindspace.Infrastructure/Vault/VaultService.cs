@@ -26,6 +26,9 @@ public sealed record SearchHit(string Path, int Line, string Snippet);
 public sealed record TagHit(string Tag, IReadOnlyList<string> Paths);
 
 public sealed record BacklinkHit(string Path, int Line, string Snippet);
+public sealed record IdentityImportResult(int Imported, IReadOnlyList<string> Repairs);
+public sealed record IdentityEntry(string PublicId, string Path, string Sha256);
+public sealed record IdentitySource(string VaultId, string PublicId, string Path, long Revision, string? Text, byte[]? Bytes, bool Folder);
 
 public sealed class VaultService(AppDbContext db, VaultAccessContext? access = null)
 {
@@ -502,17 +505,30 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         return await WriteTextAsync(vaultName, path, content, null, null, true, ct);
     }
 
-    public async Task<int> ImportZipAsync(string? vaultName, byte[] zip, CancellationToken ct, bool includeHidden = false)
+    public async Task<IdentityImportResult> ImportZipAsync(string? vaultName, byte[] zip, CancellationToken ct, bool includeHidden = false, string? identityRepair = null)
     {
         if (zip.Length > MaxZipBytes) throw new VaultException("Zip imports are limited to 32 MB.");
-        var count = 0;
+        var repair = string.IsNullOrWhiteSpace(identityRepair) ? "preserve" : identityRepair.Trim().ToLowerInvariant();
+        if (repair is not ("preserve" or "new-id")) throw new VaultException("identity repair must be preserve or new-id.");
         using var stream = new MemoryStream(zip);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        var manifest = ReadManifest(archive);
+        var vault = await RequireWriterAsync(vaultName, ct);
+        var existing = await db.VaultFiles.Where(file => file.VaultId == vault.Id).ToListAsync(ct);
+        var conflicts = IdentityConflicts(existing, manifest);
+        if (manifest.GroupBy(item => item.PublicId).Any(group => group.Count() > 1))
+            throw new VaultException("Ambiguous identity manifest. Two entries use the same public id.");
+        if (conflicts.Count > 0 && repair == "preserve")
+            throw new VaultException("Identity conflict. Import again with identity repair new-id. " + string.Join(" ", conflicts.Take(5)));
+        var conflictIds = conflicts.Select(item => item.PublicId).ToHashSet(StringComparer.Ordinal);
+        var count = 0;
         foreach (var entry in archive.Entries)
         {
-            if (entry.FullName.EndsWith('/')) continue;
+            if (entry.FullName.EndsWith('/') || string.Equals(entry.FullName, ReferenceAdapter.ManifestName, StringComparison.Ordinal)) continue;
             if (ShouldSkipUpload(entry.FullName, includeHidden)) continue;
             var path = Normalize(entry.FullName);
+            var identity = manifest.FirstOrDefault(item => item.Path == path);
+            if (identity is not null && conflictIds.Contains(identity.PublicId)) continue;
             await using var entryStream = entry.Open();
             using var buffer = new MemoryStream();
             await entryStream.CopyToAsync(buffer, ct);
@@ -520,9 +536,56 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
             if (bytes.Length > MaxBinaryBytes) continue;
             await WriteBytesAsync(vaultName, path, bytes, ContentType(path), null, ct);
             count++;
+            if (identity is null) continue;
+            var row = await db.VaultFiles.FirstAsync(file => file.VaultId == vault.Id && file.Path == path, ct);
+            if (row.PublicId == identity.PublicId) continue;
+            var taken = await db.VaultFiles.AnyAsync(file => file.VaultId == vault.Id && file.PublicId == identity.PublicId && file.Path != path, ct);
+            if (taken) continue;
+            row.PublicId = identity.PublicId;
+            await db.SaveChangesAsync(ct);
         }
+        return new IdentityImportResult(count, conflicts.Select(item => item.PublicId + " kept its current identity.").ToList());
+    }
 
-        return count;
+    private static List<IdentityEntry> ReadManifest(ZipArchive archive)
+    {
+        var entry = archive.GetEntry(ReferenceAdapter.ManifestName);
+        if (entry is null) return [];
+        using var reader = new StreamReader(entry.Open());
+        var root = System.Text.Json.JsonDocument.Parse(reader.ReadToEnd()).RootElement;
+        if (!root.TryGetProperty("files", out var files) || files.ValueKind != System.Text.Json.JsonValueKind.Array) return [];
+        var list = new List<IdentityEntry>();
+        foreach (var file in files.EnumerateArray())
+        {
+            var id = file.TryGetProperty("publicId", out var publicId) ? publicId.GetString() : null;
+            var path = file.TryGetProperty("path", out var pathValue) ? pathValue.GetString() : null;
+            var hash = file.TryGetProperty("sha256", out var sha) ? sha.GetString() : null;
+            if (!ReferenceAdapter.IsPublicId(id) || string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(hash))
+                throw new VaultException("The identity manifest has an entry that cannot be read.");
+            list.Add(new IdentityEntry(id!, path!, hash!));
+        }
+        return list;
+    }
+
+    private static List<IdentityEntry> IdentityConflicts(IReadOnlyList<VaultFile> existing, IReadOnlyList<IdentityEntry> manifest)
+    {
+        var conflicts = new List<IdentityEntry>();
+        foreach (var entry in manifest)
+        {
+            var row = existing.FirstOrDefault(file => file.PublicId == entry.PublicId);
+            if (row is null) continue;
+            var samePath = string.Equals(row.Path, entry.Path, StringComparison.Ordinal);
+            var sameHash = string.Equals(ReferenceAdapter.Hash(row.Text, row.Bytes), entry.Sha256, StringComparison.OrdinalIgnoreCase);
+            if (!samePath || !sameHash) conflicts.Add(entry);
+        }
+        return conflicts;
+    }
+
+    public async Task<IReadOnlyList<IdentitySource>> IdentitySourcesAsync(string? vaultName, CancellationToken ct)
+    {
+        var vault = await OpenAsync(vaultName, ct);
+        var files = await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).OrderBy(file => file.Path).ToListAsync(ct);
+        return files.Select(file => new IdentitySource(vault.Id.ToString("N"), file.PublicId ?? "", file.Path, file.Revision, file.Text, file.Bytes, file.IsFolder)).ToList();
     }
 
     public async Task<ImportBatchResult> ImportFilesAsync(string? vaultName, string? folder, IReadOnlyList<IncomingFile> files, string? conflict, bool includeHidden, CancellationToken ct)
@@ -691,6 +754,21 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
                 var bytes = file.Text is not null ? Encoding.UTF8.GetBytes(file.Text) : file.Bytes ?? [];
                 await entryStream.WriteAsync(bytes, ct);
             }
+            var manifest = archive.CreateEntry(ReferenceAdapter.ManifestName, CompressionLevel.Fastest);
+            await using var manifestStream = manifest.Open();
+            var body = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                version = 1,
+                kind = "mindspace-identity",
+                files = files.Select(file => new
+                {
+                    publicId = file.PublicId,
+                    path = file.Path,
+                    revision = file.Revision,
+                    sha256 = ReferenceAdapter.Hash(file.Text, file.Bytes)
+                })
+            });
+            await manifestStream.WriteAsync(Encoding.UTF8.GetBytes(body), ct);
         }
 
         return stream.ToArray();
@@ -779,6 +857,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     private static VaultFile NewFile(Guid vaultId, string path, string? text, byte[]? bytes, string? contentType, bool folder) => new()
     {
         Id = Guid.CreateVersion7(),
+        PublicId = ReferenceAdapter.NewPublicId(),
         VaultId = vaultId,
         Path = path,
         Text = text,

@@ -63,7 +63,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             entity.HasOne(file => file.Vault).WithMany(vault => vault.Files).HasForeignKey(file => file.VaultId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(file => new { file.VaultId, file.Path }).IsUnique();
+            entity.HasIndex(file => new { file.VaultId, file.PublicId }).IsUnique();
             entity.Property(file => file.Path).HasMaxLength(1000);
+            entity.Property(file => file.PublicId).HasMaxLength(40);
             entity.Property(file => file.ContentType).HasMaxLength(160);
         });
 

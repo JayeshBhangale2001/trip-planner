@@ -16,7 +16,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M1 | Advanced controls, forms and connected view bindings | M0 | Merged: PR #27 (`8104564`); local/GitHub/APK gates passed |
 | M2 | Formula authoring, diagnostics and dependency tooling | M1 | Core merged: PR #28 (`8a2eadf`); local/GitHub/APK gates passed; targeted invalidation remains open |
 | M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Core implemented: PR #29; 445 unit / 100 backend / 124 browser / 56 production checks passed; final native-export CI pending; authorized to merge after green checks |
-| M4 | Stable document/file/row references and vault index | M3 | Planned |
+| M4 | Stable document/file/row references and vault index | M3 | Implemented on its own branch from main. See the ledger. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
 | M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Planned, containment gate required |
@@ -57,9 +57,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 
 ## M4 — references and index
 
-- [ ] Introduce additive stable file/database IDs, a migration manifest and compatibility adapters for legacy path references. File moves, column renames and vault exports preserve relationships; conflicts require explicit repair.
-- [ ] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Rebuild, incremental update and corruption recovery are explicit operations.
-- [ ] Query API/MCP supports bounded pagination, selected columns, compound filters/sorts, related records, search and stale-index diagnostics. Enforce vault/user access before resolving IDs or querying.
+- [x] Introduce additive stable file/database IDs, a migration manifest and compatibility adapters for legacy path references. File moves, column renames and vault exports preserve relationships; conflicts require explicit repair.
+- [x] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Rebuild, incremental update and corruption recovery are explicit operations.
+- [x] Query API/MCP supports bounded pagination, selected columns, compound filters/sorts, related records, search and stale-index diagnostics. Enforce vault/user access before resolving IDs or querying.
 - Gate: move/rename/export/reimport fixtures retain formulas, actions, rich cells and graph links; 10k/100k fixtures establish latency/memory baselines with bounded reads.
 
 ## M5 — transactions and recovery
@@ -136,10 +136,10 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M2.2 | Connect graph identities to M4 source revisions and invalidate only affected consumers. Keep minute-clock invalidation separate from document writes. | Multi-hop parent/table/page edits; no stale values or save echo; unrelated editors retain selection/drafts. |
 | M3.1 | Promote supported Mermaid/Excalidraw blocks through the existing diagram pipeline with bounded source and an explicit conversion report. | Actual desktop/mobile diagram preview; malformed diagrams retain editable/recoverable source. |
 | M3.2 | Rich read-only conversion preview, source/destination comparison and explicit recovery navigation. Preserve current create-only behavior and historical provenance. | Unknown HTML stays inert; failed/partial creation cannot overwrite either side. |
-| M4.1 | Introduce a vault-scoped public file identity distinct from the storage row key. Backfill metadata without rewriting content. Define export/import identity manifests and duplicate/hash-conflict repair. | Rename, move, duplicate, delete/restore and import into another vault; ambiguous IDs fail visibly. |
-| M4.2 | Add typed reference adapters with stable IDs plus legacy path fallbacks for pages, databases, rows/columns, rich links and action targets. | Existing files still open; path/column renames retain references; missing targets produce repairable diagnostics. |
-| M4.3 | Build a rebuildable SQLite projection for blocks, fields, rows, links, dependencies and source errors. Store source/index revisions and publish rebuilds atomically. | Incremental edits, interrupted rebuild, corrupt index, stale queries and access isolation; source files remain unchanged. |
-| M4.4 | Add paginated query/resolve/inspect/rebuild API and MCP tools, plus a reference/repair UI. Establish 10k/100k synthetic benchmarks. | Access is checked before ID lookup; query limits and stale/error metadata are enforced. Record measured latency/memory rather than invented targets. |
+| M4.1 | Done: `PublicId` is separate from the storage key, backfilled without content writes, and round-trips in `mindspace-identity.json`. Hash conflicts and duplicate ids fail unless repair is explicit. | Move keeps the id. A copy gets a new one. Reimport after delete restores it. |
+| M4.2 | Done: resolve accepts `mf_…` or a legacy path, plus `#column` id or name. | Renamed columns still resolve by id. Missing targets do not rewrite files. |
+| M4.3 | Done: SQLite projection stages then publishes. Recover quarantines a corrupt file and rebuilds. | Source text and revisions are unchanged by rebuild. |
+| M4.4 | Done: bounded query/resolve/inspect/rebuild/recover API and MCP tools, plus the Manage vaults index panel. | Vault access is checked first. 10k/100k baselines are recorded above. |
 | M5.1 | Define typed command envelopes: actor/vault, expected source/target revisions, idempotency key, input fingerprint and operation list. UI/MCP/components call one service. | Same validation and authorization for every entry point; definitions never execute by rendering. |
 | M5.2 | Commit cross-file operations, receipts and audit records in one SQLite transaction. Reused keys with changed input fail; successful retries return the original result. | Conflicts, duplicate submits, lost responses and process interruption leave no partial page/database/canvas batch. |
 | M5.3 | Add recoverable file/record/block trash, restore-conflict resolution and explicit compensating/undo commands. | Restore preserves identities; occupied targets never overwrite silently; permission changes are rechecked. |
@@ -163,6 +163,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M11.3 | Migrate shell surfaces incrementally to React through compatibility adapters; retain rollback until each parity slice passes. | Same desktop/mobile/production/APK gates; no parallel competing document stores or automatic Markdown/native dual writes. |
 | M12.1 | Maintain a reproducible synthetic audit vault and a route/form/action inventory. Capture review screenshots and keyboard/touch/error-state coverage per delivered slice. | Keep functional failures, visual defects and unsupported features distinct; link each fix to its regression evidence. |
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
+
+- M4 / branch `cursor/m4-vault-index-3ce1`: public file ids, identity manifest, legacy path and column adapters, and a rebuildable SQLite projection. Source files stay authoritative. MCP adds `inspect_vault_index`, `resolve_vault_reference`, `query_vault_index`, `rebuild_vault_index` and `recover_vault_index` (85 tools). 10k baseline: build 368 ms, 50-row query 17 ms, 36,523,264 bytes allocated. 100k baseline: build 1,989 ms, query 24 ms, 355,544,160 bytes allocated. Validation: 445 unit, 108 backend, and 58 production-browser checks, including the new desktop and 360×800 index panel. Screenshots: `docs/screenshots/vault-index-{desktop,mobile}.png`. This branch does not include unmerged #30 or #31. Formula subscription identities from #30 can attach to these source revisions after that PR merges.
 
 - M3 core / `feat/markdown-promotion`: 440 unit, 100 backend, all 122 browser checks and 54 production checks passed. Six desktop/360×800 scenarios verify exact source/ZIP downloads, native tables/tasks/toggle children, stale/colliding targets and recovery after a successful create with a lost response. Native renderer now shows nested block content and preserves initial toggle fold state. Shared MCP catalog: 80 tools. A pre-existing request-timing assertion now waits for the actual API-key removal request. Screenshots: `docs/screenshots/markdown-promotion-{preview-,}{desktop,mobile}.png`. Native diagram promotion, richer conversion preview and M4–M12 advanced slices remain queued above.
 

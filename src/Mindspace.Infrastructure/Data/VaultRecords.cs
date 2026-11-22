@@ -30,6 +30,8 @@ public sealed class VaultFile
     public Guid Id { get; set; }
     public Guid VaultId { get; set; }
     public Vault? Vault { get; set; }
+    /// <summary>Stable vault-scoped identity. Distinct from the storage key in <see cref="Id"/>.</summary>
+    public string? PublicId { get; set; }
     public string Path { get; set; } = "";
     public string? Text { get; set; }
     public byte[]? Bytes { get; set; }

@@ -132,6 +132,14 @@ export class VaultApi {
     });
   }
 
+  indexStatus(vault: string): Promise<{ state?: string; files?: number; stale?: boolean; issues?: string[] }> {
+    return this.json(`/api/vault/index?vault=${encodeURIComponent(vault)}`);
+  }
+
+  indexAction(vault: string, action: 'rebuild' | 'recover'): Promise<{ state?: string; files?: number; stale?: boolean; issues?: string[] }> {
+    return this.send(`/api/vault/index/${action}?vault=${encodeURIComponent(vault)}`, { method: 'POST' }).then((response) => response.json());
+  }
+
   async exportZip(vault: string): Promise<Blob> {
     const response = await this.send(`/api/vault/export?vault=${encodeURIComponent(vault)}`);
     return response.blob();

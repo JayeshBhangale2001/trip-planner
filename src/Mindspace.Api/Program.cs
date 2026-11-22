@@ -26,6 +26,8 @@ builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpa
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
+builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
+builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<AiMapService>();
 builder.Services.AddHttpClient("map-ai", c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddScoped<OAuthService>();
@@ -126,6 +128,7 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 });
 
 app.MapVaultEndpoints();
+app.MapIndexEndpoints();
 app.MapReminderEndpoints();
 app.MapContentEndpoints();
 app.MapSharedAuthEndpoints();
