@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddScoped<VaultSharingService>();
         services.AddScoped<VaultService>();
         services.AddScoped<ReminderService>();
+        services.AddScoped<ConnectorService>();
         services.AddScoped<WelcomeSeeder>();
         return services;
     }

@@ -322,6 +322,12 @@ Canvas features:
 - Trash moves the file to `.trash/{publicId}/{original path}` and keeps the public id. Restore refuses an occupied original path. Undo is itself a command, so a later edit makes the whole undo fail before it writes.
 - The Manage vaults panel can restore a trashed file and can record a key by creating `Commands/Check.md`. That button is an explicit command, not a preview.
 
+## Mock connector (M10)
+
+- The only connector is `mock`. It does not call a network, send mail, or post a message.
+- The secret is encrypted with the ASP.NET data-protection purpose `mindspace-connector-v1`. List, invoke, logs, and MCP results do not include the plaintext.
+- The credential belongs to the signed-in account, not to a vault file, so a vault export does not contain it. A read-only grant cannot save or delete it.
+
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.

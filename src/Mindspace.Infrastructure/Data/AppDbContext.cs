@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AiPreference> AiPreferences => Set<AiPreference>();
     public DbSet<AiUsage> AiUsage => Set<AiUsage>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<ConnectorCredential> ConnectorCredentials => Set<ConnectorCredential>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
@@ -23,6 +24,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(r => new { r.Subject, r.VaultId });
             entity.Property(r => r.Revision).IsConcurrencyToken();
             entity.HasOne<Vault>().WithMany().HasForeignKey(r => r.VaultId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ConnectorCredential>(entity =>
+        {
+            entity.HasIndex(item => new { item.Subject, item.Connector }).IsUnique();
+            entity.Property(item => item.Subject).HasMaxLength(200);
+            entity.Property(item => item.Connector).HasMaxLength(40);
         });
         modelBuilder.Entity<OAuthGrant>(entity =>
         {
