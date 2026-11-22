@@ -15,7 +15,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M0 | Core connected pages, reading/link fixes, table layouts, Community grid, rich cells, scoped components, native maps and MCP | — | Complete: PR #26 merged |
 | M1 | Advanced controls, forms and connected view bindings | M0 | Merged: PR #27 (`8104564`); local/GitHub/APK gates passed |
 | M2 | Formula authoring, diagnostics and dependency tooling | M1 | Merged: PR #30 (`b49292c`). Main Android run 45018963999 passed checks and apk. |
-| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). PR head run 45019180197 passed checks and apk. |
+| M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). Main Android run 45019838061 passed checks and apk. |
 | M4 | Stable document/file/row references and vault index | M3 | Implemented on this branch. See the ledger. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Planned |
 | M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
