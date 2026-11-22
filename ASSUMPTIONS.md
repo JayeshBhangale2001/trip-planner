@@ -317,7 +317,7 @@ Canvas features:
 ## JavaScript prototype (M6)
 
 - The prototype runs a fixed fixture list. It does not take author source, and it does not replace the formula engine.
-- The server engine is a new Jint instance for every fixture: 100,000 statements, 8 MB, 400 ms and recursion depth 32. It has no CLR access. The engine is discarded, so a polluted prototype does not survive.
+- The server engine is a new Jint instance for every fixture: 100,000 statements, 8 MB, 400 ms and recursion depth 32. It has no CLR access. The engine is discarded, so a polluted prototype does not survive. A `TimeoutException` from that limit is contained and reported as a timeout. The same containment applies to calculation previews.
 - The client proof is a worker whose only script is an infinite loop. The page terminates that worker after 200 ms. That worker is not given vault data, tokens or the document.
 - Versioned JavaScript calculations, a parity corpus and an authoring panel stay closed. M6.2 needs a separate decision after this gate.
 
