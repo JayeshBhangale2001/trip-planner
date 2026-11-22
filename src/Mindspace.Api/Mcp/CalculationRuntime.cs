@@ -86,11 +86,11 @@ public static class CalculationRuntime
             var value = engine.Evaluate($"(() => {{ {source} }})()");
             return new CalculationPreview(true, "ok", Text(value), null, fingerprint, RuntimeId, clock, seed, false);
         }
-        catch (Exception ex) when (ex is ExecutionCanceledException or StatementsCountOverflowException or MemoryLimitExceededException or RecursionDepthOverflowException or JavaScriptException or InvalidOperationException or VaultException)
+        catch (Exception ex) when (ex is TimeoutException or ExecutionCanceledException or StatementsCountOverflowException or MemoryLimitExceededException or RecursionDepthOverflowException or JavaScriptException or InvalidOperationException or VaultException)
         {
             var kind = ex switch
             {
-                ExecutionCanceledException => "timeout",
+                TimeoutException or ExecutionCanceledException => "timeout",
                 StatementsCountOverflowException => "statements",
                 MemoryLimitExceededException => "memory",
                 RecursionDepthOverflowException => "recursion",
