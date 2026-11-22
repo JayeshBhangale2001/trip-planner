@@ -17,6 +17,12 @@ export interface PromotionWarning {
   reason: string;
   source: string;
 }
+export interface PromotionComparison {
+  block: string;
+  type: string;
+  diagram?: string;
+  source: string;
+}
 export interface MarkdownPromotion {
   document: ConnectedDocument;
   report: {
@@ -24,8 +30,19 @@ export interface MarkdownPromotion {
     characters: number;
     blocks: number;
     warnings: PromotionWarning[];
+    comparisons: PromotionComparison[];
     originalPreserved: true;
   };
+}
+function excalidrawScene(source: string): { type: string; elements: unknown[] } | null {
+  try {
+    const parsed = JSON.parse(source) as { type?: unknown; elements?: unknown };
+    return parsed?.type === 'excalidraw' && Array.isArray(parsed.elements)
+      ? { type: 'excalidraw', elements: parsed.elements }
+      : null;
+  } catch {
+    return null;
+  }
 }
 /** Explicit, loss-aware conversion. Unknown constructs remain source blocks, never evaluated HTML. */
 export function promoteMarkdown(
@@ -304,6 +321,36 @@ export function promoteMarkdown(
           break;
         case 'code': {
           const t = token as Tokens.Code;
+          const lang = (t.lang ?? '').split(/\s/)[0]?.toLowerCase() ?? '';
+          if (lang === 'mermaid' || lang === 'excalidraw') {
+            const diagramSource = t.text ?? '';
+            if (diagramSource.length > 100_000) {
+              out.push(
+                fallback(
+                  token.raw,
+                  'Diagram source exceeds 100,000 characters and stays recoverable.',
+                ),
+              );
+              break;
+            }
+            const scene = lang === 'excalidraw' ? excalidrawScene(diagramSource) : null;
+            out.push({
+              id: block,
+              type: 'diagram',
+              diagram: lang,
+              text: diagramSource,
+            });
+            warn(
+              block,
+              lang === 'mermaid'
+                ? 'Mermaid diagram promoted to a native block. The original fence remains in the recovery copy.'
+                : scene
+                  ? 'Excalidraw diagram promoted to a native block. The original fence remains in the recovery copy.'
+                  : 'Excalidraw source is not a valid scene. It stays editable and is not rendered.',
+              token.raw,
+            );
+            break;
+          }
           out.push({
             id: block,
             type: 'paragraph',
@@ -316,12 +363,6 @@ export function promoteMarkdown(
               },
             ]),
           });
-          if (/^(mermaid|excalidraw)\b/i.test(t.lang ?? ''))
-            warn(
-              block,
-              'Diagram source preserved; native diagram rendering is not promoted yet.',
-              token.raw,
-            );
           break;
         }
         case 'blockquote': {
@@ -464,6 +505,17 @@ export function promoteMarkdown(
         return list.reduce((n, b) => n + 1 + count(b.children ?? []), 0);
       })(d.blocks),
       warnings,
+      comparisons: (function compare(list: DocumentBlock[]): PromotionComparison[] {
+        return list.flatMap((b) => [
+          {
+            block: b.id,
+            type: b.type,
+            ...(b.diagram ? { diagram: b.diagram } : {}),
+            source: (warnings.find((w) => w.block === b.id)?.source ?? b.text ?? '').slice(0, 500),
+          },
+          ...compare(b.children ?? []),
+        ]);
+      })(d.blocks),
       originalPreserved: true,
     },
   };

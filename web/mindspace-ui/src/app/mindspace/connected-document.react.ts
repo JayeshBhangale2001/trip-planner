@@ -112,6 +112,7 @@ const labels: Record<BlockType, string> = {
   map: 'Place map',
   chart: 'Chart',
   columns: 'Columns',
+  diagram: 'Diagram',
 };
 export function DocumentSurface(props: DocumentSurfaceProps) {
   const d = props.document,
@@ -534,6 +535,87 @@ function RichText({
     }),
   );
 }
+function excalidrawScene(source: string): { type: 'excalidraw'; elements: unknown[] } | null {
+  try {
+    const parsed = JSON.parse(source) as { type?: unknown; elements?: unknown };
+    return parsed?.type === 'excalidraw' && Array.isArray(parsed.elements)
+      ? { type: 'excalidraw', elements: parsed.elements }
+      : null;
+  } catch {
+    return null;
+  }
+}
+function DiagramPreview({ block: b }: { block: DocumentBlock }) {
+  const [svg, setSvg] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [Drawing, setDrawing] = React.useState<React.ComponentType<Record<string, unknown>> | null>(
+    null,
+  );
+  const scene = b.diagram === 'excalidraw' ? excalidrawScene(b.text ?? '') : null;
+  React.useEffect(() => {
+    if (b.diagram !== 'mermaid') return;
+    let cancel = false;
+    void import('mermaid').then(async ({ default: mermaid }) => {
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', fontFamily: 'inherit' });
+      try {
+        const drawn = await mermaid.render(
+          'doc-diagram-' + b.id.replace(/[^A-Za-z0-9_-]/g, ''),
+          b.text?.trim() ? b.text : 'graph LR\n  A --> B',
+        );
+        if (!cancel)
+          setSvg(drawn.svg.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, ''));
+        if (!cancel) setError('');
+      } catch (e) {
+        if (!cancel) {
+          setSvg('');
+          setError((e as Error).message || 'This diagram could not be drawn.');
+        }
+      }
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [b.diagram, b.id, b.text]);
+  React.useEffect(() => {
+    if (b.diagram !== 'excalidraw' || !excalidrawScene(b.text ?? '')) return;
+    let cancel = false;
+    void import('@excalidraw/excalidraw').then((mod) => {
+      const loaded = (mod as { Excalidraw?: React.ComponentType<Record<string, unknown>> }).Excalidraw;
+      if (!cancel && loaded) setDrawing(() => loaded);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [b.diagram, b.text]);
+  if (b.diagram === 'excalidraw' && scene && Drawing)
+    return h(
+      'div',
+      {
+        className: 'document-diagram',
+        'data-diagram': 'excalidraw',
+        style: { height: 280 },
+      },
+      h(Drawing, {
+        initialData: { elements: scene.elements, scrollToContent: true },
+        viewModeEnabled: true,
+        zenModeEnabled: true,
+      }),
+    );
+  if (b.diagram === 'mermaid' && svg)
+    return h('div', {
+      className: 'document-diagram',
+      'data-diagram': 'mermaid',
+      role: 'img',
+      'aria-label': 'Mermaid diagram',
+      dangerouslySetInnerHTML: { __html: svg },
+    });
+  return h(
+    'div',
+    { className: 'document-diagram', 'data-diagram': b.diagram ?? 'diagram' },
+    error && h('p', { role: 'alert' }, error),
+    h('pre', null, b.text || 'Empty diagram'),
+  );
+}
 function Block({
   block: b,
   props,
@@ -688,6 +770,21 @@ function Block({
       break;
     case 'component':
       content = h(CustomComponent, { block: b, props });
+      break;
+    case 'diagram':
+      content = h(
+        React.Fragment,
+        null,
+        h(DiagramPreview, { block: b }),
+        !props.readonly &&
+          h('textarea', {
+            'aria-label': 'Diagram source',
+            value: b.text ?? '',
+            spellCheck: false,
+            rows: 6,
+            onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => set({ text: e.target.value }),
+          }),
+      );
       break;
     case 'columns':
       content = h('div', { className: 'document-columns' }, nested());

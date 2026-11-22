@@ -3,7 +3,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { test, expect, type Page } from '@playwright/test';
 import { promoteMarkdown } from '../src/app/mindspace/lib/markdown-promotion';
 const source =
-  '---\nBudget: 300\n---\n# भारत travel\n\n**Stay curious** and [nearby](Nearby.md).\n\n| Place | Notes |\n| --- | --- |\n| [[Nearby\\|Nearby place]] | Good base |\n\n- [x] Booked\n- [ ] Pack\n\n> [!NOTE]- Local tips\n> Take your time.\n\n```mermaid\ngraph A-->B\n```\n\n<script>window.promotedUnsafe=true</script>';
+  '---\nBudget: 300\n---\n# भारत travel\n\n**Stay curious** and [nearby](Nearby.md).\n\n| Place | Notes |\n| --- | --- |\n| [[Nearby\\|Nearby place]] | Good base |\n\n- [x] Booked\n- [ ] Pack\n\n> [!NOTE]- Local tips\n> Take your time.\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n<script>window.promotedUnsafe=true</script>';
 async function setup(page: Page, mobile: boolean) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const files = new Map([
@@ -140,13 +140,17 @@ for (const mobile of [false, true]) {
     const f = await setup(page, mobile);
     await page.getByRole('button', { name: 'Promote page', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Create a native page' });
-    await expect(dialog).toContainText('Diagram source preserved');
+    await expect(dialog).toContainText('Mermaid diagram promoted');
+    await expect(dialog.getByRole('region', { name: 'Source and result' })).toContainText(
+      'diagram',
+    );
     expect(f.writes).toEqual([]);
     await page.screenshot({
       path: `../../docs/screenshots/markdown-promotion-preview-${mobile ? 'mobile' : 'desktop'}.png`,
     });
     await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
     await expect(page.getByTestId('connected-document')).toBeVisible();
+    await expect(page.locator('[data-diagram="mermaid"] svg')).toBeVisible();
     await expect(page.locator('.block-rich-text table')).toContainText('Nearby place');
     await expect(page.locator('.block-task .block-rich-text')).toHaveText(['Booked', 'Pack']);
     const toggle = page.locator('details.block-toggle');
