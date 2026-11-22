@@ -268,6 +268,14 @@ Canvas features:
 
 - Android file exports use the app's existing native export/share-sheet model rather than relying on WebView blob-download links. Generic hand-offs are bounded to 16 MB, use distinct app-cache files and grant read-only access to the selected recipient. Browser downloads retain their current behavior.
 
+## Dependency identities (M2 follow-up)
+
+- A dependency subscription identity is the sorted list of stable node IDs, plus `clock:utc-minute` when the expression calls `now()` or `today()`. It is not a hash of the result.
+- Mounted pages recompute a consumer when its identity changes, a stored property/input/raw column value changes, or the text of a bound file changes. The minute clock is a separate reason and never writes.
+- Inactive component versions are listed so an author can see them. Their source is not parsed into the active graph, so a retired expression cannot create a missing-reference warning.
+- Column navigation focuses the document-table header. Databases using the Community grid virtualize columns and do not have that header; Open source still opens the database file. Focusing a column does not change stored data.
+- Unrelated vault files do not rebuild a database grid. Relation targets still do, because rollups read them. This is in-memory identity tracking. M4's rebuildable index is what keeps the same identities after a restart.
+
 ## Native diagram promotion
 
 - A fenced `mermaid` or `excalidraw` block promotes to a native diagram. The original Markdown file is not changed. The fence text is the editable source and is also kept in the recovery copy.
