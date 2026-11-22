@@ -169,7 +169,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
 
-- M10 mock connector: `list_connectors`, `save_connector_credential`, `disconnect_connector`, and `invoke_mock_connector` (96 tools). The stored value is data-protected ciphertext. Invoke reports the secret length and does not send it. Screenshots: `docs/screenshots/connector-credential-{desktop,mobile}.png`.
+- M10 mock connector: `list_connectors`, `save_connector_credential`, `disconnect_connector`, and `invoke_mock_connector` (96 tools). The stored value is data-protected ciphertext. Invoke reports the secret length and does not send it. Screenshots: `docs/screenshots/connector-credential-{desktop,mobile}.png`. Validation: 449 unit tests, 119 backend tests, and the desktop and 360×800 connector panel.
 
 - M7 probe: an opaque iframe with `sandbox="allow-scripts"` cannot read the parent token. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX, the component SDK, and the capability bridge stay closed. Screenshots: `docs/screenshots/component-containment-{desktop,mobile}.png`. Validation: 449 unit tests and the desktop and 360×800 probe.
 
