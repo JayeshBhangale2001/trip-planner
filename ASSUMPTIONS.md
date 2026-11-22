@@ -294,6 +294,12 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## Component containment probe (M7)
+
+- The probe is a fixed document, not author JSX. The iframe sandbox allows scripts and does not share the parent origin.
+- The page accepts a message only when `event.source` is that frame. A matching message from another source is ignored.
+- Removing the frame is the stop control. The component SDK, custom JSX, and capability bridge stay closed.
+
 ## Author calculations (M6)
 
 - A calculation preview accepts declared input names and a JSON object of primitive values. Extra or missing names are rejected before the source runs.
