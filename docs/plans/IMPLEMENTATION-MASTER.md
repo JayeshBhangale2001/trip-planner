@@ -19,7 +19,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M4 | Stable document/file/row references and vault index | M3 | Merged: PR #32 (`497f632`). Main Android run 45021707456 passed checks and apk. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Merged: PR #33 (`87bc39a`). PR head run 45022590235 passed checks and apk. |
 | M6 | Pure JavaScript calculation runtime | M2 | Author preview on this branch. Formulas stay the default. |
-| M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Planned, containment gate required |
+| M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Containment probe on this branch. Custom JSX stays closed. |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
 | M9 | Durable automations and reminders/actions | M5 | Planned |
 | M10 | External integrations and per-user credentials | M5, M9 | Planned |
@@ -78,6 +78,8 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 - Gate: length, clock, and seeded-random previews match across calls. A loop stops and the vault file is unchanged. Undeclared inputs are rejected before execution. A full parity corpus against every formula function is not claimed.
 
 ## M7 — component authoring and SDK
+
+The containment probe loads a fixed script in an iframe with `sandbox="allow-scripts"` and no `allow-same-origin`. A token in the parent `localStorage` is not visible inside the frame. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX is not enabled by this probe.
 
 - [ ] Typed contextual read/query/subscription/action APIs bind to approved page/table/row IDs and server-validated capabilities. Assets are references, not repeatedly embedded bytes.
 - [ ] Expand JSX incrementally beyond the restricted parser only after containment is demonstrated. Bundle allowlisted dependencies; no arbitrary runtime package fetching or credentials in code. Keep a native declarative path for ordinary authors.
@@ -167,7 +169,9 @@ These are queued implementation slices, not claims of delivered functionality. E
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
 
-- M6 authoring: `preview_calculation` and `write_calculation` use runtime `mindspace-js-1` (92 tools). Declared inputs, a UTC clock, and a seed make the fingerprint. The same fingerprint is cached. A loop stops and the vault file is unchanged. Saving a definition does not execute it. Formulas stay the default. Screenshots: `docs/screenshots/calculation-preview-{desktop,mobile}.png`. Validation: 448 unit and 117 backend tests.
+- M7 probe: an opaque iframe with `sandbox="allow-scripts"` cannot read the parent token. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX, the component SDK, and the capability bridge stay closed. Screenshots: `docs/screenshots/component-containment-{desktop,mobile}.png`. Validation: 449 unit tests and the desktop and 360×800 probe.
+
+- M6 authoring / PR #35 merged as `cf8bed6`. PR head run [45024953596](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45024953596) passed checks and apk. Main run for that commit starts with the merge. `preview_calculation` and `write_calculation` use runtime `mindspace-js-1` (92 tools). Declared inputs, a UTC clock, and a seed make the fingerprint. The same fingerprint is cached. A loop stops and the vault file is unchanged. Saving a definition does not execute it. Formulas stay the default. Screenshots: `docs/screenshots/calculation-preview-{desktop,mobile}.png`. Validation: 448 unit and 117 backend tests.
 
 - M6 prototype: `inspect_js_prototype` runs a fixed Jint fixture list and does not accept author source (90 tools). A loop, recursion and a large allocation stop. The next engine does not see a polluted prototype. Host APIs are absent. The page terminates a worker that is stuck in a loop. Formulas remain the calculation language. Screenshots: `docs/screenshots/js-prototype-{desktop,mobile}.png`.
 

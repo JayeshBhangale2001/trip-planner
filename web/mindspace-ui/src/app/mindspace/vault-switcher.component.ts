@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
 import { VaultService } from './vault.service';
+import { acceptContainmentMessage, containmentFrameHtml } from './lib/component-containment';
 import { VaultApi } from './vault-api';
 
 @Component({
@@ -63,6 +64,13 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="component-containment" (toggle)="loadContainment($event)">
+            <summary>Component containment</summary>
+            <p>Custom JSX stays closed. This probe uses an opaque frame and checks the message source.</p>
+            <iframe data-testid="containment-frame" title="Component containment probe" sandbox="allow-scripts"></iframe>
+            <p role="status">{{ containmentStatus() || 'The probe has not reported.' }}</p>
+            <button type="button" (click)="stopContainment()">Remove frame</button>
+          </details>
           <details data-testid="calculation-preview">
             <summary>Calculation preview</summary>
             <p>Formulas stay the default. This preview uses the isolated runtime and does not save a result.</p>
@@ -143,6 +151,10 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly containmentStatus = signal('');
+  private containmentFrame?: HTMLIFrameElement;
+  private containmentListener?: (event: MessageEvent) => void;
+  private containmentBound = false;
   protected readonly calculationStatus = signal('');
   protected readonly calculationError = signal('');
   private calculationAbort?: AbortController;
@@ -213,6 +225,33 @@ export class VaultSwitcherComponent {
       this.manage.set(false);
       await this.router.navigateByUrl('/');
     }
+  }
+
+  protected loadContainment(event: Event): void {
+    const details = event.currentTarget;
+    if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+    const frame = details.querySelector('iframe');
+    if (!(frame instanceof HTMLIFrameElement)) return;
+    localStorage.setItem('mindspace-token', 'secret-token');
+    this.containmentFrame = frame;
+    if (!this.containmentBound) {
+      this.containmentListener = (message) => {
+        const accepted = acceptContainmentMessage(message, this.containmentFrame?.contentWindow ?? null);
+        if (!accepted) return;
+        this.containmentStatus.set(accepted.token === 'secret-token' ? 'Token visible' : 'Token hidden');
+      };
+      window.addEventListener('message', this.containmentListener);
+      this.destroyRef.onDestroy(() => {
+        if (this.containmentListener) window.removeEventListener('message', this.containmentListener);
+      });
+      this.containmentBound = true;
+    }
+    frame.srcdoc = containmentFrameHtml();
+  }
+
+  protected stopContainment(): void {
+    if (this.containmentFrame) this.containmentFrame.srcdoc = '';
+    this.containmentStatus.set('Frame removed');
   }
 
   protected cancelCalculation(): void {
