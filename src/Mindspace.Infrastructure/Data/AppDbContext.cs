@@ -12,6 +12,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Vault> Vaults => Set<Vault>();
     public DbSet<VaultFile> VaultFiles => Set<VaultFile>();
     public DbSet<VaultChange> VaultChanges => Set<VaultChange>();
+    public DbSet<VaultCommand> VaultCommands => Set<VaultCommand>();
     public DbSet<VaultMember> VaultMembers => Set<VaultMember>();
     public DbSet<VaultInvitation> VaultInvitations => Set<VaultInvitation>();
 
@@ -74,6 +75,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(change => change.Id).ValueGeneratedOnAdd();
             entity.Property(change => change.Path).HasMaxLength(1000);
             entity.HasIndex(change => new { change.VaultId, change.Id });
+        });
+
+        modelBuilder.Entity<VaultCommand>(entity =>
+        {
+            entity.HasIndex(command => new { command.VaultId, command.Actor, command.Key }).IsUnique();
+            entity.Property(command => command.Actor).HasMaxLength(200);
+            entity.Property(command => command.Key).HasMaxLength(80);
+            entity.Property(command => command.Fingerprint).HasMaxLength(64);
+            entity.HasOne<Vault>().WithMany().HasForeignKey(command => command.VaultId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

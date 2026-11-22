@@ -145,6 +145,18 @@ public static class VaultSchema
         );
         """,
         """CREATE INDEX IF NOT EXISTS "IX_VaultChanges_VaultId_Id" ON "VaultChanges" ("VaultId", "Id");""",
+        """
+        CREATE TABLE IF NOT EXISTS "VaultCommands" (
+            "Id" uuid PRIMARY KEY,
+            "VaultId" uuid NOT NULL REFERENCES "Vaults" ("Id") ON DELETE CASCADE,
+            "Actor" character varying(200) NOT NULL,
+            "Key" character varying(80) NOT NULL,
+            "Fingerprint" character varying(64) NOT NULL,
+            "Result" text NOT NULL,
+            "CreatedAt" timestamp with time zone NOT NULL
+        );
+        """,
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_VaultCommands_VaultId_Actor_Key" ON "VaultCommands" ("VaultId", "Actor", "Key");""",
         """DROP TABLE IF EXISTS "Stops" CASCADE;""",
         """DROP TABLE IF EXISTS "Days" CASCADE;""",
         """DROP TABLE IF EXISTS "Suggestions" CASCADE;""",

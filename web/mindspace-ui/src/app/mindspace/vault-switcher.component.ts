@@ -63,6 +63,28 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="vault-commands" (toggle)="loadCommands($event)">
+            <summary>Commands and trash</summary>
+            <p role="status">{{ commandStatus() || 'Command receipts have not been loaded.' }}</p>
+            @if (commandError()) { <p role="alert">{{ commandError() }}</p> }
+            <ul aria-label="Recent commands">
+              @for (item of commands(); track item.key) {
+                <li>{{ item.key }}@if (item.files?.length) { · {{ item.files[0].path }} }</li>
+              }
+            </ul>
+            <ul aria-label="Trashed files">
+              @for (item of trash(); track item.path) {
+                <li>
+                  {{ item.originalPath }}
+                  <button type="button" (click)="restore(item)">Restore</button>
+                </li>
+              }
+            </ul>
+            <form (submit)="runCommand($event)">
+              <label>Idempotency key<input name="key" required minlength="8" data-testid="command-key" /></label>
+              <button type="submit">Run command</button>
+            </form>
+          </details>
           <details data-testid="vault-index" (toggle)="loadIndex($event)">
             <summary>Vault index</summary>
             <p role="status">{{ indexStatus() || 'Index status has not been loaded.' }}</p>
@@ -97,6 +119,10 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly commandStatus = signal('');
+  protected readonly commandError = signal('');
+  protected readonly commands = signal<{ key: string; files?: { path: string }[] }[]>([]);
+  protected readonly trash = signal<{ path: string; originalPath: string; revision: number; publicId?: string }[]>([]);
   protected readonly indexStatus = signal('');
   protected readonly indexError = signal('');
   protected readonly indexIssues = signal<string[]>([]);
@@ -156,6 +182,53 @@ export class VaultSwitcherComponent {
     else {
       this.manage.set(false);
       await this.router.navigateByUrl('/');
+    }
+  }
+
+  protected async loadCommands(event: Event): Promise<void> {
+    const details = event.currentTarget;
+    if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+    await this.refreshCommands();
+  }
+
+  protected async restore(item: { originalPath: string; revision: number; publicId?: string }): Promise<void> {
+    this.commandError.set('');
+    const suffix = (item.publicId ?? `file${item.revision}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+    try {
+      await this.api.submitCommand(this.vault.name(), `restore-${suffix}`, [
+        { kind: 'restore', path: item.originalPath, expectedRevision: item.revision }
+      ]);
+      this.commandStatus.set(`Restored ${item.originalPath}`);
+      await this.refreshCommands();
+    } catch (e) {
+      this.commandError.set((e as Error).message);
+    }
+  }
+
+  protected async runCommand(event: Event): Promise<void> {
+    event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const key = String(new FormData(form).get('key') ?? '').trim();
+    this.commandError.set('');
+    try {
+      await this.api.submitCommand(this.vault.name(), key, [{ kind: 'create', path: 'Commands/Check.md', text: key }]);
+      this.commandStatus.set(`Recorded ${key}`);
+      await this.refreshCommands();
+    } catch (e) {
+      this.commandError.set((e as Error).message);
+    }
+  }
+
+  private async refreshCommands(): Promise<void> {
+    this.commandError.set('');
+    try {
+      const [receipts, trashed] = await Promise.all([this.api.commands(this.vault.name()), this.api.trash(this.vault.name())]);
+      this.commands.set(receipts);
+      this.trash.set(trashed);
+      this.commandStatus.set(`${receipts.length} receipts · ${trashed.length} in trash`);
+    } catch (e) {
+      this.commandError.set((e as Error).message);
     }
   }
 

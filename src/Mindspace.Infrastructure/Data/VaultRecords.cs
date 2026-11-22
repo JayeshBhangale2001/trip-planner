@@ -42,6 +42,17 @@ public sealed class VaultFile
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+public sealed class VaultCommand
+{
+    public Guid Id { get; set; }
+    public Guid VaultId { get; set; }
+    public string Actor { get; set; } = "";
+    public string Key { get; set; } = "";
+    public string Fingerprint { get; set; } = "";
+    public string Result { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
 public sealed class VaultChange
 {
     public long Id { get; set; }
