@@ -30,7 +30,7 @@ public static class McpJson
 
     public static IMcpServerBuilder AddVaultTools(this IMcpServerBuilder builder)
     {
-        foreach (var method in new[] { typeof(VaultTools), typeof(AccountTools), typeof(FileTools), typeof(DatabaseTools), typeof(DocumentTools), typeof(ReminderTools), typeof(ContentTools), typeof(IndexTools), typeof(CommandTools) }.SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)))
+        foreach (var method in new[] { typeof(VaultTools), typeof(AccountTools), typeof(FileTools), typeof(DatabaseTools), typeof(DocumentTools), typeof(ReminderTools), typeof(ContentTools), typeof(IndexTools), typeof(CommandTools), typeof(JsPrototypeTools) }.SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)))
         {
             if (method.GetCustomAttribute<McpServerToolAttribute>() is null) continue;
             var captured = method;

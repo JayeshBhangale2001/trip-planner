@@ -131,6 +131,7 @@ app.MapGet("/healthz", async (AppDbContext db, IHostEnvironment env, Cancellatio
 app.MapVaultEndpoints();
 app.MapIndexEndpoints();
 app.MapCommandEndpoints();
+app.MapJsPrototypeEndpoints();
 app.MapReminderEndpoints();
 app.MapContentEndpoints();
 app.MapSharedAuthEndpoints();
