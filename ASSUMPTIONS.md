@@ -300,6 +300,12 @@ Canvas features:
 - The page accepts a message only when `event.source` is that frame. A matching message from another source is ignored.
 - Removing the frame is the stop control. The component SDK, custom JSX, and capability bridge stay closed.
 
+## Community grid selection (M8)
+
+- The grid adapter is AG Grid Community. Pivot, grouping, server-side row models, range fill and Excel export are not enabled and are not described as available.
+- Row marks live in the page. Copying them writes text to the clipboard and does not change the database file.
+- Saved compound filters remain the view's AND/OR rules. A Community header filter is still a transient grid filter, not a saved view rule.
+
 ## Author calculations (M6)
 
 - A calculation preview accepts declared input names and a JSON object of primitive values. Extra or missing names are rejected before the source runs.

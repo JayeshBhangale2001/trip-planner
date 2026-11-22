@@ -364,12 +364,16 @@
       @if(database.trashedRows?.length){<details class="database-trash"><summary>Deleted records ({{database.trashedRows?.length}})</summary>@for(row of database.trashedRows;track row.id){<button type="button" [disabled]="blocked()" (click)="restoreRow(row.id)">Restore {{title(row)}}</button>}</details>}
       @switch (current.type) {
         @case ('table') {
+          <div class="row-selection-bar" style="display:flex;align-items:center;gap:8px">
+            <button type="button" data-testid="copy-selected" style="min-height:36px" (click)="copySelected()">Copy selected</button>
+            <p role="status" data-testid="selection-status">{{ copyStatus() }}</p>
+          </div>
           @if (gridEngine() === 'community') {
             <app-ag-database-grid [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
-          <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table">
+          <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)">
             <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
-              <colgroup><col style="width:44px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
+              <colgroup><col style="width:88px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
                 <tr>
                   <th class="record-open-head"><span class="sr-only">Open record</span></th>
@@ -385,8 +389,9 @@
               </thead>
               <tbody>
                 @for (row of rows(); track row.id) {
-                  <tr [style.height.px]="layout().rowHeights?.[row.id]">
+                  <tr [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)">
                     <td>
+                      <input type="checkbox" class="row-select" style="width:36px;height:36px" [checked]="marked().includes(row.id)" [attr.aria-label]="'Select record ' + title(row)" (change)="setMarked(row.id, $any($event.target).checked)" />
                       <button
                         type="button"
                         (click)="openRow(row.id)"

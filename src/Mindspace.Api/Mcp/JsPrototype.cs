@@ -66,7 +66,7 @@ public static class JsPrototype
                 return new PrototypeFixture(name, false, "mismatch", text, "Expected " + expectValue);
             return new PrototypeFixture(name, expectValue is not null, expectValue is null ? "completed" : "ok", text, null);
         }
-        catch (Exception ex) when (ex is ExecutionCanceledException or StatementsCountOverflowException or MemoryLimitExceededException or RecursionDepthOverflowException or JavaScriptException or InvalidOperationException)
+        catch (Exception ex) when (ex is TimeoutException or ExecutionCanceledException or StatementsCountOverflowException or MemoryLimitExceededException or RecursionDepthOverflowException or JavaScriptException or InvalidOperationException)
         {
             return new PrototypeFixture(name, false, Kind(ex), null, ex.GetType().Name);
         }
@@ -90,7 +90,7 @@ public static class JsPrototype
 
     private static string Kind(Exception ex) => ex switch
     {
-        ExecutionCanceledException => "timeout",
+        TimeoutException or ExecutionCanceledException => "timeout",
         StatementsCountOverflowException => "statements",
         MemoryLimitExceededException => "memory",
         RecursionDepthOverflowException => "recursion",

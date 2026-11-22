@@ -20,7 +20,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Merged: PR #33 (`87bc39a`). PR head run 45022590235 passed checks and apk. |
 | M6 | Pure JavaScript calculation runtime | M2 | Author preview on this branch. Formulas stay the default. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Containment probe on this branch. Custom JSX stays closed. |
-| M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
+| M8 | Advanced database/grid capabilities | M1, M2, M4 | Selection and copy on this branch. Enterprise grid features stay closed. |
 | M9 | Durable automations and reminders/actions | M5 | Planned |
 | M10 | External integrations and per-user credentials | M5, M9 | Planned |
 | M11 | React shell migration and offline durability | M3, M4, M5, M7 | Planned, parity matrix required |
@@ -152,8 +152,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M7.1 | Expand the component SDK/catalog with typed bindings, properties, events, tables, charts, maps and accessible controls. Keep current restricted JSX operational. | Complete authoring examples and shared validation; unknown components have readable fallbacks. |
 | M7.2 | Prototype custom JSX execution with separated logic/rendering and a narrow capability bridge. An iframe or a generic VM alone is insufficient containment. | DOM/storage/token/network isolation, worker termination, message-source/channel validation, stale-session rejection and mobile parity. |
 | M7.3 | Add version publish/pin/rollback, manifests, capability grants and component diagnostics. Every mutation uses M5 commands and expected revisions. | A component cannot silently widen its access, change another vault, bypass form rules or perform hidden destructive actions. |
-| M8.1 | Publish the grid feature/licence matrix: Community resizing/wrapping/sorting/pinning/reorder/virtualization; custom or licensed alternatives for Enterprise-only features. | No unlicensed Enterprise imports or misleading feature labels. |
-| M8.2 | Add compound filters, grouping/subtotals, accessible column/row controls, keyboard selection, clipboard and bulk validated edits. | Rich cells/buttons/relations/formulas survive edits; partial validation and save failures retain drafts. |
+| M8.1 | Done: `GRID-CAPABILITIES.md` lists Community behaviour. The UI package depends on `ag-grid-community` and does not import Enterprise. | No unlicensed Enterprise imports or misleading feature labels. |
+| M8.2 | Partial: saved AND/OR filters already exist. This slice adds keyboard and checkbox row selection plus clipboard copy of visible values. Grouping, subtotals, bulk edits, pivot and Excel stay closed. | Copy does not write the database. A failed clipboard leaves the file unchanged. |
 | M8.3 | Add pivot/summary/report views and richer charts, typed relations/rollups and calculated-column authoring with the shared query engine. | Deterministic UI/MCP results, stable view definitions and bounded large-data performance. |
 | M8.4 | Design phone property sheets/cards and touch/keyboard equivalents for every grid command. | 360×800 and Capacitor checks; controls are reachable without relying on tiny hover targets or accidental horizontal page scrolling. |
 | M9.1 | Store durable trigger definitions, timezone/recurrence rules, execution cursors and run history. Reuse existing reminder infrastructure. | DST, month boundaries, missed executions and restart recovery; explicit one-time versus recurring behavior. |
@@ -168,6 +168,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
+
+- M8 selection: the native table marks rows with Arrow keys or a checkbox, and the Community grid uses multi-row checkboxes. Copy selected writes visible values to the clipboard and does not save the database. Pivot, grouping, server-side row models and Excel stay unlicensed. Screenshots: `docs/screenshots/database-selection-{desktop,mobile}.png`. Validation: 452 unit tests, the existing 117 backend tests, the 10,000-row Community virtualization check, and the desktop and 360×800 selection checks.
 
 - M7 probe: an opaque iframe with `sandbox="allow-scripts"` cannot read the parent token. Messages are accepted only from that frame. Removing the frame stops it. Custom JSX, the component SDK, and the capability bridge stay closed. Screenshots: `docs/screenshots/component-containment-{desktop,mobile}.png`. Validation: 449 unit tests and the desktop and 360×800 probe.
 
