@@ -3762,7 +3762,7 @@ function documentViewRows(d, b, databases) {
 "./component-template":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.COMPONENT_TAGS = void 0;
+exports.COMPONENT_CATALOG = exports.COMPONENT_TAGS = void 0;
 exports.parseComponentTemplate = parseComponentTemplate;
 exports.templateValue = templateValue;
 exports.componentUrl = componentUrl;
@@ -3779,6 +3779,20 @@ exports.COMPONENT_TAGS = [
     'Value',
     'Divider',
     'Link',
+];
+/** Built-in catalog. Custom tags stay rejected by the restricted parser. */
+exports.COMPONENT_CATALOG = [
+    { tag: 'Card', role: 'group', props: [], notes: 'Groups children. No event handlers.' },
+    { tag: 'Heading', role: 'heading', props: [{ name: 'level', kind: 'text', required: false }], notes: 'Level is 1, 2, or 3. Text is the accessible name.' },
+    { tag: 'Text', role: 'text', props: [], notes: 'Plain text or a formula expression. Expressions do not run JavaScript.' },
+    { tag: 'Badge', role: 'status', props: [{ name: 'tone', kind: 'text', required: false }], notes: 'Tone is neutral, good, warn, or bad.' },
+    { tag: 'Button', role: 'button', props: [{ name: 'action', kind: 'action', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'The action id is stored. Rendering the button does not run it.' },
+    { tag: 'Image', role: 'img', props: [{ name: 'src', kind: 'url', required: true }, { name: 'alt', kind: 'text', required: true }], notes: 'src must be an https or vault path. javascript: URLs are dropped.' },
+    { tag: 'Stack', role: 'group', props: [], notes: 'Vertical layout of children.' },
+    { tag: 'Columns', role: 'group', props: [], notes: 'Horizontal layout of children. It wraps on a narrow screen.' },
+    { tag: 'Value', role: 'text', props: [{ name: 'property', kind: 'property', required: true }], notes: 'Reads one declared page property. It does not write.' },
+    { tag: 'Divider', role: 'separator', props: [], notes: 'Visual separator with no text.' },
+    { tag: 'Link', role: 'link', props: [{ name: 'href', kind: 'url', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'href must be https or a vault path.' },
 ];
 function parseComponentTemplate(source) {
     if (source.length > 100000)
