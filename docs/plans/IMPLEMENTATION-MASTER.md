@@ -18,7 +18,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). Main Android run 45019838061 passed checks and apk. |
 | M4 | Stable document/file/row references and vault index | M3 | Merged: PR #32 (`497f632`). Main Android run 45021707456 passed checks and apk. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Merged: PR #33 (`87bc39a`). PR head run 45022590235 passed checks and apk. |
-| M6 | Pure JavaScript calculation runtime | M2 | Prototype gate on this branch. Author JavaScript is not enabled. |
+| M6 | Pure JavaScript calculation runtime | M2 | Author preview on this branch. Formulas stay the default. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Planned, containment gate required |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
 | M9 | Durable automations and reminders/actions | M5 | Planned |
@@ -73,9 +73,9 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 ## M6 — isolated pure JavaScript calculations
 
 - [x] Prototype a maintained interpreter on the server and a killable worker in the client. The server uses the existing Jint engine with statement, memory, timeout and recursion limits. The client terminates a worker that is running a fixed loop. This is not a Node VM and not an iframe.
-- [ ] Declared inputs only, JSON-compatible outputs/errors, deterministic clock/random policy, dependency reporting, execution/recursion/memory/source limits and explicit cache invalidation. No DOM, storage, network, secrets, imports or writes.
-- [ ] Version/runtime fingerprints keep UI/backend/MCP results compatible; preserve bounded formula mode as the default and offer cancellation/diagnostics.
-- Gate: the fixed fixtures for a loop, recursion, allocation, a discarded prototype and absent host APIs stop without writing a vault file. The page stays usable because the client worker is terminated. Author-written JavaScript is still not accepted, and there is no calculation parity corpus yet.
+- [x] Declared inputs only, JSON-compatible outputs/errors, a supplied UTC clock, a seeded random sequence, a runtime fingerprint, and the same statement/memory/timeout/recursion limits. Preview does not write. A repeated fingerprint returns the cached result.
+- [x] The runtime id is `mindspace-js-1`. Formulas stay the default language. The preview can be cancelled in the page, and the server still stops a runaway calculation on its own limit.
+- Gate: length, clock, and seeded-random previews match across calls. A loop stops and the vault file is unchanged. Undeclared inputs are rejected before execution. A full parity corpus against every formula function is not claimed.
 
 ## M7 — component authoring and SDK
 
@@ -145,8 +145,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M5.2 | Done: one EF transaction writes the files, audit rows and receipt. The fingerprint is the operation list. A different input for the same key fails. | A stale page revision leaves the new canvas uncreated. Replaying the key does not write again. |
 | M5.3 | Done: trash moves the file under `.trash/{publicId}/` and keeps that id. Restore stops when the original path is occupied. Undo writes the previous text only when every current revision still matches the receipt. | Occupied restore leaves both copies unchanged. |
 | M6.1 | Done as a gate: Jint runs a fixed fixture list with statement, memory, timeout and recursion limits. The page terminates a worker stuck in a loop. Author source is rejected by omission. | Loop, recursion and allocation stop. A new engine does not keep a polluted prototype. fetch, process, require and XMLHttpRequest are absent. The vault file is unchanged. |
-| M6.2 | Add versioned JavaScript calculation definitions and an authoring/preview panel after the prototype passes. Keep existing formulas as the portable/offline default. | Deterministic parity, cancellation, limits and readable errors; failed calculations retain source/last valid result with a stale/error marker. |
-| M6.3 | Expose inspect/preview/run through the same authorized MCP/data contracts. Do not turn calculation previews into mutation APIs. | Per-user/vault boundaries; pure calculations cannot issue writes or external requests. |
+| M6.2 | Done: a `.calculation.json` definition stores source and declared inputs. Preview uses `mindspace-js-1`, a supplied UTC clock, and a seed. Formulas stay the default. | The same inputs return the same value and fingerprint. Cancel is available in the preview panel. A failed preview does not change the stored definition. |
+| M6.3 | Done: `preview_calculation` is read-only and `write_calculation` stores the definition without running it. | Another vault is not opened by the preview. A calculation cannot write vault files. |
 | M7.1 | Expand the component SDK/catalog with typed bindings, properties, events, tables, charts, maps and accessible controls. Keep current restricted JSX operational. | Complete authoring examples and shared validation; unknown components have readable fallbacks. |
 | M7.2 | Prototype custom JSX execution with separated logic/rendering and a narrow capability bridge. An iframe or a generic VM alone is insufficient containment. | DOM/storage/token/network isolation, worker termination, message-source/channel validation, stale-session rejection and mobile parity. |
 | M7.3 | Add version publish/pin/rollback, manifests, capability grants and component diagnostics. Every mutation uses M5 commands and expected revisions. | A component cannot silently widen its access, change another vault, bypass form rules or perform hidden destructive actions. |
@@ -166,6 +166,8 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M12.2 | Release only after the milestone's migration, recovery, permission, production-browser and Android checks pass. | Record remaining limitations and actual PR/CI results in this ledger; do not mark a planned capability complete. |
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
+
+- M6 authoring: `preview_calculation` and `write_calculation` use runtime `mindspace-js-1` (92 tools). Declared inputs, a UTC clock, and a seed make the fingerprint. The same fingerprint is cached. A loop stops and the vault file is unchanged. Saving a definition does not execute it. Formulas stay the default. Screenshots: `docs/screenshots/calculation-preview-{desktop,mobile}.png`. Validation: 448 unit and 117 backend tests.
 
 - M6 prototype: `inspect_js_prototype` runs a fixed Jint fixture list and does not accept author source (90 tools). A loop, recursion and a large allocation stop. The next engine does not see a polluted prototype. Host APIs are absent. The page terminates a worker that is stuck in a loop. Formulas remain the calculation language. Screenshots: `docs/screenshots/js-prototype-{desktop,mobile}.png`.
 

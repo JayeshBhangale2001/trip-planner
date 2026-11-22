@@ -63,6 +63,19 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="calculation-preview">
+            <summary>Calculation preview</summary>
+            <p>Formulas stay the default. This preview uses the isolated runtime and does not save a result.</p>
+            <form (submit)="previewCalculation($event)">
+              <label>Source<textarea name="source" required data-testid="calculation-source" aria-label="Calculation source">return input.nights + 1;</textarea></label>
+              <label>Inputs<input name="inputs" data-testid="calculation-inputs" value='{"nights":3}' aria-label="Calculation inputs" /></label>
+              <label>Input names<input name="names" value="nights" aria-label="Declared input names" /></label>
+              <button type="submit">Preview calculation</button>
+              <button type="button" (click)="cancelCalculation()">Cancel preview</button>
+            </form>
+            <p role="status">{{ calculationStatus() || 'No preview yet.' }}</p>
+            @if (calculationError()) { <p role="alert">{{ calculationError() }}</p> }
+          </details>
           <details data-testid="js-prototype" (toggle)="loadPrototype($event)">
             <summary>JavaScript prototype</summary>
             <p>Author scripts are not accepted. Formulas stay the calculation language.</p>
@@ -130,6 +143,9 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly calculationStatus = signal('');
+  protected readonly calculationError = signal('');
+  private calculationAbort?: AbortController;
   protected readonly prototypeStatus = signal('');
   protected readonly prototypeFixtures = signal<{ name: string; kind: string }[]>([]);
   protected readonly clientKill = signal('');
@@ -196,6 +212,35 @@ export class VaultSwitcherComponent {
     else {
       this.manage.set(false);
       await this.router.navigateByUrl('/');
+    }
+  }
+
+  protected cancelCalculation(): void {
+    this.calculationAbort?.abort();
+    this.calculationStatus.set('Preview cancelled');
+  }
+
+  protected async previewCalculation(event: Event): Promise<void> {
+    event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const data = new FormData(form);
+    this.calculationAbort?.abort();
+    this.calculationAbort = new AbortController();
+    this.calculationError.set('');
+    this.calculationStatus.set('Previewing.');
+    try {
+      const result = await this.api.previewCalculation(this.vault.name(), {
+        source: String(data.get('source') ?? ''),
+        inputsJson: String(data.get('inputs') ?? '{}'),
+        inputNames: String(data.get('names') ?? ''),
+        clock: '2026-01-01T00:00:00.000Z',
+        seed: 1
+      }, this.calculationAbort.signal);
+      this.calculationStatus.set(result.ok ? `${result.value} · ${result.runtime}` : `${result.kind}: ${result.detail ?? ''}`);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') this.calculationStatus.set('Preview cancelled');
+      else this.calculationError.set((e as Error).message);
     }
   }
 

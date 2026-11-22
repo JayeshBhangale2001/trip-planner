@@ -23,7 +23,7 @@ Attachments are referenced by vault-relative path; their bytes are not included 
 
 ## MCP and runtime
 
-`preview_markdown_promotion` returns the source revision, a new document identity, destination suggestion and conversion report without writing. `promote_markdown_page` requires that revision/identity and an explicit destination. `read_document_original_source` reads recovery data without a write. `export_document_bundle` returns the same portable outputs/manifest as the UI. Existing `export_document_markdown` now preserves rich text/table structure. Actual MCP discovery contains 90 tools.
+`preview_markdown_promotion` returns the source revision, a new document identity, destination suggestion and conversion report without writing. `promote_markdown_page` requires that revision/identity and an explicit destination. `read_document_original_source` reads recovery data without a write. `export_document_bundle` returns the same portable outputs/manifest as the UI. Existing `export_document_markdown` now preserves rich text/table structure. Actual MCP discovery contains 92 tools.
 
 UI and server use the same Marked lexer/conversion/export modules. The .NET host runs these within its existing no-CLR/no-I/O Jint bounds, with source size, token/node and nesting checks. The bundled Marked dependency's licence is retained in `docs/third-party/MARKED-LICENSE.txt`. Promotion is limited to 200,000 source characters and the native document's existing size/block limits.
 

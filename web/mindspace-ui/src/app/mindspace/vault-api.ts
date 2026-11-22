@@ -136,6 +136,15 @@ export class VaultApi {
     return this.json(`/api/vault/index?vault=${encodeURIComponent(vault)}`);
   }
 
+  previewCalculation(vault: string, body: { source: string; inputsJson: string; inputNames: string; clock: string; seed: number }, signal?: AbortSignal): Promise<{ ok: boolean; kind: string; value?: string | null; detail?: string | null; fingerprint: string; runtime: string }> {
+    return this.send(`/api/vault/calculations/preview?vault=${encodeURIComponent(vault)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    }).then((response) => response.json());
+  }
+
   jsPrototype(vault: string): Promise<{ authorSource: boolean; contained: boolean; fixtures: { name: string; ok: boolean; kind: string; value?: string | null }[] }> {
     return this.json(`/api/vault/js-prototype?vault=${encodeURIComponent(vault)}`);
   }
