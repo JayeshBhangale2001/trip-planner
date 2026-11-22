@@ -63,6 +63,17 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          <details data-testid="js-prototype" (toggle)="loadPrototype($event)">
+            <summary>JavaScript prototype</summary>
+            <p>Author scripts are not accepted. Formulas stay the calculation language.</p>
+            <p role="status">{{ prototypeStatus() || 'The prototype has not been run.' }}</p>
+            <ul aria-label="Prototype fixtures">
+              @for (item of prototypeFixtures(); track item.name) {
+                <li>{{ item.name }} {{ item.kind }}</li>
+              }
+            </ul>
+            <p>{{ clientKill() }}</p>
+          </details>
           <details data-testid="vault-commands" (toggle)="loadCommands($event)">
             <summary>Commands and trash</summary>
             <p role="status">{{ commandStatus() || 'Command receipts have not been loaded.' }}</p>
@@ -119,6 +130,9 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly prototypeStatus = signal('');
+  protected readonly prototypeFixtures = signal<{ name: string; kind: string }[]>([]);
+  protected readonly clientKill = signal('');
   protected readonly commandStatus = signal('');
   protected readonly commandError = signal('');
   protected readonly commands = signal<{ key: string; files?: { path: string }[] }[]>([]);
@@ -183,6 +197,30 @@ export class VaultSwitcherComponent {
       this.manage.set(false);
       await this.router.navigateByUrl('/');
     }
+  }
+
+  protected async loadPrototype(event: Event): Promise<void> {
+    const details = event.currentTarget;
+    if (!(details instanceof HTMLDetailsElement) || !details.open) return;
+    this.prototypeStatus.set('Running the fixed fixtures.');
+    try {
+      const [report, killed] = await Promise.all([this.api.jsPrototype(this.vault.name()), this.killClientLoop()]);
+      this.prototypeFixtures.set(report.fixtures);
+      this.clientKill.set(killed ? 'Client loop terminated' : 'Client loop finished');
+      this.prototypeStatus.set(report.contained ? 'Contained' : 'Not contained');
+    } catch (e) {
+      this.prototypeStatus.set((e as Error).message);
+    }
+  }
+
+  private killClientLoop(): Promise<boolean> {
+    const worker = new Worker(URL.createObjectURL(new Blob(['self.onmessage=function(){while(true){}}'], { type: 'application/javascript' })));
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { worker.terminate(); resolve(true); }, 200);
+      worker.onmessage = () => { clearTimeout(timer); worker.terminate(); resolve(false); };
+      worker.onerror = () => { clearTimeout(timer); worker.terminate(); resolve(true); };
+      worker.postMessage('start');
+    });
   }
 
   protected async loadCommands(event: Event): Promise<void> {

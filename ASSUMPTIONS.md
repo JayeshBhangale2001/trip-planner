@@ -294,6 +294,13 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## JavaScript prototype (M6)
+
+- The prototype runs a fixed fixture list. It does not take author source, and it does not replace the formula engine.
+- The server engine is a new Jint instance for every fixture: 100,000 statements, 8 MB, 400 ms and recursion depth 32. It has no CLR access. The engine is discarded, so a polluted prototype does not survive.
+- The client proof is a worker whose only script is an infinite loop. The page terminates that worker after 200 ms. That worker is not given vault data, tokens or the document.
+- Versioned JavaScript calculations, a parity corpus and an authoring panel stay closed. M6.2 needs a separate decision after this gate.
+
 ## Vault commands (M5)
 
 - A command is an explicit list of create, update, append, trash and restore operations. Opening or rendering a page does not run one. Existing document buttons still execute through `run_document_action`, which writes one target and stores its receipt in that file.

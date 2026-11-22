@@ -136,6 +136,10 @@ export class VaultApi {
     return this.json(`/api/vault/index?vault=${encodeURIComponent(vault)}`);
   }
 
+  jsPrototype(vault: string): Promise<{ authorSource: boolean; contained: boolean; fixtures: { name: string; ok: boolean; kind: string; value?: string | null }[] }> {
+    return this.json(`/api/vault/js-prototype?vault=${encodeURIComponent(vault)}`);
+  }
+
   commands(vault: string): Promise<{ key: string; replayed?: boolean; files?: { path: string; revision: number }[] }[]> {
     return this.json(`/api/vault/commands?vault=${encodeURIComponent(vault)}`);
   }

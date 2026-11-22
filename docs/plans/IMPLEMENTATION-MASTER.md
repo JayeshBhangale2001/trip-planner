@@ -17,8 +17,8 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M2 | Formula authoring, diagnostics and dependency tooling | M1 | Merged: PR #30 (`b49292c`). Main Android run 45018963999 passed checks and apk. |
 | M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). Main Android run 45019838061 passed checks and apk. |
 | M4 | Stable document/file/row references and vault index | M3 | Merged: PR #32 (`497f632`). Main Android run 45021707456 passed checks and apk. |
-| M5 | Transactional actions and reliable recovery across files | M1, M4 | Implemented on this branch. See the ledger. |
-| M6 | Pure JavaScript calculation runtime | M2 | Planned, runtime prototype required |
+| M5 | Transactional actions and reliable recovery across files | M1, M4 | Merged: PR #33 (`87bc39a`). PR head run 45022590235 passed checks and apk. |
+| M6 | Pure JavaScript calculation runtime | M2 | Prototype gate on this branch. Author JavaScript is not enabled. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Planned, containment gate required |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Planned, licence matrix applies |
 | M9 | Durable automations and reminders/actions | M5 | Planned |
@@ -72,10 +72,10 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 
 ## M6 — isolated pure JavaScript calculations
 
-- [ ] Prototype a maintained interpreter/runtime that runs in a killable worker/client and bounded server process/runtime; a generic Node VM or an iframe alone is insufficient.
+- [x] Prototype a maintained interpreter on the server and a killable worker in the client. The server uses the existing Jint engine with statement, memory, timeout and recursion limits. The client terminates a worker that is running a fixed loop. This is not a Node VM and not an iframe.
 - [ ] Declared inputs only, JSON-compatible outputs/errors, deterministic clock/random policy, dependency reporting, execution/recursion/memory/source limits and explicit cache invalidation. No DOM, storage, network, secrets, imports or writes.
 - [ ] Version/runtime fingerprints keep UI/backend/MCP results compatible; preserve bounded formula mode as the default and offer cancellation/diagnostics.
-- Gate: infinite loop, recursion, allocation, prototype escape and forbidden API fixtures terminate safely without blocking the document or API; representative calculation parity corpus passes.
+- Gate: the fixed fixtures for a loop, recursion, allocation, a discarded prototype and absent host APIs stop without writing a vault file. The page stays usable because the client worker is terminated. Author-written JavaScript is still not accepted, and there is no calculation parity corpus yet.
 
 ## M7 — component authoring and SDK
 
@@ -144,7 +144,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M5.1 | Done: `submit_vault_command` takes a key and create/update/append/trash/restore operations. UI and MCP call `CommandService`. Rendering a page does not run it. | A reader is rejected. Another vault name is rejected. |
 | M5.2 | Done: one EF transaction writes the files, audit rows and receipt. The fingerprint is the operation list. A different input for the same key fails. | A stale page revision leaves the new canvas uncreated. Replaying the key does not write again. |
 | M5.3 | Done: trash moves the file under `.trash/{publicId}/` and keeps that id. Restore stops when the original path is occupied. Undo writes the previous text only when every current revision still matches the receipt. | Occupied restore leaves both copies unchanged. |
-| M6.1 | Prototype a bounded server interpreter and genuinely killable client execution path. Accept JSON inputs/outputs and explicit clock/random seeds; no ambient credentials, storage, imports, networking, CLR or host objects. | Infinite loops, memory growth, recursion, prototype abuse and capability escapes terminate without freezing the app or changing data. |
+| M6.1 | Done as a gate: Jint runs a fixed fixture list with statement, memory, timeout and recursion limits. The page terminates a worker stuck in a loop. Author source is rejected by omission. | Loop, recursion and allocation stop. A new engine does not keep a polluted prototype. fetch, process, require and XMLHttpRequest are absent. The vault file is unchanged. |
 | M6.2 | Add versioned JavaScript calculation definitions and an authoring/preview panel after the prototype passes. Keep existing formulas as the portable/offline default. | Deterministic parity, cancellation, limits and readable errors; failed calculations retain source/last valid result with a stale/error marker. |
 | M6.3 | Expose inspect/preview/run through the same authorized MCP/data contracts. Do not turn calculation previews into mutation APIs. | Per-user/vault boundaries; pure calculations cannot issue writes or external requests. |
 | M7.1 | Expand the component SDK/catalog with typed bindings, properties, events, tables, charts, maps and accessible controls. Keep current restricted JSX operational. | Complete authoring examples and shared validation; unknown components have readable fallbacks. |
@@ -167,7 +167,9 @@ These are queued implementation slices, not claims of delivered functionality. E
 
 - M3 core / PR #29 merged as `f157990`. Native-export CI is green: PR run [44936607466](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44936607466) and main run [44937440874](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/44937440874) both passed checks and apk. Evidence recorded on the PR: 445 unit / 100 backend / 124 browser / 56 production checks.
 
-- M5: one command creates or updates up to 20 files in a single database transaction. Receipts are kept for 30 days, with at most 100 per actor and vault. MCP adds `submit_vault_command`, `list_vault_commands`, `undo_vault_command` and `list_vault_trash` (89 tools). Trash keeps the public id. Undo and occupied restore write nothing when a revision does not match. Single-file document buttons still use their own in-file receipt. Validation: 448 unit, 114 backend, and the new desktop and 360×800 command panel checks. Screenshots: `docs/screenshots/vault-commands-{desktop,mobile}.png`.
+- M6 prototype: `inspect_js_prototype` runs a fixed Jint fixture list and does not accept author source (90 tools). A loop, recursion and a large allocation stop. The next engine does not see a polluted prototype. Host APIs are absent. The page terminates a worker that is stuck in a loop. Formulas remain the calculation language. Screenshots: `docs/screenshots/js-prototype-{desktop,mobile}.png`.
+
+- M5 / PR #33 merged as `87bc39a`. PR head run [45022590235](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45022590235) passed checks and apk. Main run [45023498204](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45023498204) is the workflow for that commit. One command creates or updates up to 20 files in a single database transaction. Receipts are kept for 30 days, with at most 100 per actor and vault. MCP adds `submit_vault_command`, `list_vault_commands`, `undo_vault_command` and `list_vault_trash` (89 tools). Trash keeps the public id. Undo and occupied restore write nothing when a revision does not match. Single-file document buttons still use their own in-file receipt. Validation: 448 unit, 114 backend, and the new desktop and 360×800 command panel checks. Screenshots: `docs/screenshots/vault-commands-{desktop,mobile}.png`.
 
 - M4 / PR #32 merged as `497f632`. PR head run [45020763000](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45020763000) and main run [45021707456](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45021707456) passed checks and apk. Public file ids, identity manifest, legacy path and column adapters, and a rebuildable SQLite projection. Source files stay authoritative. MCP adds `inspect_vault_index`, `resolve_vault_reference`, `query_vault_index`, `rebuild_vault_index` and `recover_vault_index` (85 tools). 10k baseline: build 368 ms, 50-row query 17 ms, 36,523,264 bytes allocated. 100k baseline: build 1,989 ms, query 24 ms, 355,544,160 bytes allocated. Validation after merging main: 448 unit, 109 backend, and 58 production-browser checks. Screenshots: `docs/screenshots/vault-index-{desktop,mobile}.png`. A full projection refresh is a staged rebuild, not a single-file patch.
 
