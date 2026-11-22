@@ -136,6 +136,22 @@ export class VaultApi {
     return this.json(`/api/vault/index?vault=${encodeURIComponent(vault)}`);
   }
 
+  commands(vault: string): Promise<{ key: string; replayed?: boolean; files?: { path: string; revision: number }[] }[]> {
+    return this.json(`/api/vault/commands?vault=${encodeURIComponent(vault)}`);
+  }
+
+  trash(vault: string): Promise<{ path: string; originalPath: string; revision: number; publicId?: string }[]> {
+    return this.json(`/api/vault/trash?vault=${encodeURIComponent(vault)}`);
+  }
+
+  submitCommand(vault: string, key: string, operations: { kind: string; path: string; text?: string; expectedRevision?: number }[]): Promise<unknown> {
+    return this.send(`/api/vault/commands?vault=${encodeURIComponent(vault)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, operations })
+    }).then((response) => response.json());
+  }
+
   indexAction(vault: string, action: 'rebuild' | 'recover'): Promise<{ state?: string; files?: number; stale?: boolean; issues?: string[] }> {
     return this.send(`/api/vault/index/${action}?vault=${encodeURIComponent(vault)}`, { method: 'POST' }).then((response) => response.json());
   }

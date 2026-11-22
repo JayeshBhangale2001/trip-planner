@@ -294,6 +294,13 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## Vault commands (M5)
+
+- A command is an explicit list of create, update, append, trash and restore operations. Opening or rendering a page does not run one. Existing document buttons still execute through `run_document_action`, which writes one target and stores its receipt in that file.
+- The idempotency key belongs to the actor and vault. The same key and operation list returns the stored receipt. A different list is rejected. Receipts older than 30 days are deleted, and only the newest 100 remain.
+- Trash moves the file to `.trash/{publicId}/{original path}` and keeps the public id. Restore refuses an occupied original path. Undo is itself a command, so a later edit makes the whole undo fail before it writes.
+- The Manage vaults panel can restore a trashed file and can record a key by creating `Commands/Check.md`. That button is an explicit command, not a preview.
+
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.
