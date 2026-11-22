@@ -294,6 +294,12 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## Built-in component catalog (M7)
+
+- The catalog is the 11 restricted tags. Unknown tags, event handlers, and script blocks stay rejected.
+- A capability bridge for custom JSX would need a separate logic worker, a checked message channel, no parent DOM, token, storage, or network, a kill switch, and stale-session rejection. The containment iframe does not provide that, so custom JSX stays closed.
+- Button `action` is an id. Rendering the catalog or a button does not execute the action.
+
 ## Component containment probe (M7)
 
 - The probe is a fixed document, not author JSX. The iframe sandbox allows scripts and does not share the parent origin.
