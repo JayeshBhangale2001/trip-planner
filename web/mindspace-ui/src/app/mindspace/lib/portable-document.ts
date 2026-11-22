@@ -315,6 +315,20 @@ export function portableDocument(
                   : '[' + text + '](' + target(href) + ')';
             break;
           }
+          case 'diagram': {
+            const lang = b.diagram === 'excalidraw' ? 'excalidraw' : 'mermaid';
+            const body = b.text ?? '';
+            out =
+              mode === 'html'
+                ? '<pre><code>' + escape(body) + '</code></pre>'
+                : '```' + lang + '\n' + body.replaceAll('```', '\\`\\`\\`') + '\n```';
+            notice(
+              b.id,
+              'diagram',
+              'Diagram source exported as a fenced block. The live preview stays in the native page.',
+            );
+            break;
+          }
           case 'formula': {
             try {
               const value = formatFormula(

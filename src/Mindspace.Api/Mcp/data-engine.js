@@ -2956,6 +2956,7 @@ exports.BLOCK_TYPES = [
     'map',
     'chart',
     'columns',
+    'diagram',
 ];
 const isDocumentPath = (path) => path.toLowerCase().endsWith('.mindpage.json');
 exports.isDocumentPath = isDocumentPath;
@@ -3015,6 +3016,14 @@ function validateBlock(block) {
             throw Error('Invalid component instance.');
         if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
             throw Error('Invalid task state.');
+        if (b['diagram'] !== undefined &&
+            b['diagram'] !== 'mermaid' &&
+            b['diagram'] !== 'excalidraw')
+            throw Error('Invalid diagram kind.');
+        if (b['type'] === 'diagram' && b['diagram'] !== 'mermaid' && b['diagram'] !== 'excalidraw')
+            throw Error('Diagram blocks need a mermaid or excalidraw kind.');
+        if (b['type'] === 'diagram' && typeof b['text'] === 'string' && b['text'].length > 100_000)
+            throw Error('Diagram source exceeds 100,000 characters.');
         if (b['control'] !== undefined &&
             ![
                 'text',
@@ -4519,6 +4528,17 @@ const paths_1 = require("./paths");
 const wikilinks_1 = require("./wikilinks");
 const note_navigation_1 = require("./note-navigation");
 const wiki_tables_1 = require("./wiki-tables");
+function excalidrawScene(source) {
+    try {
+        const parsed = JSON.parse(source);
+        return parsed?.type === 'excalidraw' && Array.isArray(parsed.elements)
+            ? { type: 'excalidraw', elements: parsed.elements }
+            : null;
+    }
+    catch {
+        return null;
+    }
+}
 /** Explicit, loss-aware conversion. Unknown constructs remain source blocks, never evaluated HTML. */
 function promoteMarkdown(source, path, id, files = [], revision) {
     if (source.length > 200_000)
@@ -4744,6 +4764,27 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                     break;
                 case 'code': {
                     const t = token;
+                    const lang = (t.lang ?? '').split(/\s/)[0]?.toLowerCase() ?? '';
+                    if (lang === 'mermaid' || lang === 'excalidraw') {
+                        const diagramSource = t.text ?? '';
+                        if (diagramSource.length > 100_000) {
+                            out.push(fallback(token.raw, 'Diagram source exceeds 100,000 characters and stays recoverable.'));
+                            break;
+                        }
+                        const scene = lang === 'excalidraw' ? excalidrawScene(diagramSource) : null;
+                        out.push({
+                            id: block,
+                            type: 'diagram',
+                            diagram: lang,
+                            text: diagramSource,
+                        });
+                        warn(block, lang === 'mermaid'
+                            ? 'Mermaid diagram promoted to a native block. The original fence remains in the recovery copy.'
+                            : scene
+                                ? 'Excalidraw diagram promoted to a native block. The original fence remains in the recovery copy.'
+                                : 'Excalidraw source is not a valid scene. It stays editable and is not rendered.', token.raw);
+                        break;
+                    }
                     out.push({
                         id: block,
                         type: 'paragraph',
@@ -4756,8 +4797,6 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                             },
                         ]),
                     });
-                    if (/^(mermaid|excalidraw)\b/i.test(t.lang ?? ''))
-                        warn(block, 'Diagram source preserved; native diagram rendering is not promoted yet.', token.raw);
                     break;
                 }
                 case 'blockquote': {
@@ -4895,6 +4934,17 @@ function promoteMarkdown(source, path, id, files = [], revision) {
                 return list.reduce((n, b) => n + 1 + count(b.children ?? []), 0);
             })(d.blocks),
             warnings,
+            comparisons: (function compare(list) {
+                return list.flatMap((b) => [
+                    {
+                        block: b.id,
+                        type: b.type,
+                        ...(b.diagram ? { diagram: b.diagram } : {}),
+                        source: (warnings.find((w) => w.block === b.id)?.source ?? b.text ?? '').slice(0, 500),
+                    },
+                    ...compare(b.children ?? []),
+                ]);
+            })(d.blocks),
             originalPreserved: true,
         },
     };
@@ -5502,6 +5552,16 @@ function portableDocument(d, resolve) {
                             mode === 'html'
                                 ? '<a href="' + escape(href) + '">' + text + '</a>'
                                 : '[' + text + '](' + target(href) + ')';
+                    break;
+                }
+                case 'diagram': {
+                    const lang = b.diagram === 'excalidraw' ? 'excalidraw' : 'mermaid';
+                    const body = b.text ?? '';
+                    out =
+                        mode === 'html'
+                            ? '<pre><code>' + escape(body) + '</code></pre>'
+                            : '```' + lang + '\n' + body.replaceAll('```', '\\`\\`\\`') + '\n```';
+                    notice(b.id, 'diagram', 'Diagram source exported as a fenced block. The live preview stays in the native page.');
                     break;
                 }
                 case 'formula': {

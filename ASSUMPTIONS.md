@@ -276,6 +276,14 @@ Canvas features:
 - Column navigation focuses the document-table header. Databases using the Community grid virtualize columns and do not have that header; Open source still opens the database file. Focusing a column does not change stored data.
 - Unrelated vault files do not rebuild a database grid. Relation targets still do, because rollups read them. This is in-memory identity tracking. M4's rebuildable index is what keeps the same identities after a restart.
 
+## Native diagram promotion
+
+- A fenced `mermaid` or `excalidraw` block promotes to a native diagram. The original Markdown file is not changed. The fence text is the editable source and is also kept in the recovery copy.
+- Mermaid is drawn with `securityLevel: 'strict'`. A diagram that does not parse shows the error and the source. It does not fall back to loose HTML.
+- Excalidraw renders only for JSON whose `type` is `excalidraw` and whose `elements` is an array. The embedded preview is view-only, so opening a page does not rewrite the scene. Edit the source text to change it.
+- Diagram source is limited to 100,000 characters. Larger fences stay recoverable source.
+- Portable export writes the fence again. It does not claim that another app will show the live preview.
+
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.

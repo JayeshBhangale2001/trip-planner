@@ -52,13 +52,32 @@ describe('explicit Markdown promotion', () => {
     expect(d.blocks[0]).toMatchObject({ type: 'toggle', text: 'Details' });
     expect(d.blocks[0]!.children!.length).toBeGreaterThan(0);
   });
+  it('promotes a valid Excalidraw scene and keeps a broken one editable', () => {
+    const scene = JSON.stringify({ type: 'excalidraw', elements: [] });
+    const good = convert('```excalidraw\n' + scene + '\n```');
+    expect(good.document.blocks[0]).toMatchObject({
+      type: 'diagram',
+      diagram: 'excalidraw',
+      text: scene,
+    });
+    const bad = convert('```excalidraw\nnot json\n```');
+    expect(bad.document.blocks[0]).toMatchObject({ type: 'diagram', diagram: 'excalidraw' });
+    expect(bad.report.warnings.some((w) => w.reason.includes('not a valid scene'))).toBe(true);
+    expect(bad.document.provenance!.source).toContain('not json');
+  });
   it('keeps unknown HTML, diagrams and mixed embeds recoverable without running them', () => {
     const source = '<script>alert(1)</script>\n\n```mermaid\ngraph A-->B\n```\n\nSee ![[Other]]';
     const r = convert(source);
     expect(r.document.actions).toEqual([]);
     expect(r.document.provenance!.source).toBe(source);
     expect(r.report.warnings.some((w) => w.reason.includes('html'))).toBe(true);
-    expect(r.report.warnings.some((w) => w.reason.includes('Diagram'))).toBe(true);
+    expect(r.document.blocks.some((b) => b.type === 'diagram' && b.diagram === 'mermaid')).toBe(
+      true,
+    );
+    expect(r.report.warnings.some((w) => w.reason.includes('Mermaid diagram promoted'))).toBe(true);
+    expect(r.report.comparisons.some((c) => c.type === 'diagram' && c.diagram === 'mermaid')).toBe(
+      true,
+    );
     expect(r.report.warnings.some((w) => w.reason.includes('embed'))).toBe(true);
     expect(r.document.blocks.every((b) => b.type !== 'html')).toBe(true);
   });
