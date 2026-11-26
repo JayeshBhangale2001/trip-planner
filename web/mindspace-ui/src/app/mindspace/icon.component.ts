@@ -2,7 +2,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import {
   AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
-  Bold, Bookmark, BookOpen, Calendar, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
+  Heart, Bold, Bookmark, BookOpen, Calendar, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
   Clipboard, Code, Columns2, Command, Copy, Diamond, Download, File, FilePlus, FileText, Focus, Folder, FolderOpen, FolderPlus, Home, Menu, Star,
   Grid3x3, Hash, Heading, Image, Info, Italic, LayoutGrid, Library, Link2, List, ListChecks, ListTree, Lock, Unlock,
   Map, Maximize2, Minimize2, Moon, MoreHorizontal, Network, Pencil, Pill, Presentation, Quote, Redo2, RefreshCw, Scan, Search, Settings,
@@ -14,6 +14,7 @@ import {
 const ICONS: Record<string, IconNode> = {
   'folder-open': FolderOpen,
   home: Home,
+  heart: Heart,
   menu: Menu,
   star: Star,
   search: Search,

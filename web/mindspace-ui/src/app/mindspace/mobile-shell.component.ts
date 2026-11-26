@@ -1,3 +1,4 @@
+import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
 import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
@@ -227,7 +228,7 @@ interface TreeRow {
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
               <button type="button" (click)="newConnectedDocument()">New connected page</button>
-              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button>
+              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button><button type="button" (click)="diaryAppInstall()">Create fitness diary app</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
           </div>
@@ -361,6 +362,8 @@ interface TreeRow {
   `
 })
 export class MobileShellComponent implements OnInit, OnDestroy {
+  private readonly diaryApp=inject(DiaryAppService);
+  protected diaryAppInstall(){this.newSheet.set(false);void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
   protected readonly auth = inject(AuthService);

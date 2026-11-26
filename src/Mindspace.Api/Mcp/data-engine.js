@@ -1154,6 +1154,246 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./diary-app":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.MEALS = exports.APP_PATH = void 0;
+exports.diaryDate = diaryDate;
+exports.localDiaryDate = localDiaryDate;
+exports.shiftDiaryDate = shiftDiaryDate;
+exports.parseAppManifest = parseAppManifest;
+exports.foodInput = foodInput;
+exports.appStarter = appStarter;
+exports.diarySummary = diarySummary;
+exports.prepareDiaryChange = prepareDiaryChange;
+const database_1 = require("./database");
+exports.APP_PATH = 'Mindspace.app.json';
+exports.MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
+const num = (v, max = 100000) => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max)
+        throw Error('Use a finite, non-negative amount within the supported range.');
+    return v;
+};
+function diaryDate(v) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) ||
+        v < '1900-01-01' ||
+        v > '2200-12-31' ||
+        new Date(v + 'T12:00:00Z').toISOString().slice(0, 10) !== v)
+        throw Error('Choose a valid date between 1900 and 2200.');
+    return v;
+}
+function localDiaryDate(now = new Date()) {
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+function shiftDiaryDate(date, days) {
+    const d = new Date(diaryDate(date) + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() + days);
+    return diaryDate(d.toISOString().slice(0, 10));
+}
+function parseAppManifest(source) {
+    if (source.length > 10000)
+        throw Error('App manifest is too large.');
+    const m = JSON.parse(source);
+    if (m.version !== 1 ||
+        m.kind !== 'mindspace-app' ||
+        m.recipe !== 'nutrition-diary' ||
+        typeof m.title !== 'string' ||
+        !m.title.trim() ||
+        m.title.length > 100)
+        throw Error('Unsupported app manifest.');
+    for (const path of [m.entries, m.goals])
+        if (typeof path !== 'string' ||
+            !(0, database_1.safeVaultPath)(path) ||
+            !path.endsWith('.database.json') ||
+            path === exports.APP_PATH ||
+            path.startsWith('_Archive/'))
+            throw Error('App data must use safe, active native database paths.');
+    if (m.entries === m.goals)
+        throw Error('Entries and goals need separate databases.');
+    return m;
+}
+function foodInput(v) {
+    diaryDate(v.date);
+    if (!exports.MEALS.includes(v.meal))
+        throw Error('Choose a meal.');
+    for (const [label, text] of [
+        ['Food', v.food],
+        ['Serving', v.serving],
+    ])
+        if (typeof text !== 'string' || !text.trim() || text.length > 200)
+            throw Error(label + ' is required (up to 200 characters).');
+    if (num(v.quantity, 1000) <= 0)
+        throw Error('Quantity must be greater than zero.');
+    return {
+        date: v.date,
+        meal: v.meal,
+        quantity: v.quantity,
+        food: v.food.trim(),
+        serving: v.serving.trim(),
+        calories: num(v.calories, 10000),
+        protein: num(v.protein, 1000),
+        carbs: num(v.carbs, 1000),
+        fat: num(v.fat, 1000),
+    };
+}
+const fields = {
+    food: 'title',
+    date: 'date',
+    meal: 'select',
+    serving: 'text',
+    quantity: 'number',
+    calories: 'number',
+    protein: 'number',
+    carbs: 'number',
+    fat: 'number',
+};
+function checked(source, goals = false) {
+    if (source.length > 2000000)
+        throw Error('App database exceeds 2 MB. Export/archive older data before continuing.');
+    const db = (0, database_1.parseDatabase)(source);
+    if (db.rows.length > 10000)
+        throw Error('App database supports up to 10,000 records.');
+    const required = goals
+        ? {
+            name: 'title',
+            date: 'date',
+            calories: 'number',
+            protein: 'number',
+            carbs: 'number',
+            fat: 'number',
+        }
+        : fields;
+    for (const [id, type] of Object.entries(required))
+        if (!db.properties.some((p) => p.id === id && p.type === type))
+            throw Error('App database schema changed: ' + id);
+    return db;
+}
+function appStarter() {
+    const manifest = {
+        version: 1,
+        kind: 'mindspace-app',
+        title: 'My fitness',
+        recipe: 'nutrition-diary',
+        entries: 'Fitness/Food diary.database.json',
+        goals: 'Fitness/Nutrition goals.database.json',
+    };
+    const create = (name, properties) => ({
+        version: 1,
+        name,
+        properties,
+        rows: [],
+        views: [
+            {
+                id: 'all',
+                name: 'All records',
+                type: 'table',
+                filters: [],
+                filterMode: 'and',
+                sorts: [{ property: 'date', direction: 'desc' }],
+            },
+        ],
+        templates: [],
+    });
+    const entries = create('Food diary', Object.entries(fields).map(([id, type]) => ({
+        id,
+        name: id[0].toUpperCase() + id.slice(1),
+        type,
+        ...(id === 'meal' ? { options: [...exports.MEALS] } : {}),
+    })));
+    const goals = create('Nutrition goals', [
+        { id: 'name', name: 'Goal', type: 'title' },
+        { id: 'date', name: 'Effective date', type: 'date' },
+        ...['calories', 'protein', 'carbs', 'fat'].map((id) => ({
+            id,
+            name: id,
+            type: 'number',
+        })),
+    ]);
+    return {
+        manifest,
+        operations: [
+            { kind: 'create', path: exports.APP_PATH, text: JSON.stringify(manifest, null, 2) },
+            { kind: 'create', path: manifest.entries, text: (0, database_1.serializeDatabase)(entries) },
+            { kind: 'create', path: manifest.goals, text: (0, database_1.serializeDatabase)(goals) },
+        ],
+    };
+}
+function diarySummary(entriesSource, goalsSource, date) {
+    diaryDate(date);
+    const db = checked(entriesSource), goals = checked(goalsSource, true);
+    const entries = db.rows
+        .filter((r) => r.values['date'] === date)
+        .map((r) => ({ id: r.id, ...foodInput(r.values) }));
+    const totals = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+    for (const e of entries)
+        for (const key of Object.keys(totals))
+            totals[key] += e[key] * e.quantity;
+    const candidates = goals.rows
+        .filter((r) => typeof r.values['date'] === 'string' && r.values['date'] <= date)
+        .sort((a, b) => String(b.values['date']).localeCompare(String(a.values['date'])));
+    let goal = null;
+    if (candidates[0]) {
+        diaryDate(String(candidates[0].values['date']));
+        goal = Object.fromEntries(Object.keys(totals).map((k) => [k, num(candidates[0].values[k])]));
+    }
+    return { date, entries, totals, goal, remaining: goal ? goal.calories - totals.calories : null };
+}
+function prepareDiaryChange(manifestSource, source, revision, change, now) {
+    if (!['add', 'edit', 'delete', 'goal'].includes(change.kind))
+        throw Error('Unknown diary change.');
+    const m = parseAppManifest(manifestSource), isGoal = change.kind === 'goal', db = checked(source, isGoal);
+    if (!Number.isInteger(revision) || revision < 1)
+        throw Error('Read the current file revision before saving.');
+    if (!Number.isFinite(Date.parse(now)))
+        throw Error('Invalid write time.');
+    if (isGoal) {
+        const date = diaryDate(change.date), nutrients = Object.fromEntries(['calories', 'protein', 'carbs', 'fat'].map((k) => [
+            k,
+            num(change.nutrients[k], k === 'calories' ? 10000 : 1000),
+        ]));
+        for (const k of ['calories', 'protein', 'carbs', 'fat'])
+            if (!(k in nutrients))
+                throw Error('Set all nutrition targets explicitly.');
+        if (nutrients['calories'] <= 0)
+            throw Error('Calorie target must be greater than zero.');
+        const existing = db.rows.find((r) => r.values['date'] === date);
+        const row = {
+            id: existing?.id ?? 'goal-' + date,
+            created: existing?.created ?? now,
+            updated: now,
+            values: { name: 'Daily targets', date, ...nutrients },
+        };
+        db.rows = existing ? db.rows.map((r) => (r.id === existing.id ? row : r)) : [...db.rows, row];
+    }
+    else {
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(change.id))
+            throw Error('Invalid food-entry identity.');
+        const existing = db.rows.find((r) => r.id === change.id);
+        if (change.kind === 'add' && existing)
+            throw Error('Entry already exists.');
+        if (change.kind !== 'add' && !existing)
+            throw Error('This entry was removed. Refresh the diary.');
+        if (change.kind === 'delete')
+            db.rows = db.rows.filter((r) => r.id !== change.id);
+        else {
+            const values = foodInput(change.food), row = {
+                id: change.id,
+                values: { ...values },
+                created: existing?.created ?? now,
+                updated: now,
+            };
+            db.rows = existing ? db.rows.map((r) => (r.id === change.id ? row : r)) : [...db.rows, row];
+        }
+    }
+    return {
+        kind: 'update',
+        path: isGoal ? m.goals : m.entries,
+        text: (0, database_1.serializeDatabase)(db),
+        expectedRevision: revision,
+    };
+}
+
+},
 "./component-library":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -5917,4 +6157,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

@@ -1,3 +1,8 @@
+import { DiaryAppComponent } from './diary-app.component';
+import { VaultService } from './vault.service';
+import { APP_PATH } from './lib/diary-app';
+import { ActivatedRoute, Router } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Component, inject } from '@angular/core';
 import { MobileShellComponent } from './mobile-shell.component';
 import { PlatformService } from './platform.service';
@@ -5,15 +10,55 @@ import { WorkspaceComponent } from './workspace.component';
 
 @Component({
   selector: 'app-shell',
-  imports: [WorkspaceComponent, MobileShellComponent],
+  imports: [DiaryAppComponent, WorkspaceComponent, MobileShellComponent],
   template: `
-    @if (platform.mobile()) {
-      <app-mobile-shell />
+    @if (
+      vault.ready() &&
+      vault.text(appPath) &&
+      query().get('builder') !== '1' &&
+      !params().get('file')
+    ) {
+      <app-diary-app />
     } @else {
-      <app-workspace />
+      @if (vault.ready() && vault.text(appPath)) {
+        <button class="app-return" (click)="openApp()">Return to fitness app</button>
+      }
+      @if (platform.mobile()) {
+        <app-mobile-shell />
+      } @else {
+        <app-workspace />
+      }
     }
-  `
+  `,
+  styles: `
+    .app-return {
+      position: fixed;
+      top: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid #b9d7cb;
+      background: #e0eee8;
+      color: #152c32;
+      border-radius: 10px;
+    }
+  `,
 })
 export class ShellComponent {
+  protected readonly vault = inject(VaultService);
+  protected readonly appPath = APP_PATH;
+  protected readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  protected readonly params = toSignal(this.route.paramMap, {
+    initialValue: this.route.snapshot.paramMap,
+  });
+  protected readonly query = toSignal(this.route.queryParamMap, {
+    initialValue: this.route.snapshot.queryParamMap,
+  });
+  protected openApp() {
+    void this.router.navigate(['/'], { queryParams: { app: 'today' } });
+  }
   protected readonly platform = inject(PlatformService);
 }

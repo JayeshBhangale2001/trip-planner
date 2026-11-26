@@ -377,3 +377,11 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Page/Markdown/canvas hosts use the same component implementation. Context bindings initially target native pages; direct Markdown-frontmatter/database-query hooks and nested custom tags are follow-ups.
 - UI and MCP share schemas/publishing. Embedded actions use the existing single-file native action service with revision checks and receipt replay; destructive confirmation stays on the source page. Multi-file capability SDK actions are later command-service work.
 - Failed drafts are retained in memory per account/vault session and can be downloaded. Durable browser/process restart recovery remains separate work. No production vault content is rewritten or seeded by this implementation.
+
+## Fitness app F1 — 26 November 2026
+
+- “Implement” starts the approved delivery order with Today and Diary. Workout logging, measurements/charts and external food search remain F2/F3/F5; no sample health records or calorie goals are created.
+- The root `Mindspace.app.json` selects a registered first-party React recipe and native database paths. Markdown/canvas remain builder surfaces; this does not enable arbitrary React hooks/imports or a shell migration.
+- Food nutrition is manually supplied per serving; quantities scale it. Diary dates are local dates, historical nutrition is stored in each entry and dated user goals do not change earlier days.
+- F1 saves use existing atomic command receipts and optimistic file revisions. Pending-request reload recovery is session-scoped; unsubmitted forms and offline/process-restart drafts are not durable yet. No automatic reconnect writes.
+- The old gym content is already archived in Personal, with a verified ZIP backup. This code change does not seed or replace production vault files before deployment.

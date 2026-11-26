@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(103, tools.Length);
+        Assert.Equal(106, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -206,6 +206,26 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var profile = await Mcp(token,"get_profile",protocol:protocol);
         Assert.False(Error(profile));
         Assert.Equal("alice",profile.GetProperty("result").GetProperty("structuredContent").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Diary_mcp_recipe_and_reads_obey_approved_vaults_and_writer_scopes()
+    {
+        var owner=await Vault("alice"); using var exchange=await Exchange(await Code());
+        var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var recipeReply=await Mcp(token,"get_diary_app_recipe"); Assert.False(Error(recipeReply));
+        var recipe=recipeReply.GetProperty("result").GetProperty("structuredContent");
+        if(recipe.TryGetProperty("result",out var wrapped))recipe=wrapped;
+        var operations=recipe.GetProperty("operations").GetRawText();
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="install-diary-mcp",operations_json=operations})));
+        Assert.False(Error(await Mcp(token,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
+        using var readExchange=await Exchange(await Code("alice","vault:read"));
+        var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(readToken,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
+        Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="reader-diary-write",operations_json=operations})));
+        using var bobExchange=await Exchange(await Code("bob"));
+        var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
     }
 
     [Fact]
