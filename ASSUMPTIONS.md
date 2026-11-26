@@ -363,3 +363,7 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Bulk selection includes only records visible after the saved view and Community's transient filters. Hidden selected records are excluded until shown again.
 
 - Command preflight alone is not sufficient for concurrent writers. The existing file Revision column is also an EF concurrency token; failed raced writes roll back the whole command. Single-file saves return the latest revision/text for conflict recovery. No new database column or file format is introduced.
+
+## Shell parity (M11)
+
+- The parity matrix documents the current Angular shell. React replacement, durable offline drafts and a physical Android install remain separate gates.

@@ -223,3 +223,9 @@ These are queued implementation slices, not claims of delivered functionality. E
 ## PR #41 integration
 
 - M10 mock connector: `list_connectors`, `save_connector_credential`, `disconnect_connector`, and `invoke_mock_connector` (100 tools after integration with #40 and #43). The stored value is data-protected ciphertext. Invoke reports the secret length and does not send it. Screenshots: `docs/screenshots/connector-credential-{desktop,mobile}.png`. Validation: 449 unit tests, 119 backend tests, and the desktop and 360×800 connector panel.
+
+## PR #42 integration
+
+- M11 parity matrix: `docs/plans/PARITY-MATRIX.md` is the gate before a React shell. It lists the production specs on this commit and leaves connection routes, unknown-path redirects, offline drafts, and physical-device checks unverified. The shell file is unchanged.
+
+PR #43 is merged as `fd727d5`. This integration retains all reminder, connector, catalog, selection, bulk-edit, revision/concurrency and synchronization changes. The final catalog contains 100 tools. No React shell replacement or offline draft implementation is implied.
