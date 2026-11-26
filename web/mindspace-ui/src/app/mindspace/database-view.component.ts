@@ -1,3 +1,4 @@
+import { DatabaseBulkEditComponent } from './database-bulk-edit.component';
 import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { DatabaseButtonComponent } from './database-button.component';
@@ -18,6 +19,7 @@ import {
   ElementRef,
   HostListener,
   DestroyRef,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
@@ -50,10 +52,11 @@ import {
 import { formula, formatFormula, inspectFormula, FORMULA_FUNCTIONS, type FormulaValue } from './lib/formula';
 import { takeColumnFocus } from './lib/formula-diagnostics';
 import { dirname, joinPath, isImagePath } from './lib/paths';
+import { moveRowSelection, selectionText } from './lib/row-selection';
 
 @Component({
   selector: 'app-database-view',
-  imports: [DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
+  imports: [DatabaseBulkEditComponent, DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
   host: { '[attr.data-database-path]': 'path()' },
@@ -74,6 +77,13 @@ export class DatabaseViewComponent {
   protected readonly retry = signal(false);
   protected readonly activeView = signal('');
   protected readonly selectedId = signal('');
+  protected readonly marked = signal<string[]>([]);
+  protected readonly communityMarked = signal<string[]>([]);
+  protected readonly bulkBusy = signal(false);
+  protected readonly bulkIds = computed(() => { const visible = new Set(this.rows().map(r => r.id)); return (this.gridEngine() === 'community' ? this.communityMarked() : this.marked()).filter(id => visible.has(id)); });
+  protected readonly markAnchor = signal('');
+  protected readonly copyStatus = signal('');
+  private readonly communityGrid = viewChild(AgDatabaseGridComponent);
   protected readonly propertyId = signal<string | null>(null);
   protected readonly deleting = signal(false);
   protected readonly help = signal(false);
@@ -316,6 +326,7 @@ export class DatabaseViewComponent {
       this.invalid.set(false);
       if (changed) {
         this.selectedId.set('');
+        this.marked.set([]); this.communityMarked.set([]);
         this.propertyId.set(null);
         this.retry.set(false);
         this.activeView.set(this.viewId());
@@ -398,7 +409,7 @@ export class DatabaseViewComponent {
     return (event.target as HTMLInputElement).checked;
   }
   protected blocked(): boolean {
-    return this.readonly() || !this.vault.writable() || this.saving() || this.retry();
+    return this.readonly() || !this.vault.writable() || this.saving() || this.retry() || this.bulkBusy();
   }
   private async change(edit: (db: Database) => void): Promise<void> {
     if (this.blocked() || !this.db()) return;
@@ -627,8 +638,8 @@ export class DatabaseViewComponent {
     header.scrollIntoView({ block: 'center', inline: 'center' });
     header.focus();
   }
-  protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
-  protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
+  protected tableWidth(): number { return 88 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
+  protected pinOffset(id: string): number { let x = 88; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
   protected setLayout(patch: Partial<DbTableLayout>): void {
     const next = {...this.layout(), ...patch};
     if (this.readonly() || !this.vault.writable()) {
@@ -885,6 +896,45 @@ export class DatabaseViewComponent {
       });
     } catch (e) {
       this.error.set((e as Error).message);
+    }
+  }
+  protected setMarked(id: string, on: boolean): void {
+    const ids = on ? [...new Set([...this.marked(), id])] : this.marked().filter((item) => item !== id);
+    this.marked.set(ids);
+    this.markAnchor.set(id);
+    this.copyStatus.set(ids.length + ' selected');
+  }
+  protected tableKeys(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const next = moveRowSelection(this.rows().map((row) => row.id), this.marked(), this.markAnchor(), event.key, event.shiftKey);
+    this.marked.set(next.ids);
+    this.markAnchor.set(next.anchor);
+    this.copyStatus.set(next.ids.length + ' selected');
+  }
+  protected async copySelected(): Promise<void> {
+    const visible = new Set(this.rows().map((row) => row.id));
+    const chosen = this.gridEngine() === 'community' ? this.communityGrid()?.selectedIds() ?? [] : this.marked();
+    const ids = chosen.filter((id) => visible.has(id));
+    if (!ids.length) {
+      this.copyStatus.set('Select a record first');
+      return;
+    }
+    const props = this.properties();
+    const text = selectionText(
+      props.map((property) => property.name),
+      ids.map((id) => {
+        const row = this.rows().find((item) => item.id === id)!;
+        return props.map((property) => this.display(row, property));
+      }),
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      this.copyStatus.set('Copied ' + ids.length + ' records');
+    } catch {
+      this.copyStatus.set('Could not copy the selection.');
     }
   }
   @HostListener('keydown', ['$event']) protected keys(event: KeyboardEvent): void {

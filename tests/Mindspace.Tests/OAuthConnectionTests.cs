@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(92, tools.Length);
+        Assert.Equal(100, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -320,6 +320,34 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.True(Error(await Mcp(bobToken,"list_reminders",new {vault=vault.name})));
         Assert.False(Error(await Mcp(token,"delete_reminder",new {vault=vault.name,id})));
         using(var scope=factory.Services.CreateScope()) Assert.Empty(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Reminders.ToListAsync());
+    }
+    [Fact]
+    public async Task Bulk_preview_is_discoverable_read_only_and_submission_requires_write_scope()
+    {
+        var vault = await Vault("alice");
+        using var exchange = await Exchange(await Code());
+        var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"write_database",new {path="Places.database.json",database_json=DatabaseBulkTests.Source,vault=vault.name})));
+        User("alice");
+        using var invalidPreview = await client.PostAsJsonAsync("/api/databases/bulk-preview",new {path="Places.database.json",ids=new[]{"a","b"},property="cost",text="oops",vault=vault.name});
+        Assert.Equal(HttpStatusCode.BadRequest,invalidPreview.StatusCode);
+        Assert.Contains("valid number",await invalidPreview.Content.ReadAsStringAsync());
+        using var webPreview = await client.PostAsJsonAsync("/api/databases/bulk-preview",new {path="Places.database.json",ids=new[]{"a","b"},property="cost",text="42",vault=vault.name});
+        webPreview.EnsureSuccessStatusCode();
+        Assert.Equal(2,(await webPreview.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("changed").GetInt32());
+        using var readExchange = await Exchange(await Code("alice","vault:read"));
+        var readToken = (await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var preview = await Mcp(readToken,"preview_database_bulk_edit",new {path="Places.database.json",row_ids=new[]{"a","b"},property_id="cost",value="42",vault=vault.name});
+        Assert.False(Error(preview));
+        var payload = preview.GetProperty("result").GetProperty("structuredContent");
+        Assert.Equal(2,payload.GetProperty("changed").GetInt32());
+        var operations = payload.GetProperty("operations").GetRawText();
+        Assert.True(Error(await Mcp(readToken,"submit_vault_command",new {key="bulk-scope-test",operations_json=operations,vault=vault.name})));
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new {key="bulk-scope-test",operations_json=operations,vault=vault.name})));
+        Assert.False(Error(await Mcp(token,"undo_vault_command",new {key="bulk-scope-test",vault=vault.name})));
+        using var bobExchange = await Exchange(await Code("bob"));
+        var bobToken = (await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"preview_database_bulk_edit",new {path="Places.database.json",row_ids=new[]{"a"},property_id="cost",value="42",vault=vault.name})));
     }
     public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
     private sealed class Identity : HttpMessageHandler

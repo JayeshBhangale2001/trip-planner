@@ -14,6 +14,8 @@ describe('reminder delivery', () => {
       { occurrences: [] },
     ] as ReminderView[];
     expect(dueReminders(items, Date.parse('2026-11-19T00:00Z'))).toEqual([items[0]]);
+    const paused = { reminder: { enabled: false }, occurrences: ['2026-01-01T09:00Z'] } as ReminderView;
+    expect(dueReminders([paused], Date.parse('2026-11-19T00:00Z'))).toEqual([]);
   });
   it('creates stable positive Android IDs independent of schedule order', () => {
     const a = notificationIds(['one:2026', 'two:2026', 'one:2027']);

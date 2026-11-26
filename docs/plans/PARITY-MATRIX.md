@@ -17,7 +17,7 @@ This matrix is the gate before any React shell replacement. The current shell st
 |---|---|---|---|
 | Signed-out home | The shell offers a server token and email sign-in. | Production specs click "Use a server token" or "Sign in with email". | Account switching in one browser profile is not a dedicated spec. |
 | Server token | A token opens the named server vault. | Vault index, commands, calculation, and containment specs. | A rejected token is not in the production list. |
-| Account session | Email sign-in sets an account session and a personal vault. | Reminder specs exist, but they are not in the production match list on this commit. | Production sign-in coverage is the token path. |
+| Account session | Email sign-in sets an account session and a personal vault. | Mocked account sign-in is exercised by reminder and connector production specs. | Live identity-service availability and same-profile account switching remain separate checks. |
 | MCP OAuth | The OAuth metadata, code exchange, and tool list are tested in `OAuthConnectionTests`. | Backend suite. | The browser connection pages are not in the production list. |
 
 ## Vault
@@ -35,7 +35,7 @@ This matrix is the gate before any React shell replacement. The current shell st
 |---|---|---|---|
 | Connected page | Read mode, formulas, buttons, HTML, and restricted components render without ambient network. | `connected-documents.spec.ts` at desktop and 360×800. | Custom JSX stays closed. |
 | Markdown promotion | Mermaid and valid Excalidraw promote. Invalid scenes stay source. | `markdown-promotion.spec.ts`. | Actions and components are not reconstructed from portable Markdown. |
-| Database | Table, form, and Community grid. Compound AND/OR filters are saved on the view. | `connected-documents.spec.ts`, including the 10,000-row Community check. | Pivot, grouping, server-side rows, and Excel stay unlicensed. |
+| Database | Table, form, Community grid, visible-row selection and typed bulk preview/apply/retry/undo. Compound AND/OR filters are saved on the view. | `connected-documents.spec.ts`, including the 10,000-row Community check. | Pivot, grouping, server-side rows, and Excel stay unlicensed. |
 | Calculations | Formula is the default. The isolated preview does not write the vault. | `calculation-preview.spec.ts` and `CalculationTests`. | `new Date()` is not a supported clock. |
 | Containment | The probe iframe cannot read the parent token. | `component-containment.spec.ts`. | An iframe is not a capability bridge. |
 
@@ -48,7 +48,7 @@ This matrix is the gate before any React shell replacement. The current shell st
 
 ## Production spec list on this commit
 
-`playwright.production.config.ts` runs: `content-documents`, `audit-regressions`, `reading-mode`, `connected-documents`, `advanced-controls`, `formula-diagnostics`, `markdown-promotion`, `vault-index`, `vault-commands`, `js-prototype`, `calculation-preview`, and `component-containment`.
+`playwright.production.config.ts` runs: `content-documents`, `audit-regressions`, `reading-mode`, `connected-documents`, `advanced-controls`, `formula-diagnostics`, `markdown-promotion`, `vault-index`, `vault-commands`, `js-prototype`, `calculation-preview`, `component-containment`, `component-catalog`, `database-selection`, `database-bulk-edit`, `reminders`, and `connector-credential`.
 
 ## Gate
 

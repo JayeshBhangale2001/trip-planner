@@ -58,11 +58,21 @@ import { parseDatabase, isDatabasePath } from './lib/database';
               @if (path()) {
                 <button type="button" (click)="edit(item)">Edit</button>
               }
+              <button type="button" (click)="service.setEnabled(item, item.reminder.enabled === false)">{{ item.reminder.enabled === false ? 'Resume reminder' : 'Pause reminder' }}</button>
+              @if (item.reminder.enabled === false) { <small>Paused</small> }
               <button type="button" (click)="service.remove(item)">Delete</button>
             </article>
           } @empty {
             <p>No reminders yet.</p>
           }
+          <details data-testid="reminder-history" (toggle)="loadRuns($event)">
+            <summary>Reminder history</summary>
+            @for (run of service.runs(); track run.occurrence + run.outcome) {
+              <p>{{ run.outcome }} {{ run.occurrence }}</p>
+            } @empty {
+              <p>No reminder runs yet.</p>
+            }
+          </details>
           @if (path()) {
             <form (ngSubmit)="save()">
               <label
@@ -230,6 +240,10 @@ export class RemindersComponent {
       this.reset();
       this.opened.set(false);
     });
+  }
+  protected async loadRuns(event: Event): Promise<void> {
+    if (!(event.target as HTMLDetailsElement).open) return;
+    try { await this.service.loadRuns(); } catch (e) { this.error.set((e as Error).message); }
   }
   protected readonly items = computed(() =>
     this.service

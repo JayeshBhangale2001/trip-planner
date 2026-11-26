@@ -1,5 +1,6 @@
 using Mindspace.Api.OAuth;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Text.Json;
 using Microsoft.AspNetCore.Diagnostics;
@@ -20,12 +21,14 @@ if (!string.IsNullOrWhiteSpace(port))
 }
 
 builder.Services.AddMindspace(builder.Configuration);
+builder.Services.AddDataProtection();
 builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpan.FromSeconds(
         Math.Clamp(builder.Configuration.GetValue("SharedAuth:TimeoutSeconds", 90), 10, 180)))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
+builder.Services.AddScoped<DatabaseBulkService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
@@ -134,6 +137,7 @@ app.MapCommandEndpoints();
 app.MapJsPrototypeEndpoints();
 app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
+app.MapConnectorEndpoints();
 app.MapContentEndpoints();
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();

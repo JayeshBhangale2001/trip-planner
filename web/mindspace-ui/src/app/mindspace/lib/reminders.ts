@@ -12,6 +12,7 @@ export interface Reminder extends ReminderInput {
   id: string;
   revision: number;
   dismissedThrough: string | null;
+  enabled: boolean;
 }
 export interface ReminderView {
   reminder: Reminder;
@@ -20,7 +21,7 @@ export interface ReminderView {
   vault: string;
 }
 export function dueReminders(items: ReminderView[], now = Date.now()): ReminderView[] {
-  return items.filter((item) => item.occurrences.some((at) => Date.parse(at) <= now));
+  return items.filter((item) => item.reminder?.enabled !== false && item.occurrences.some((at) => Date.parse(at) <= now));
 }
 // Stable positive Android IDs with deterministic collision resolution per schedule batch.
 export function notificationIds(keys: string[], reserved: number[] = []): Map<string, number> {
@@ -67,7 +68,9 @@ export function nativeReminderPlan(
     )
     .filter(
       (e) =>
-        !keptKeys.has(e.key) && (Date.parse(e.at) > now || seen.get(e.item.reminder.id) !== e.at),
+        e.item.reminder?.enabled !== false &&
+        !keptKeys.has(e.key) &&
+        (Date.parse(e.at) > now || seen.get(e.item.reminder.id) !== e.at),
     )
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
     .slice(0, Math.max(0, limit - keep.length));

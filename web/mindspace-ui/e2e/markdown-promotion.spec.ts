@@ -15,15 +15,20 @@ async function setup(page: Page, mobile: boolean) {
     pending: unknown[] = [];
   const writes: string[] = [];
   let loseResponse = false;
+  let reset = false,
+    snapshots = 0,
+    identity = 'test',
+    role = 'owner';
   await page.route('**/api/**', (route) => {
     const req = route.request(),
       u = new URL(req.url()),
       p = u.pathname,
-      v = { id: 'test', name: 'Mindspace', displayName: 'Mindspace', revision };
+      v = { id: identity, name: 'Mindspace', displayName: 'Mindspace', revision, role };
     if (p === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
     if (p === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
     if (p === '/api/vaults') return route.fulfill({ json: [{ ...v, files: files.size }] });
-    if (p === '/api/vault/snapshot')
+    if (p === '/api/vault/snapshot') {
+      snapshots++;
       return route.fulfill({
         json: {
           ...v,
@@ -36,7 +41,12 @@ async function setup(page: Page, mobile: boolean) {
           })),
         },
       });
+    }
     if (p === '/api/vault/changes') {
+      if (reset) {
+        reset = false;
+        return route.fulfill({ json: { revision, reset: true, files: [] } });
+      }
       const delta = pending;
       pending = [];
       return route.fulfill({ json: { revision, reset: false, files: delta } });
@@ -124,6 +134,12 @@ async function setup(page: Page, mobile: boolean) {
   return {
     files,
     writes,
+    snapshots: () => snapshots,
+    resetSnapshot: (nextId = 'test', nextRole = 'owner') => {
+      identity = nextId;
+      role = nextRole;
+      reset = true;
+    },
     loseNextResponse: () => {
       loseResponse = true;
     },
@@ -138,8 +154,8 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     const f = await setup(page, mobile);
-    await page.getByRole('button', { name: 'Promote page', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Create a native page' });
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create an interactive copy' });
     await expect(dialog).toContainText('Mermaid diagram promoted');
     await expect(dialog.getByRole('region', { name: 'Source and result' })).toContainText(
       'diagram',
@@ -148,7 +164,7 @@ for (const mobile of [false, true]) {
     await page.screenshot({
       path: `../../docs/screenshots/markdown-promotion-preview-${mobile ? 'mobile' : 'desktop'}.png`,
     });
-    await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
     await expect(page.getByTestId('connected-document')).toBeVisible();
     await expect(page.locator('[data-diagram="mermaid"] svg')).toBeVisible();
     await expect(page.locator('.block-rich-text table')).toContainText('Nearby place');
@@ -185,22 +201,22 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     const f = await setup(page, mobile);
-    await page.getByRole('button', { name: 'Promote page', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Create a native page' });
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create an interactive copy' });
     await expect(
-      dialog.getByRole('button', { name: 'Create native page', exact: true }),
+      dialog.getByRole('button', { name: 'Create copy', exact: true }),
     ).toBeEnabled();
     f.changeSource();
-    await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('Source changed');
     expect(f.writes).toEqual([]);
     await dialog.getByRole('button', { name: 'Refresh preview', exact: true }).click();
     f.files.set('Original.mindpage.json', 'Existing data');
-    await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('already exists');
     expect(f.files.get('Original.mindpage.json')).toBe('Existing data');
-    await dialog.getByRole('textbox', { name: 'New native page path' }).fill('Copy.mindpage.json');
-    await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
+    await dialog.getByRole('textbox', { name: 'New page file' }).fill('Copy.mindpage.json');
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
     await expect(page.getByTestId('connected-document')).toContainText('New source content');
     expect(f.files.get('Original.mindpage.json')).toBe('Existing data');
   });
@@ -208,13 +224,13 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     const f = await setup(page, mobile);
-    await page.getByRole('button', { name: 'Promote page', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Create a native page' });
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create an interactive copy' });
     await expect(
-      dialog.getByRole('button', { name: 'Create native page', exact: true }),
+      dialog.getByRole('button', { name: 'Create copy', exact: true }),
     ).toBeEnabled();
     f.loseNextResponse();
-    await dialog.getByRole('button', { name: 'Create native page', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('Response interrupted');
     expect(f.writes).toEqual(['Original.mindpage.json']);
     const created = f.files.get('Original.mindpage.json');
@@ -245,10 +261,10 @@ for (const mobile of [false, true]) {
       };
     });
     const f = await setup(page, mobile);
-    await page.getByRole('button', { name: 'Promote page', exact: true }).click();
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
     await page
-      .getByRole('dialog', { name: 'Create a native page' })
-      .getByRole('button', { name: 'Create native page', exact: true })
+      .getByRole('dialog', { name: 'Create an interactive copy' })
+      .getByRole('button', { name: 'Create copy', exact: true })
       .click();
     await expect(page.getByTestId('connected-document')).toBeVisible();
     await page.evaluate(() => {
@@ -309,5 +325,46 @@ for (const mobile of [false, true]) {
       'Native export unavailable',
     );
     expect(f.writes).toEqual(['Original.mindpage.json']);
+  });
+  test(`background refresh keeps an open copy preview usable ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const f = await setup(page, mobile);
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create an interactive copy' });
+    await expect(dialog.getByRole('button', { name: 'Create copy', exact: true })).toBeEnabled();
+    f.resetSnapshot();
+    await expect.poll(() => f.snapshots()).toBe(2);
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
+    await expect(page.getByTestId('connected-document')).toBeVisible({ timeout: 5000 });
+    expect(f.writes).toEqual(['Original.mindpage.json']);
+    expect(f.files.get('Original.md')).toBe(source);
+  });
+
+  test(`a different vault identity still blocks an old preview ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const f = await setup(page, mobile);
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create an interactive copy' });
+    await expect(dialog.getByRole('button', { name: 'Create copy', exact: true })).toBeEnabled();
+    f.resetSnapshot('other-vault');
+    await expect.poll(() => f.snapshots()).toBe(2);
+    await dialog.getByRole('button', { name: 'Create copy', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('open vault changed');
+    expect(f.writes).toEqual([]);
+  });
+  test(`read-only permission changes cannot create a copy ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const f = await setup(page, mobile);
+    await page.getByRole('button', { name: 'Create interactive copy', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Create an interactive copy' })).toBeVisible();
+    f.resetSnapshot('test', 'viewer');
+    await expect.poll(() => f.snapshots()).toBe(2);
+    await expect(
+      page.getByRole('button', { name: 'Create interactive copy', exact: true }),
+    ).toHaveCount(0);
+    expect(f.writes).toEqual([]);
   });
 }

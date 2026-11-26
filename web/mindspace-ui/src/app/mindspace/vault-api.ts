@@ -158,11 +158,7 @@ export class VaultApi {
   }
 
   submitCommand(vault: string, key: string, operations: { kind: string; path: string; text?: string; expectedRevision?: number }[]): Promise<unknown> {
-    return this.send(`/api/vault/commands?vault=${encodeURIComponent(vault)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, operations })
-    }).then((response) => response.json());
+    return this.content(`vault/commands?vault=${encodeURIComponent(vault)}`, { key, operations });
   }
 
   indexAction(vault: string, action: 'rebuild' | 'recover'): Promise<{ state?: string; files?: number; stale?: boolean; issues?: string[] }> {
@@ -224,11 +220,29 @@ export class VaultApi {
     await this.send(`/api/vault/sharing/${kind}/${encodeURIComponent(id)}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
+  connectors(): Promise<{ connector: string; label: string; configured: boolean; delivery: string }[]> {
+    return this.json('/api/connectors');
+  }
+  saveConnector(secret: string): Promise<{ configured: boolean }> {
+    return this.sendJson('/api/connectors/mock', { secret });
+  }
+  async disconnectConnector(): Promise<void> {
+    await this.send('/api/connectors/mock', { method: 'DELETE' });
+  }
+  invokeConnector(): Promise<{ ok: boolean; secretLength: number; detail: string }> {
+    return this.sendJson('/api/connectors/mock/invoke', {});
+  }
   reminders(vault: string): Promise<Omit<ReminderView, 'vault'>[]> {
     return this.json(`/api/reminders?vault=${encodeURIComponent(vault)}`);
   }
   saveReminder(vault: string, input: ReminderInput, id?: string, revision?: number): Promise<unknown> {
     return this.sendJson(`/api/reminders?vault=${encodeURIComponent(vault)}`, { input, id, revision });
+  }
+  setReminderEnabled(vault: string, id: string, enabled: boolean, revision: number): Promise<unknown> {
+    return this.sendJson(`/api/reminders/${id}/enabled?vault=${encodeURIComponent(vault)}`, { enabled, revision });
+  }
+  reminderRuns(vault: string): Promise<{ occurrence: string; outcome: string; createdAt: string }[]> {
+    return this.json(`/api/reminders/runs?vault=${encodeURIComponent(vault)}`);
   }
   async dismissReminder(vault: string, id: string, through: string): Promise<void> {
     await this.send(`/api/reminders/${id}/dismiss?vault=${encodeURIComponent(vault)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ through }) });

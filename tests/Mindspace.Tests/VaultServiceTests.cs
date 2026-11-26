@@ -8,6 +8,52 @@ namespace Mindspace.Tests;
 public sealed class VaultServiceTests
 {
     [Fact]
+    public async Task Poll_cursor_uses_change_ids_across_vaults_and_multi_file_moves()
+    {
+        await using var db = await TestVault.Open();
+        var ct = CancellationToken.None;
+        await db.Vault.CreateAsync("Other", ct);
+        for (var i = 0; i < 8; i++)
+            await db.Vault.WriteTextAsync("Other", $"Other{i}.md", "other", null, null, false, ct);
+        await db.Vault.WriteTextAsync(null, "Folder/A.md", "A", null, null, false, ct);
+        await db.Vault.WriteTextAsync(null, "Folder/B.md", "B", null, null, false, ct);
+        var snapshot = await db.Vault.SnapshotAsync(null, ct);
+        var quiet = await db.Vault.ChangesAsync(null, snapshot.Revision, ct);
+        Assert.False(quiet.Reset);
+        Assert.Empty(quiet.Files);
+        Assert.Equal(snapshot.Revision, quiet.Revision);
+        await db.Vault.MoveAsync(null, "Folder", "Moved", ct);
+        var moved = await db.Vault.ChangesAsync(null, snapshot.Revision, ct);
+        Assert.False(moved.Reset);
+        Assert.Contains(moved.Files, f => f.Path == "Folder/A.md" && f.Deleted);
+        Assert.Contains(moved.Files, f => f.Path == "Moved/A.md" && !f.Deleted);
+        Assert.Contains(moved.Files, f => f.Path == "Moved/B.md" && !f.Deleted);
+        Assert.DoesNotContain(moved.Files, f => f.Path.StartsWith("Other"));
+        Assert.Empty((await db.Vault.ChangesAsync(null, moved.Revision, ct)).Files);
+        Assert.Equal(moved.Revision, (await db.Vault.SnapshotAsync(null, ct)).Revision);
+    }
+
+    [Fact]
+    public async Task Expired_and_future_cursors_reset_once_to_a_usable_snapshot()
+    {
+        await using var db = await TestVault.Open();
+        var ct = CancellationToken.None;
+        await db.Vault.WriteTextAsync(null, "A.md", "first", null, null, false, ct);
+        var first = await db.Vault.SnapshotAsync(null, ct);
+        for (var i = 0; i < 205; i++)
+            await db.Vault.WriteTextAsync(null, "A.md", $"version {i}", null, null, false, ct);
+        foreach (var since in new[] { first.Revision, long.MaxValue, -1L })
+        {
+            var reset = await db.Vault.ChangesAsync(null, since, ct);
+            Assert.True(reset.Reset);
+            Assert.Contains(reset.Files, f => f.Path == "A.md" && f.Text == "version 204");
+            var quiet = await db.Vault.ChangesAsync(null, reset.Revision, ct);
+            Assert.False(quiet.Reset);
+            Assert.Empty(quiet.Files);
+        }
+    }
+
+    [Fact]
     public async Task Notes_save_reload_frontmatter_append_edit_and_conflict()
     {
         await using var db = await TestVault.Open();
