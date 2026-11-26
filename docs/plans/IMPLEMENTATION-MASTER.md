@@ -252,3 +252,15 @@ PR #43 is merged as `fd727d5`. This integration retains all reminder, connector,
 - New MCP operations: `list_component_library`, `read_component_file`, `write_component_file`; the existing catalog supplies an example/starter contract. Total catalog 103. Existing file/command tools provide move/export/trash/restore.
 - Local validation: 508 frontend unit tests, 134 backend tests, all 106 production-browser scenarios (desktop and 360×800), production build and diagram converter tests passed. Coverage includes typed bindings, schema-aware pins, duplicate IDs, JSX rejection, move preservation, actual OAuth/HTTP calls and one-time action replay. Screenshots and Android workflow results are attached to the PR.
 - Remaining limits and the next CP2/CP3 work are explicit above and in the component-platform guide. In-session draft recovery is implemented; process-durable offline drafts are not.
+
+## Fitness application delivery track
+
+The owner approved an application experience rather than another static gym dashboard. The old PPL content is archived. See `docs/connected-documents/FITNESS-APP.md` for the F1 contract and limits.
+
+- **F1 (this branch):** registered React app recipe, app/builder navigation, Today and Diary, manual food-entry CRUD, dated targets, serving-scaled totals, revision/receipt-based retries and undo, session-scoped pending-request recovery, matching MCP recipe/read/prepare operations. Native databases remain authoritative. Two tabs only; no placeholder workout/progress screens.
+- **F2:** template versus performed-session/set model, resumable workout logging, previous performance and rest timers that survive backgrounding.
+- **F3:** measurements, dated goal management and accessible progress charts.
+- **F4:** broader reusable component/data SDK authoring, custom navigation recipes and isolated full JSX/hooks runtime.
+- **F5:** configured nutrition/barcode providers, optional device integrations and physical Android/offline verification.
+
+F1 local validation passed: 527 frontend tests, 137 backend tests, production build, diagram converter and all 118 production-browser scenarios (including 12 new desktop/360×800 diary flows). Android CI is recorded on the PR for its final head. It does not claim durable offline form drafts, indexed large-history queries, workouts, charts, water logging or an external food catalog.

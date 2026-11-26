@@ -1,0 +1,9 @@
+using System.Text.Json;
+using Mindspace.Api.Mcp;
+using Mindspace.Infrastructure.Vault;
+namespace Mindspace.Tests;
+public sealed class DiaryAppTests
+{
+ [Fact] public async Task Diary_recipe_commands_replay_and_undo_without_fabricating_history(){await using var t=await TestVault.Open();var tools=new DiaryAppTools(t.Vault);var recipe=tools.Recipe();var ops=JsonSerializer.Deserialize<List<CommandOperation>>(recipe.GetProperty("operations"),McpJson.Serializer)!;var commands=new CommandService(t.Db);await commands.Submit(null,"install-diary-once",ops,default);var first=await tools.Read("2026-11-26");Assert.Equal(0,first.GetProperty("entries").GetArrayLength());Assert.Equal(JsonValueKind.Null,first.GetProperty("goal").ValueKind);var path=recipe.GetProperty("manifest").GetProperty("entries").GetString()!;var file=await t.Vault.ReadAsync(null,path,default);var change="""{"kind":"add","id":"oats","food":{"date":"2026-11-26","meal":"Breakfast","food":"Oats","serving":"40 g","quantity":1.5,"calories":150,"protein":5,"carbs":27,"fat":3}}""";var prepared=await tools.Prepare(change,file.Revision);var operation=prepared.Deserialize<CommandOperation>(McpJson.Serializer)!;await commands.Submit(null,"log-food-once",[operation],default);var replay=await commands.Submit(null,"log-food-once",[operation],default);Assert.True(replay.Replayed);Assert.Equal(225,(await tools.Read("2026-11-26")).GetProperty("totals").GetProperty("calories").GetDouble());await Assert.ThrowsAsync<VaultConflictException>(()=>tools.Prepare(change,file.Revision));await commands.Undo(null,"log-food-once",default);Assert.Equal(0,(await tools.Read("2026-11-26")).GetProperty("entries").GetArrayLength());}
+ [Fact] public void Jint_and_ui_share_validation(){Assert.ThrowsAny<Exception>(()=>DataEngine.Run("diaryChange",new{manifest="{}",source="{}",revision=1,change=new{kind="delete",id="a"},now="invalid"}));}
+}

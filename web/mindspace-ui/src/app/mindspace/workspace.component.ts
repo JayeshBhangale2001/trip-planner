@@ -1,3 +1,4 @@
+import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
 import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
@@ -133,6 +134,7 @@ interface ToastNote {
               <div class="workspace-tools" role="group" aria-label="Workspace tools">
                 <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+                <button type="button" title="Create fitness diary app" (click)="diaryAppInstall()"><app-icon name="heart" /></button>
                 <button type="button" title="New connected page" (click)="newConnectedDocument()"><app-icon name="file-text" /></button>
                 <button type="button" title="New React component" aria-label="New React component" (click)="newReactComponent()"><app-icon name="code" /></button><button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
                 <button type="button" title="New drawing" (click)="newDrawing()"><app-icon name="image" /></button>
@@ -440,6 +442,8 @@ interface ToastNote {
   `
 })
 export class WorkspaceComponent {
+  private readonly diaryApp=inject(DiaryAppService);
+  protected diaryAppInstall(){void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
   protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
@@ -573,6 +577,7 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
+    { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
     {id:'react-component',title:'React: Create a reusable component',run:()=>void this.newReactComponent()},
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
@@ -913,6 +918,7 @@ export class WorkspaceComponent {
     }
     if (request !== this.routeRequest || !this.vault.ready()) return;
     if (this.vault.name() !== name && !(this.auth.account() && name === 'Mindspace' && this.vault.name().startsWith('personal-'))) return;
+    if (!file && this.vault.text('Mindspace.app.json') && this.route.snapshot.queryParamMap.get('builder') !== '1') return;
     this.initializeWorkspace();
     if (file) {
       if (this.vault.filePaths().includes(file)) {
