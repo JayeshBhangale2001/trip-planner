@@ -1154,6 +1154,241 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./component-library":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.isComponentFilePath = exports.isComponentInstancePath = exports.isComponentDefinitionPath = void 0;
+exports.parseComponentFile = parseComponentFile;
+exports.createLibraryComponent = createLibraryComponent;
+exports.publishLibraryComponent = publishLibraryComponent;
+exports.newComponentInstance = newComponentInstance;
+exports.resolveComponentInstance = resolveComponentInstance;
+exports.componentRegistry = componentRegistry;
+const component_template_1 = require("./component-template");
+const database_1 = require("./database");
+const formula_1 = require("./formula");
+const isComponentDefinitionPath = (p) => p.toLowerCase().endsWith('.component.json');
+exports.isComponentDefinitionPath = isComponentDefinitionPath;
+const isComponentInstancePath = (p) => p.toLowerCase().endsWith('.component-instance.json');
+exports.isComponentInstancePath = isComponentInstancePath;
+const isComponentFilePath = (p) => (0, exports.isComponentDefinitionPath)(p) || (0, exports.isComponentInstancePath)(p);
+exports.isComponentFilePath = isComponentFilePath;
+const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const key = (v) => typeof v === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(v) &&
+    !['__proto__', 'constructor', 'prototype'].includes(v);
+const value = (v) => typeof v === 'boolean' ||
+    (typeof v === 'number' && Number.isFinite(v)) ||
+    (typeof v === 'string' && v.length <= 10000);
+function release(v) {
+    if (!record(v) ||
+        !Number.isInteger(v['version']) ||
+        Number(v['version']) < 1 ||
+        v['runtime'] !== 'declarative-react-1' ||
+        typeof v['source'] !== 'string' ||
+        !v['source'].trim() ||
+        !Array.isArray(v['properties']) ||
+        v['properties'].length > 50)
+        throw Error('Invalid component release.');
+    const nodes = (0, component_template_1.parseComponentTemplate)(v['source']);
+    const expressions = (nodes) => {
+        for (const n of nodes) {
+            if (n.expression) {
+                const report = (0, formula_1.inspectFormula)(n.expression);
+                if (report.error || report.unknownFunctions.length)
+                    throw Error('Invalid component formula: ' + (report.error || report.unknownFunctions.join(', ')));
+                for (const dep of report.dependencies)
+                    if (!names.has(dep.name))
+                        throw Error('Undeclared component property: ' + dep.name);
+            }
+            if (n.tag === 'Value' && !names.has(n.attrs?.['property'] ?? ''))
+                throw Error('Undeclared component property: ' + (n.attrs?.['property'] ?? ''));
+            expressions(n.children ?? []);
+        }
+    };
+    const names = new Set();
+    for (const p of v['properties']) {
+        if (!record(p) ||
+            !key(p['name']) ||
+            names.has(p['name']) ||
+            !['text', 'number', 'checkbox'].includes(String(p['type'])) ||
+            !value(p['default']) ||
+            typeof p['default'] !==
+                { text: 'string', number: 'number', checkbox: 'boolean' }[String(p['type'])])
+            throw Error('Component properties need distinct names and typed defaults.');
+        names.add(p['name']);
+    }
+    expressions(nodes);
+}
+function parseComponentFile(source) {
+    if (typeof source !== 'string' || source.length > 750000)
+        throw Error('Component file exceeds 750,000 characters.');
+    let v;
+    try {
+        v = JSON.parse(source);
+    }
+    catch {
+        throw Error('Invalid component JSON. The source has not been changed.');
+    }
+    if (!record(v) || v['schemaVersion'] !== 1 || !key(v['id']) || typeof v['disabled'] !== 'boolean')
+        throw Error('Unsupported component file schema.');
+    if (v['kind'] === 'mindspace-component') {
+        release(v);
+        const d = v;
+        if (typeof d.name !== 'string' ||
+            !d.name.trim() ||
+            d.name.length > 200 ||
+            typeof d.fallback !== 'string' ||
+            d.fallback.length > 10000 ||
+            !Array.isArray(d.previous) ||
+            d.previous.length > 5)
+            throw Error('Invalid component metadata.');
+        const versions = new Set([d.version]);
+        for (const old of d.previous) {
+            release(old);
+            if (old.version >= d.version || versions.has(old.version))
+                throw Error('Invalid component version history.');
+            versions.add(old.version);
+        }
+        return d;
+    }
+    if (v['kind'] !== 'mindspace-component-instance' ||
+        !key(v['definition']) ||
+        !record(v['props']) ||
+        !record(v['bindings']) ||
+        Object.keys(v['props']).length > 50 ||
+        Object.keys(v['bindings']).length > 50 ||
+        Object.entries(v['props']).some(([k, v]) => !key(k) || !value(v)) ||
+        Object.entries(v['bindings']).some(([k, v]) => !key(k) ||
+            typeof v !== 'string' ||
+            !v ||
+            v.length > 200 ||
+            ['__proto__', 'constructor', 'prototype'].includes(v)))
+        throw Error('Invalid component instance properties or bindings.');
+    if (v['componentVersion'] !== undefined &&
+        (!Number.isInteger(v['componentVersion']) || Number(v['componentVersion']) < 1))
+        throw Error('Invalid pinned component version.');
+    if (v['context'] !== undefined &&
+        (typeof v['context'] !== 'string' ||
+            !(0, database_1.safeVaultPath)(v['context']) ||
+            !v['context'].endsWith('.mindpage.json')))
+        throw Error('Component context must be a native page in this vault.');
+    return v;
+}
+function createLibraryComponent(id, name = 'Metric card', starter = 'metric') {
+    if (!['metric', 'notice', 'action'].includes(starter))
+        throw Error('Unknown component starter.');
+    const d = {
+        schemaVersion: 1,
+        kind: 'mindspace-component',
+        id,
+        name,
+        runtime: 'declarative-react-1',
+        version: 1,
+        disabled: false,
+        source: starter === 'notice'
+            ? '<Card><Heading>{prop("Title")}</Heading><Text>{prop("Description")}</Text></Card>'
+            : '<Card><Heading>{prop("Title")}</Heading><Value property="Value"/><Text>{prop("Description")}</Text>' +
+                (starter === 'action' ? '<Button action="increment">Add one</Button>' : '') +
+                '</Card>',
+        properties: [
+            { name: 'Title', type: 'text', default: name },
+            { name: 'Value', type: 'number', default: 0 },
+            { name: 'Description', type: 'text', default: 'Configure this component or edit its JSX.' },
+        ],
+        fallback: 'Component unavailable',
+        previous: [],
+    };
+    return parseComponentFile(JSON.stringify(d));
+}
+function publishLibraryComponent(current, draft) {
+    const next = {
+        ...current,
+        ...draft,
+        id: current.id,
+        kind: current.kind,
+        schemaVersion: current.schemaVersion,
+        version: current.version + 1,
+        previous: [
+            {
+                runtime: current.runtime,
+                version: current.version,
+                source: current.source,
+                properties: current.properties,
+            },
+            ...current.previous,
+        ].slice(0, 5),
+    };
+    return parseComponentFile(JSON.stringify(next));
+}
+function newComponentInstance(id, definition) {
+    return parseComponentFile(JSON.stringify({
+        schemaVersion: 1,
+        kind: 'mindspace-component-instance',
+        id,
+        definition,
+        props: {},
+        bindings: {},
+        disabled: false,
+    }));
+}
+function resolveComponentInstance(d, i, context = {}) {
+    if (i.definition !== d.id)
+        throw Error('Component definition identity changed.');
+    if (d.disabled || i.disabled)
+        throw Error('Component is disabled.');
+    const selected = !i.componentVersion || i.componentVersion === d.version
+        ? d
+        : d.previous.find((v) => v.version === i.componentVersion);
+    if (!selected)
+        throw Error('Pinned version is unavailable. Choose an available version or restore its source.');
+    const names = new Set(selected.properties.map((p) => p.name));
+    if ([...Object.keys(i.props), ...Object.keys(i.bindings)].some((k) => !names.has(k)))
+        throw Error('An instance property is no longer declared. Select the matching version or update its settings.');
+    const values = {};
+    for (const p of selected.properties) {
+        const field = i.bindings[p.name];
+        if (field && !Object.hasOwn(context, field))
+            throw Error('Missing page property: ' + field);
+        const v = field ? context[field] : Object.hasOwn(i.props, p.name) ? i.props[p.name] : p.default;
+        if (!value(v) ||
+            typeof v !==
+                { text: 'string', number: 'number', checkbox: 'boolean' }[p.type])
+            throw Error('Invalid value for component property ' + p.name);
+        values[p.name] = v;
+    }
+    return { source: selected.source, version: selected.version, values };
+}
+function componentRegistry(files) {
+    const definitions = Object.create(null), errors = [], ambiguous = new Set();
+    const paths = Object.keys(files).filter(exports.isComponentDefinitionPath);
+    if (paths.length > 100 || paths.reduce((n, p) => n + files[p].length, 0) > 4000000)
+        throw Error('Component library exceeds 100 definitions or 4,000,000 characters.');
+    for (const path of paths)
+        try {
+            const definition = parseComponentFile(files[path]);
+            if (definition.kind !== 'mindspace-component')
+                throw Error('Expected a component definition.');
+            if (definitions[definition.id] || ambiguous.has(definition.id)) {
+                const first = definitions[definition.id];
+                if (first)
+                    errors.push({
+                        path: first.path,
+                        message: 'Duplicate component identity: ' + definition.id,
+                    });
+                delete definitions[definition.id];
+                ambiguous.add(definition.id);
+                throw Error('Duplicate component identity: ' + definition.id);
+            }
+            definitions[definition.id] = { path, definition };
+        }
+        catch (e) {
+            errors.push({ path, message: e.message });
+        }
+    return { definitions, errors };
+}
+
+},
 "./database-bulk-edit":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -3074,6 +3309,8 @@ function validateBlock(block) {
             (b['componentVersion'] !== undefined &&
                 (!Number.isInteger(b['componentVersion']) || b['componentVersion'] < 1)))
             throw Error('Invalid component instance.');
+        if (b['instancePath'] !== undefined && (typeof b['instancePath'] !== 'string' || !(0, database_1.safeVaultPath)(b['instancePath']) || !b['instancePath'].endsWith('.component-instance.json')))
+            throw Error('Invalid component instance path.');
         if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
             throw Error('Invalid task state.');
         if (b['diagram'] !== undefined &&
@@ -5680,4 +5917,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

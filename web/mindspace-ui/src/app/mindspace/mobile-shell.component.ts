@@ -1,3 +1,4 @@
+import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
 import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
 import { FileModeComponent, type FileMode } from './file-mode.component';
@@ -226,7 +227,7 @@ interface TreeRow {
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
               <button type="button" (click)="newConnectedDocument()">New connected page</button>
-              <button type="button" (click)="newDatabase()">New database</button>
+              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
           </div>
@@ -361,6 +362,7 @@ interface TreeRow {
 })
 export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly vault = inject(VaultService);
+  private readonly componentLibrary=inject(ComponentLibraryService);
   protected readonly auth = inject(AuthService);
   protected readonly config = inject(ServerConfigService);
   private readonly router = inject(Router);
@@ -750,6 +752,9 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     const path=`Page ${crypto.randomUUID().slice(0,8)}.mindpage.json`;
     await this.vault.createFile(path,serializeDocument(newDocument()));
     this.newSheet.set(false);if(this.vault.filePaths().includes(path))this.openPath(path,true);
+  }
+  protected async newReactComponent():Promise<void> {
+    try {const path=await this.componentLibrary.create();this.newSheet.set(false);this.openPath(path,true);}catch(e){this.vault.error.set((e as Error).message);}
   }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;

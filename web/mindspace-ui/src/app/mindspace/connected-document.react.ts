@@ -1,3 +1,4 @@
+import { ComponentRenderer } from './component-renderer.react';
 import { exportFile } from './lib/file-export';
 import { portableDocument } from './lib/portable-document';
 import { zipSync, strToU8 } from 'fflate';
@@ -29,9 +30,7 @@ import {
 import { formula, formulaClockNow, formatFormula, type FormulaValue } from './lib/formula';
 import {
   parseComponentTemplate,
-  templateValue,
   componentUrl,
-  type TemplateNode,
 } from './lib/component-template';
 import { databaseEvaluator, parseDatabase, type Database, type DbRow } from './lib/database';
 import DOMPurify from 'dompurify';
@@ -61,6 +60,9 @@ const NativeTableAlignment = Extension.create({
 });
 const h = React.createElement;
 export interface DocumentSurfaceProps {
+  hostPath?:string;
+  availableComponentInstances?:string[];
+  mountComponent?:(host:HTMLElement,path:string)=>()=>void;
   document: ConnectedDocument;
   readonly: boolean;
   writable: boolean;
@@ -1270,6 +1272,11 @@ function DataVisual({ block: b, props }: { block: DocumentBlock; props: Document
       ),
   );
 }
+function LibraryComponentMount({path,props}:{path:string;props:DocumentSurfaceProps}) {
+  const host=React.useRef<HTMLDivElement>(null);
+  React.useEffect(()=>{if(host.current&&props.mountComponent)return props.mountComponent(host.current,path);return undefined;},[path,props.mountComponent,props.hostPath]);
+  return h('div',{ref:host,className:'native-component-embed'},!props.mountComponent&&h('button',{onClick:()=>props.open(path)},'Open component instance'));
+}
 function CustomComponent({
   block: b,
   props,
@@ -1277,6 +1284,7 @@ function CustomComponent({
   block: DocumentBlock;
   props: DocumentSurfaceProps;
 }) {
+  if(b.instancePath) return b.disabled?h('aside',null,'Component disabled.'):h(LibraryComponentMount,{path:b.instancePath,props});
   const c = props.document.components.find((c) => c.id === b.component);
   if (!c) return h('p', null, 'Choose a reusable component.');
   try {
@@ -1286,59 +1294,11 @@ function CustomComponent({
         ? c.previous?.find((v) => v.version === b.componentVersion)?.source
         : c.source;
     if (!source) throw Error('Requested component version is unavailable.');
-    const nodes = parseComponentTemplate(source),
-      resolve = documentContext(props.document, {}, { ...props.context, ...b.props });
-    const render = (n: TemplateNode, i: number): React.ReactNode => {
-      if (n.text !== undefined) return n.text;
-      if (n.expression !== undefined) return templateValue(n.expression, resolve);
-      const a = n.attrs ?? {},
-        children = (n.children ?? []).map(render);
-      switch (n.tag) {
-        case 'Button':
-          return h(ActionButton, {
-            key: i,
-            block: {
-              id: b.id,
-              type: 'button',
-              action: a['action'],
-              text: (n.children ?? []).map((x) => x.text ?? '').join(''),
-            },
-            props,
-          });
-        case 'Image':
-          return h('img', {
-            key: i,
-            src: props.assetUrls[a['src'] ?? ''] ?? componentUrl(a['src'] ?? '', true),
-            alt: a['alt'] ?? '',
-          });
-        case 'Value':
-          return h('output', { key: i }, formatFormula(resolve(a['property'] ?? '')));
-        case 'Divider':
-          return h('hr', { key: i });
-        case 'Link':
-          return h(
-            'a',
-            {
-              key: i,
-              href: componentUrl(a['href'] ?? ''),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-            },
-            children,
-          );
-        default:
-          return h(
-            n.tag === 'Heading' ? 'h3' : n.tag === 'Text' ? 'p' : 'div',
-            { key: i, className: 'component-' + n.tag?.toLowerCase() },
-            children,
-          );
-      }
-    };
-    return h(
-      'div',
-      { className: 'custom-component', 'data-component-version': c.version },
-      nodes.map(render),
-    );
+    const resolve = documentContext(props.document, {}, { ...props.context, ...b.props });
+    return h('div',{className:'custom-component','data-component-version':b.componentVersion??c.version},ComponentRenderer({
+      source,resolve,assets:props.assetUrls,open:props.open,
+      action:(action,label,key)=>h(ActionButton,{key,block:{id:b.id,type:'button',action,text:label},props}),
+    }));
   } catch (e) {
     return h(
       'aside',
@@ -1700,13 +1660,18 @@ function BlockSettings({
           'Bind text with data-ms-property="Total", inputs with data-ms-input="amount", buttons with data-ms-action="save". Scripts, network requests and direct page access are disabled.',
         ),
       ),
-    b.type === 'component' &&
+    b.type==='component'&&h('label',null,'Library instance',h('select',{
+      'aria-label':'Library component instance',value:b.instancePath??'',
+      onChange:(e:React.ChangeEvent<HTMLSelectElement>)=>set({...b,instancePath:e.target.value||undefined}),
+    },h('option',{value:''},'Use a page-local component'),(props.availableComponentInstances??[]).map(path=>h('option',{key:path,value:path},path)))),
+    b.type==='component'&&b.instancePath&&h('button',{type:'button',onClick:()=>props.open(b.instancePath!)},'Edit component instance'),
+    b.type === 'component' && !b.instancePath &&
       choose(
         'component',
         'Reusable React component',
         props.document.components.map((c) => ({ id: c.id, label: c.name + ' v' + c.version })),
       ),
-    b.type === 'component' &&
+    b.type === 'component' && !b.instancePath &&
       h(
         React.Fragment,
         null,

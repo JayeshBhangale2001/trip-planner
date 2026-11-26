@@ -1,3 +1,5 @@
+import { mountComponentFile } from './component-mount';
+import { isComponentInstancePath } from './lib/component-library';
 import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { resolveVaultLink } from './lib/note-navigation';
@@ -106,6 +108,7 @@ export class ConnectedDocumentComponent implements AfterViewInit {
       readonly,
       options,
     );
+  private readonly mountComponent=(host:HTMLElement,path:string)=>mountComponentFile(host,path,this.injector,this.app,link=>this.openLink.emit(link),this.loadedPath);
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.generation++;
@@ -482,6 +485,9 @@ export class ConnectedDocumentComponent implements AfterViewInit {
       } catch {}
     }
     const props: DocumentSurfaceProps = {
+      hostPath:this.loadedPath,
+      availableComponentInstances:this.vault.filePaths().filter(isComponentInstancePath),
+      mountComponent:this.mountComponent,
       document: d,
       readonly: this.readonly(),
       writable: this.vault.writable(),

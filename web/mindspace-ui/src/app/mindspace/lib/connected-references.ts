@@ -5,7 +5,7 @@ export function rewriteConnectedReferences(
   from: string,
   to: string,
 ): string {
-  if (!/\.(mindpage|database)\.json$/i.test(path)) return source;
+  if (!/\.(mindpage|database|component-instance)\.json$/i.test(path)) return source;
   try {
     const d = JSON.parse(source);
     let changed = false;
@@ -26,6 +26,7 @@ export function rewriteConnectedReferences(
       for (const b of list) {
         if (!b || typeof b !== 'object') continue;
         if (['image', 'link'].includes(b.type)) field(b, 'url');
+        if(b.type==='component')field(b,'instancePath');
         blocks(b.children);
       }
     };
@@ -34,6 +35,7 @@ export function rewriteConnectedReferences(
       for (const a of d.actions ?? []) field(a, 'target');
       blocks(d.blocks);
       blocks(d.trash);
+    } else if(path.toLowerCase().endsWith('.component-instance.json')) {field(d,'context');
     } else {
       const ids: string[] = [];
       for (const p of d.properties ?? []) {

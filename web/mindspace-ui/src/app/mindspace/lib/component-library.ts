@@ -1,0 +1,304 @@
+import { parseComponentTemplate } from './component-template';
+import { safeVaultPath } from './database';
+import { inspectFormula, type FormulaValue } from './formula';
+
+export interface ComponentProperty {
+  name: string;
+  type: 'text' | 'number' | 'checkbox';
+  default: string | number | boolean;
+}
+export interface ComponentRelease {
+  runtime: 'declarative-react-1';
+  version: number;
+  source: string;
+  properties: ComponentProperty[];
+}
+export interface LibraryComponent extends ComponentRelease {
+  schemaVersion: 1;
+  kind: 'mindspace-component';
+  id: string;
+  name: string;
+  fallback: string;
+  disabled: boolean;
+  previous: ComponentRelease[];
+}
+export interface ComponentInstance {
+  schemaVersion: 1;
+  kind: 'mindspace-component-instance';
+  id: string;
+  definition: string;
+  componentVersion?: number;
+  props: Record<string, FormulaValue>;
+  bindings: Record<string, string>;
+  context?: string;
+  disabled: boolean;
+}
+export interface ComponentDraft {
+  file: LibraryComponent | ComponentInstance;
+  schema: string;
+  base: { source: string; revision: number };
+}
+export const isComponentDefinitionPath = (p: string): boolean =>
+  p.toLowerCase().endsWith('.component.json');
+export const isComponentInstancePath = (p: string): boolean =>
+  p.toLowerCase().endsWith('.component-instance.json');
+export const isComponentFilePath = (p: string): boolean =>
+  isComponentDefinitionPath(p) || isComponentInstancePath(p);
+const record = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const key = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(v) &&
+  !['__proto__', 'constructor', 'prototype'].includes(v);
+const value = (v: unknown): boolean =>
+  typeof v === 'boolean' ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  (typeof v === 'string' && v.length <= 10000);
+function release(v: unknown): asserts v is ComponentRelease {
+  if (
+    !record(v) ||
+    !Number.isInteger(v['version']) ||
+    Number(v['version']) < 1 ||
+    v['runtime'] !== 'declarative-react-1' ||
+    typeof v['source'] !== 'string' ||
+    !v['source'].trim() ||
+    !Array.isArray(v['properties']) ||
+    v['properties'].length > 50
+  )
+    throw Error('Invalid component release.');
+  const nodes = parseComponentTemplate(v['source']);
+  const expressions = (nodes: ReturnType<typeof parseComponentTemplate>) => {
+    for (const n of nodes) {
+      if (n.expression) {
+        const report = inspectFormula(n.expression);
+        if (report.error || report.unknownFunctions.length)
+          throw Error(
+            'Invalid component formula: ' + (report.error || report.unknownFunctions.join(', ')),
+          );
+        for (const dep of report.dependencies)
+          if (!names.has(dep.name)) throw Error('Undeclared component property: ' + dep.name);
+      }
+      if (n.tag === 'Value' && !names.has(n.attrs?.['property'] ?? ''))
+        throw Error('Undeclared component property: ' + (n.attrs?.['property'] ?? ''));
+      expressions(n.children ?? []);
+    }
+  };
+  const names = new Set<string>();
+  for (const p of v['properties']) {
+    if (
+      !record(p) ||
+      !key(p['name']) ||
+      names.has(p['name']) ||
+      !['text', 'number', 'checkbox'].includes(String(p['type'])) ||
+      !value(p['default']) ||
+      typeof p['default'] !==
+        ({ text: 'string', number: 'number', checkbox: 'boolean' } as Record<string, string>)[
+          String(p['type'])
+        ]
+    )
+      throw Error('Component properties need distinct names and typed defaults.');
+    names.add(p['name']);
+  }
+  expressions(nodes);
+}
+export function parseComponentFile(source: string): LibraryComponent | ComponentInstance {
+  if (typeof source !== 'string' || source.length > 750000)
+    throw Error('Component file exceeds 750,000 characters.');
+  let v: unknown;
+  try {
+    v = JSON.parse(source);
+  } catch {
+    throw Error('Invalid component JSON. The source has not been changed.');
+  }
+  if (!record(v) || v['schemaVersion'] !== 1 || !key(v['id']) || typeof v['disabled'] !== 'boolean')
+    throw Error('Unsupported component file schema.');
+  if (v['kind'] === 'mindspace-component') {
+    release(v);
+    const d = v as unknown as LibraryComponent;
+    if (
+      typeof d.name !== 'string' ||
+      !d.name.trim() ||
+      d.name.length > 200 ||
+      typeof d.fallback !== 'string' ||
+      d.fallback.length > 10000 ||
+      !Array.isArray(d.previous) ||
+      d.previous.length > 5
+    )
+      throw Error('Invalid component metadata.');
+    const versions = new Set([d.version]);
+    for (const old of d.previous) {
+      release(old);
+      if (old.version >= d.version || versions.has(old.version))
+        throw Error('Invalid component version history.');
+      versions.add(old.version);
+    }
+    return d;
+  }
+  if (
+    v['kind'] !== 'mindspace-component-instance' ||
+    !key(v['definition']) ||
+    !record(v['props']) ||
+    !record(v['bindings']) ||
+    Object.keys(v['props']).length > 50 ||
+    Object.keys(v['bindings']).length > 50 ||
+    Object.entries(v['props']).some(([k, v]) => !key(k) || !value(v)) ||
+    Object.entries(v['bindings']).some(
+      ([k, v]) =>
+        !key(k) ||
+        typeof v !== 'string' ||
+        !v ||
+        v.length > 200 ||
+        ['__proto__', 'constructor', 'prototype'].includes(v),
+    )
+  )
+    throw Error('Invalid component instance properties or bindings.');
+  if (
+    v['componentVersion'] !== undefined &&
+    (!Number.isInteger(v['componentVersion']) || Number(v['componentVersion']) < 1)
+  )
+    throw Error('Invalid pinned component version.');
+  if (
+    v['context'] !== undefined &&
+    (typeof v['context'] !== 'string' ||
+      !safeVaultPath(v['context']) ||
+      !v['context'].endsWith('.mindpage.json'))
+  )
+    throw Error('Component context must be a native page in this vault.');
+  return v as unknown as ComponentInstance;
+}
+export function createLibraryComponent(
+  id: string,
+  name = 'Metric card',
+  starter = 'metric',
+): LibraryComponent {
+  if (!['metric', 'notice', 'action'].includes(starter)) throw Error('Unknown component starter.');
+  const d: LibraryComponent = {
+    schemaVersion: 1,
+    kind: 'mindspace-component',
+    id,
+    name,
+    runtime: 'declarative-react-1',
+    version: 1,
+    disabled: false,
+    source:
+      starter === 'notice'
+        ? '<Card><Heading>{prop("Title")}</Heading><Text>{prop("Description")}</Text></Card>'
+        : '<Card><Heading>{prop("Title")}</Heading><Value property="Value"/><Text>{prop("Description")}</Text>' +
+          (starter === 'action' ? '<Button action="increment">Add one</Button>' : '') +
+          '</Card>',
+    properties: [
+      { name: 'Title', type: 'text', default: name },
+      { name: 'Value', type: 'number', default: 0 },
+      { name: 'Description', type: 'text', default: 'Configure this component or edit its JSX.' },
+    ],
+    fallback: 'Component unavailable',
+    previous: [],
+  };
+  return parseComponentFile(JSON.stringify(d)) as LibraryComponent;
+}
+export function publishLibraryComponent(
+  current: LibraryComponent,
+  draft: Pick<LibraryComponent, 'name' | 'source' | 'properties' | 'fallback' | 'disabled'>,
+): LibraryComponent {
+  const next = {
+    ...current,
+    ...draft,
+    id: current.id,
+    kind: current.kind,
+    schemaVersion: current.schemaVersion,
+    version: current.version + 1,
+    previous: [
+      {
+        runtime: current.runtime,
+        version: current.version,
+        source: current.source,
+        properties: current.properties,
+      },
+      ...current.previous,
+    ].slice(0, 5),
+  };
+  return parseComponentFile(JSON.stringify(next)) as LibraryComponent;
+}
+export function newComponentInstance(id: string, definition: string): ComponentInstance {
+  return parseComponentFile(
+    JSON.stringify({
+      schemaVersion: 1,
+      kind: 'mindspace-component-instance',
+      id,
+      definition,
+      props: {},
+      bindings: {},
+      disabled: false,
+    }),
+  ) as ComponentInstance;
+}
+export function resolveComponentInstance(
+  d: LibraryComponent,
+  i: ComponentInstance,
+  context: Record<string, FormulaValue> = {},
+): { source: string; version: number; values: Record<string, FormulaValue> } {
+  if (i.definition !== d.id) throw Error('Component definition identity changed.');
+  if (d.disabled || i.disabled) throw Error('Component is disabled.');
+  const selected =
+    !i.componentVersion || i.componentVersion === d.version
+      ? d
+      : d.previous.find((v) => v.version === i.componentVersion);
+  if (!selected)
+    throw Error(
+      'Pinned version is unavailable. Choose an available version or restore its source.',
+    );
+  const names = new Set(selected.properties.map((p) => p.name));
+  if ([...Object.keys(i.props), ...Object.keys(i.bindings)].some((k) => !names.has(k)))
+    throw Error(
+      'An instance property is no longer declared. Select the matching version or update its settings.',
+    );
+  const values: Record<string, FormulaValue> = {};
+  for (const p of selected.properties) {
+    const field = i.bindings[p.name];
+    if (field && !Object.hasOwn(context, field)) throw Error('Missing page property: ' + field);
+    const v = field ? context[field] : Object.hasOwn(i.props, p.name) ? i.props[p.name] : p.default;
+    if (
+      !value(v) ||
+      typeof v !==
+        ({ text: 'string', number: 'number', checkbox: 'boolean' } as Record<string, string>)[
+          p.type
+        ]
+    )
+      throw Error('Invalid value for component property ' + p.name);
+    values[p.name] = v!;
+  }
+  return { source: selected.source, version: selected.version, values };
+}
+export function componentRegistry(files: Record<string, string>): {
+  definitions: Record<string, { path: string; definition: LibraryComponent }>;
+  errors: { path: string; message: string }[];
+} {
+  const definitions: Record<string, { path: string; definition: LibraryComponent }> =
+      Object.create(null),
+    errors: { path: string; message: string }[] = [],
+    ambiguous = new Set<string>();
+  const paths = Object.keys(files).filter(isComponentDefinitionPath);
+  if (paths.length > 100 || paths.reduce((n, p) => n + files[p]!.length, 0) > 4000000)
+    throw Error('Component library exceeds 100 definitions or 4,000,000 characters.');
+  for (const path of paths)
+    try {
+      const definition = parseComponentFile(files[path]!);
+      if (definition.kind !== 'mindspace-component')
+        throw Error('Expected a component definition.');
+      if (definitions[definition.id] || ambiguous.has(definition.id)) {
+        const first = definitions[definition.id];
+        if (first)
+          errors.push({
+            path: first.path,
+            message: 'Duplicate component identity: ' + definition.id,
+          });
+        delete definitions[definition.id];
+        ambiguous.add(definition.id);
+        throw Error('Duplicate component identity: ' + definition.id);
+      }
+      definitions[definition.id] = { path, definition };
+    } catch (e) {
+      errors.push({ path, message: (e as Error).message });
+    }
+  return { definitions, errors };
+}

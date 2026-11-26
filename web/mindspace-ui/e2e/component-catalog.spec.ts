@@ -32,10 +32,10 @@ async function openCatalog(page: Page, mobile: boolean) {
 }
 
 for (const mobile of [false, true]) {
-  test(`built-in component catalog stays closed to custom JSX ${mobile ? 'phone' : 'desktop'}`, async ({ page }) => {
+  test(`built-in catalog describes reusable JSX and the runtime boundary ${mobile ? 'phone' : 'desktop'}`, async ({ page }) => {
     await openCatalog(page, mobile);
     const panel = page.getByTestId('component-catalog');
-    await expect(panel).toContainText('Custom JSX stays closed');
+    await expect(panel).toContainText('Reusable JSX components use these tags');
     await expect(panel).toContainText('Card');
     await expect(panel).toContainText('Button');
     await page.screenshot({ path: `../../docs/screenshots/component-catalog-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true });

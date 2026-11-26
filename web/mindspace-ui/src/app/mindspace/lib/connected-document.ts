@@ -81,6 +81,7 @@ export interface DocumentBlock {
   source?: string;
   url?: string;
   component?: string;
+  instancePath?: string;
   componentVersion?: number;
   diagram?: 'mermaid' | 'excalidraw';
   disabled?: boolean;
@@ -193,6 +194,7 @@ export function validateBlock(block: unknown): asserts block is DocumentBlock {
         (!Number.isInteger(b['componentVersion']) || (b['componentVersion'] as number) < 1))
     )
       throw Error('Invalid component instance.');
+    if(b['instancePath']!==undefined&&(typeof b['instancePath']!=='string'||!safeVaultPath(b['instancePath'])||!b['instancePath'].endsWith('.component-instance.json')))throw Error('Invalid component instance path.');
     if (b['checked'] !== undefined && typeof b['checked'] !== 'boolean')
       throw Error('Invalid task state.');
     if (

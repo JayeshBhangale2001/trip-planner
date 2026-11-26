@@ -1,3 +1,5 @@
+import { ComponentFileComponent } from './component-file.component';
+import { isComponentFilePath } from './lib/component-library';
 import { ConnectedDocumentComponent } from './connected-document.component';
 import { isDocumentPath } from './lib/connected-document';
 import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
@@ -9,8 +11,8 @@ import { DrawingViewComponent } from './drawing-view.component';
 import { MindMapComponent } from './mind-map.component';
 @Component({
   selector: 'app-file-view',
-  imports: [ConnectedDocumentComponent, DrawingViewComponent, MindMapComponent],
-  template: `@if (isDocumentPath(path())) {
+  imports: [ComponentFileComponent, ConnectedDocumentComponent, DrawingViewComponent, MindMapComponent],
+  template: `@if (isComponentFilePath(path())) {<app-component-file [path]="path()" [readonly]="readonly()" (openLink)="openLink.emit($event)" />} @else if (isDocumentPath(path())) {
       <app-connected-document [path]="path()" [readonly]="readonly()" (openLink)="openLink.emit($event)" />
     } @else if (isDrawingPath(path())) {
       <app-drawing-view [readonly]="readonly()" [path]="path()" />
@@ -76,6 +78,7 @@ export class FileViewComponent {
   readonly openLink = output<{ target: string; heading?: string; newTab?: boolean }>();
   private readonly vault = inject(VaultService);
   private readonly sanitizer = inject(DomSanitizer);
+  protected readonly isComponentFilePath = isComponentFilePath;
   protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDrawingPath = isDrawingPath;
   protected readonly isMapPath = isMapPath;
@@ -98,7 +101,7 @@ export class FileViewComponent {
     this.html.set(null);
     this.text.set(null);
     this.url.set(null);
-    if (isDocumentPath(path) || isDrawingPath(path) || isMapPath(path)) return;
+    if (isComponentFilePath(path) || isDocumentPath(path) || isDrawingPath(path) || isMapPath(path)) return;
     try {
       if (isTextPath(path)) {
         const text = await this.vault.ensureText(path);

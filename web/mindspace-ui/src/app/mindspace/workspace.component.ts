@@ -1,3 +1,4 @@
+import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
 import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-document';
 import { FileModeComponent, editableFile, type FileMode } from './file-mode.component';
@@ -133,7 +134,7 @@ interface ToastNote {
                 <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
                 <button type="button" title="New connected page" (click)="newConnectedDocument()"><app-icon name="file-text" /></button>
-                <button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
+                <button type="button" title="New React component" aria-label="New React component" (click)="newReactComponent()"><app-icon name="code" /></button><button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
                 <button type="button" title="New drawing" (click)="newDrawing()"><app-icon name="image" /></button>
                 <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
                 <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
@@ -441,6 +442,7 @@ interface ToastNote {
 export class WorkspaceComponent {
   protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
+  private readonly componentLibrary=inject(ComponentLibraryService);
   protected readonly auth = inject(AuthService);
   private readonly mindBridge = inject(MindMapBridge);
   private readonly sanitizer = inject(DomSanitizer);
@@ -572,6 +574,7 @@ export class WorkspaceComponent {
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
+    {id:'react-component',title:'React: Create a reusable component',run:()=>void this.newReactComponent()},
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
     { id: 'drawing', title: 'Drawing: Create Excalidraw drawing', run: () => void this.newDrawing() },
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
@@ -1386,6 +1389,9 @@ export class WorkspaceComponent {
     const path=`Page ${crypto.randomUUID().slice(0,8)}.mindpage.json`;
     await this.vault.createFile(path,serializeDocument(newDocument()));
     if(this.vault.filePaths().includes(path)){this.openFile(path);this.setActiveMode('live');}this.palette.set(null);
+  }
+  protected async newReactComponent():Promise<void> {
+    try {const path=await this.componentLibrary.create();this.openFile(path);this.setActiveMode('live');this.palette.set(null);}catch(e){this.vault.error.set((e as Error).message);}
   }
   protected async newDatabase(): Promise<void> {
     const path = `Database ${crypto.randomUUID().slice(0, 8)}.database.json`;

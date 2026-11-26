@@ -1,3 +1,4 @@
+import { isComponentInstancePath } from './component-library';
 import { readTableLayouts, tableLayoutPrefix, type DocumentTableLayout } from './document-table-layout';
 import { Marked, Lexer } from 'marked';
 import { wikiTablePipes } from './wiki-tables';
@@ -32,6 +33,7 @@ import { escapeHtml, safeEditorUrl, sanitizeRichHtml } from './rich-html';
 
 export interface PageEditorContext {
   markdownContext?: () => RenderContext;
+  mountComponent?: (host:HTMLElement,path:string)=>()=>void;
   mountDatabase?: (host: HTMLElement, path: string) => () => void;
   resolveUrl?: (path: string) => string | null;
   openSource?: (source: string, pos: number, inline: boolean) => void;
@@ -104,7 +106,7 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
         dom.innerHTML = rendered.replace(/^<p>|<\/p>\n?$/g, '');
         const wiki = source.startsWith('![[') ? parseWikiInner(source.slice(3, -2), true) : null;
         const resolved = wiki ? resolveLinkTarget(wiki.target, context.markdownContext?.().files ?? []) : null;
-        const unmount = resolved && isDatabasePath(resolved) ? context.mountDatabase?.(dom, resolved) : undefined;
+        const unmount = resolved && isComponentInstancePath(resolved) ? context.mountComponent?.(dom,resolved) : resolved && isDatabasePath(resolved) ? context.mountDatabase?.(dom, resolved) : undefined;
         if (unmount) dom.classList.add('database-embed');
         dom.title = unmount ? '' : `${source} — double-click to edit`;
         dom.addEventListener('dblclick', (event) => {
