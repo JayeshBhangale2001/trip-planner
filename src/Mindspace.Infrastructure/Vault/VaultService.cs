@@ -826,7 +826,13 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         }
 
         await TouchAsync(vault, [normal], false, ct);
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            var latest = await db.VaultFiles.AsNoTracking().FirstOrDefaultAsync(file => file.VaultId == vault.Id && file.Path == normal, ct);
+            throw new VaultConflictException(normal, latest?.Revision ?? 0, latest?.Text);
+        }
         return existing;
     }
 

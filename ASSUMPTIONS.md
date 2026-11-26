@@ -350,3 +350,5 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 
 - Authentication context is an explicit session generation, not the account-mode boolean or the rotating access token. Account/token setup and sign-out advance it; same-account refresh does not. Pending previews/results are rejected after a session change.
 - Bulk selection includes only records visible after the saved view and Community's transient filters. Hidden selected records are excluded until shown again.
+
+- Command preflight alone is not sufficient for concurrent writers. The existing file Revision column is also an EF concurrency token; failed raced writes roll back the whole command. Single-file saves return the latest revision/text for conflict recovery. No new database column or file format is introduced.
