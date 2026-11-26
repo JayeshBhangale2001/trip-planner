@@ -38,6 +38,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
   readonly cellChange = output<{ row: string; property: string; value: string }>();
   readonly layoutChange = output<Partial<DbTableLayout>>();
   readonly rowOpen = output<string>();
+  readonly selectionChange = output<string[]>();
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('grid');
   private api?: import('ag-grid-community').GridApi;
   private module?: typeof import('ag-grid-community');
@@ -75,6 +76,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
       m = this.module,
       l = this.layout();
     this.api = m.createGrid(this.host().nativeElement, {
+      onSelectionChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
+      onFilterChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
       theme: m.themeQuartz.withParams({
         fontFamily: 'inherit',
         fontSize: 14,
@@ -86,6 +89,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
       }),
       rowData: this.rows(),
       getRowId: (p) => p.data.id,
+      rowSelection: { mode: 'multiRow', checkboxes: true, headerCheckbox: false, enableClickSelection: false },
+      selectionColumnDef: { width: 48, minWidth: 48, maxWidth: 48, pinned: 'left' },
       defaultColDef: {
         sortable: true,
         filter: true,
@@ -162,7 +167,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
           widths: Object.fromEntries(
             e.api
               .getColumns()!
-              .filter((c) => c.getColId() !== '_open')
+              .filter((c) => this.dataColumn(c.getColId()))
               .map((c) => [c.getColId(), c.getActualWidth()]),
           ),
         });
@@ -173,7 +178,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
           order: e.api
             .getAllGridColumns()
             .map((c) => c.getColId())
-            .filter((id) => id !== '_open'),
+            .filter((id) => this.dataColumn(id)),
         });
       },
       onColumnPinned: (e) => {
@@ -181,11 +186,22 @@ export class AgDatabaseGridComponent implements AfterViewInit {
         this.layoutChange.emit({
           pinned: e.api
             .getAllGridColumns()
-            .filter((c) => c.isPinned() && c.getColId() !== '_open')
+            .filter((c) => c.isPinned() && this.dataColumn(c.getColId()))
             .map((c) => c.getColId()),
         });
       },
     });
     this.restoring = false;
+  }
+  selectedIds(): string[] {
+    return this.api ? this.visibleSelection(this.api) : [];
+  }
+  private visibleSelection(api: import('ag-grid-community').GridApi): string[] {
+    const ids: string[] = [];
+    api.forEachNodeAfterFilterAndSort(node => { if (node.isSelected() && node.data?.id) ids.push(node.data.id); });
+    return ids;
+  }
+  private dataColumn(id: string): boolean {
+    return id !== '_open' && !id.startsWith('ag-');
   }
 }

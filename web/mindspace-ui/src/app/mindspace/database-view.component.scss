@@ -435,7 +435,7 @@ tfoot td {
 .column-layout-row > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .layout-table { table-layout:fixed; min-width:0; }
 .layout-table th,.layout-table td { min-width:0; max-width:none; position:relative; overflow-wrap:anywhere; }
-.layout-table th:first-child,.layout-table td:first-child { width:44px; min-width:44px; }
+.layout-table th:first-child,.layout-table td:first-child { width:88px; min-width:88px; }
 .layout-table th button { white-space:normal; overflow-wrap:anywhere; padding-right:15px; }
 .layout-table td { vertical-align:top; }
 .layout-table .cell-text,.layout-table textarea { white-space:pre-wrap; overflow-wrap:anywhere; width:100%; box-sizing:border-box; }

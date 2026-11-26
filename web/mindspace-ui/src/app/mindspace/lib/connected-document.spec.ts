@@ -11,7 +11,7 @@ import {
   documentMarkdown,
   type DocumentBlock,
 } from './connected-document';
-import { parseComponentTemplate, templateValue, componentUrl } from './component-template';
+import { COMPONENT_CATALOG, COMPONENT_TAGS, parseComponentTemplate, templateValue, componentUrl } from './component-template';
 describe('connected documents', () => {
   it('round trips a native page without changing formats', () => {
     const d = newDocument('Trip');
@@ -259,6 +259,13 @@ describe('connected documents', () => {
     expect(md).toContain('## Day one');
     expect(md).toContain('8');
     expect(md).toContain('[button: Shortlist]');
+  });
+});
+describe('built-in component catalog', () => {
+  it('covers every supported tag and no custom tags', () => {
+    expect(COMPONENT_CATALOG.map((item) => item.tag)).toEqual([...COMPONENT_TAGS]);
+    expect(COMPONENT_CATALOG.find((item) => item.tag === 'Button')?.props.find((prop) => prop.name === 'action')?.required).toBe(true);
+    expect(COMPONENT_CATALOG.some((item) => item.tag === ('Script' as never))).toBe(false);
   });
 });
 describe('restricted JSX components', () => {

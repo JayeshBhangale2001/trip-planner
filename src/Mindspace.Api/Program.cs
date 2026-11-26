@@ -28,6 +28,7 @@ builder.Services.AddHttpClient<SharedAuthApi>(client => client.Timeout = TimeSpa
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
+builder.Services.AddScoped<DatabaseBulkService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();

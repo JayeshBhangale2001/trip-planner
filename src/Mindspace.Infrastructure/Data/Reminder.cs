@@ -14,5 +14,17 @@ public sealed class Reminder
     public string? RowId { get; set; }
     public int OffsetMinutes { get; set; }
     public DateTimeOffset? DismissedThrough { get; set; }
+    public bool Enabled { get; set; } = true;
     public long Revision { get; set; } = 1;
+}
+
+public sealed class ReminderRun
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReminderId { get; set; }
+    public Guid VaultId { get; set; }
+    public string Subject { get; set; } = "";
+    public string Occurrence { get; set; } = "";
+    public string Outcome { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

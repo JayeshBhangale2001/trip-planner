@@ -6,6 +6,7 @@ export class ServerDriver implements VaultDriver {
   readonly kind = 'server' as const;
   readonly writable: boolean;
   readonly name: string;
+  readonly vaultId?: string;
   vaultName: string;
   vaultRevision = 0;
   force = false;
@@ -18,6 +19,7 @@ export class ServerDriver implements VaultDriver {
     vaultName: string,
     snapshot?: Snapshot
   ) {
+    this.vaultId = snapshot?.id;
     this.vaultName = snapshot?.name || vaultName;
     this.writable = snapshot?.role !== 'viewer';
     this.name = snapshot?.name || vaultName;

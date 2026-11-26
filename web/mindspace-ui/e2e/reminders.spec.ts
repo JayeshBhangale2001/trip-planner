@@ -24,6 +24,7 @@ for (const mobile of [false, true]) {
       },
     ];
     let reminders: any[] = [];
+    let runs: { occurrence: string; outcome: string; createdAt: string }[] = [];
     await page.route('**/api/**', async (route) => {
       const request = route.request(),
         url = new URL(request.url()),
@@ -58,7 +59,18 @@ for (const mobile of [false, true]) {
         ];
         return route.fulfill({ json: reminder });
       }
+      if (path === '/api/reminders/runs' && request.method() === 'GET') return route.fulfill({ json: runs });
+      if (path.endsWith('/enabled') && request.method() === 'POST') {
+        const body = request.postDataJSON();
+        reminders = reminders.map((item) => ({
+          ...item,
+          reminder: { ...item.reminder, enabled: body.enabled, revision: item.reminder.revision + 1 },
+          occurrences: body.enabled ? ['2026-01-01T09:00Z', '2027-01-02T09:00Z'] : [],
+        }));
+        return route.fulfill({ json: reminders[0]?.reminder ?? {} });
+      }
       if (path.endsWith('/dismiss')) {
+        runs = [{ occurrence: '2026-01-01T09:00:00Z', outcome: 'dismissed', createdAt: '2026-01-01T09:00:00Z' }];
         reminders = reminders.map((i) => ({ ...i, occurrences: ['2027-01-02T09:00Z'] }));
         return route.fulfill({ status: 204 });
       }
@@ -93,6 +105,10 @@ for (const mobile of [false, true]) {
     await panel.getByRole('combobox', { name: 'Repeat', exact: true }).selectOption('weekly');
     await panel.getByRole('button', { name: 'Add reminder', exact: true }).click();
     await expect(panel.getByRole('button', { name: 'Book the hotel', exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Pause reminder', exact: true }).click();
+    await expect(panel.getByText('Paused', { exact: true })).toBeVisible();
+    await panel.getByRole('button', { name: 'Resume reminder', exact: true }).click();
+    await expect(panel.getByText('Paused', { exact: true })).toHaveCount(0);
     await panel.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(panel.getByRole('combobox', { name: 'Repeat', exact: true })).toHaveValue(
       'weekly',
@@ -109,6 +125,8 @@ for (const mobile of [false, true]) {
     );
     await panel.getByRole('button', { name: 'Mark read', exact: true }).click();
     await expect(panel.getByRole('button', { name: 'Mark read', exact: true })).toHaveCount(0);
+    await panel.getByTestId('reminder-history').locator('summary').click();
+    await expect(panel.getByText('dismissed 2026-01-01T09:00:00Z', { exact: true })).toBeVisible();
     await panel.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(panel.getByText('No reminders yet.')).toBeVisible();
   });
