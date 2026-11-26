@@ -18,3 +18,13 @@ The canonical file remains version-1 `.database.json`. AG Grid Community 35 is a
 | Enterprise-only | Pivoting, advanced grouping/server-side row models, integrated charting and advanced Excel features have not been licensed or represented as Community features. The first-party chart/board views are separate Mindspace implementations. |
 
 All AG Grid APIs are not exposed as product settings. See the official [feature comparison](https://www.ag-grid.com/react-data-grid/community-vs-enterprise/). No new paid service or licence is required by this implementation.
+
+## Bulk edit selected records
+
+In an editable server database, select records in the document table or Community grid, then open **Bulk edit selected records**. Choose a property, enter a value, and preview. Review the changed count and named before/after samples before applying. Preview writes nothing. The selection is restricted to the currently visible records; changing the selection/source requires another preview before the first apply.
+
+Numbers retain numeric types, checkboxes require true/false (yes/no and 1/0 are also accepted), dates use ISO format, and select/status values must already be configured options. Multi-select values are comma separated. Empty clears text/select/date or produces null for a number; an empty name is rejected. Use false to clear a checkbox. This slice excludes relations, attachments, rich cells, buttons, formulas, rollups and system fields. Limits: 500 selected IDs, 10,000 value characters, 2,000,000 source characters. Local-folder vaults keep their existing editors.
+
+The whole update is one revision-checked vault command. Failed requests retain inputs. After an interrupted response, **Retry same bulk edit** reuses the exact operation/key, so an already committed update is not applied twice. **Undo last bulk edit** succeeds only while the receipt's revisions still match. Receipts also remain available in Manage vaults under the existing retention policy (30 days, 100 per actor/vault). There is no new database format or automatic migration.
+
+MCP clients call `preview_database_bulk_edit(path, row_ids, property_id, value, vault)`, inspect `changed`, `samples` and `operations`, then pass those frozen operations as `operations_json` to `submit_vault_command` with a stable key. Retain both for retry; do not recreate the timestamped preview for the same key. An empty operations array means no change and must not be submitted. Use `undo_vault_command` for reversal. Read access permits preview; writing still requires the writer grant.

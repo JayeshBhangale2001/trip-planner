@@ -368,8 +368,9 @@
             <button type="button" data-testid="copy-selected" style="min-height:36px" (click)="copySelected()">Copy selected</button>
             <p role="status" data-testid="selection-status">{{ copyStatus() }}</p>
           </div>
+          <app-database-bulk-edit [path]="path()" [database]="database" [ids]="bulkIds()" [readonly]="readonly()" [blocked]="saving() || retry()" (busyChange)="bulkBusy.set($event)" />
           @if (gridEngine() === 'community') {
-            <app-ag-database-grid [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
+            <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)">
             <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">

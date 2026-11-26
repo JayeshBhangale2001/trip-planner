@@ -38,6 +38,7 @@ export class AgDatabaseGridComponent implements AfterViewInit {
   readonly cellChange = output<{ row: string; property: string; value: string }>();
   readonly layoutChange = output<Partial<DbTableLayout>>();
   readonly rowOpen = output<string>();
+  readonly selectionChange = output<string[]>();
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('grid');
   private api?: import('ag-grid-community').GridApi;
   private module?: typeof import('ag-grid-community');
@@ -75,6 +76,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
       m = this.module,
       l = this.layout();
     this.api = m.createGrid(this.host().nativeElement, {
+      onSelectionChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
+      onFilterChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
       theme: m.themeQuartz.withParams({
         fontFamily: 'inherit',
         fontSize: 14,
@@ -191,7 +194,12 @@ export class AgDatabaseGridComponent implements AfterViewInit {
     this.restoring = false;
   }
   selectedIds(): string[] {
-    return this.api?.getSelectedRows().map((row: { id: string }) => row.id) ?? [];
+    return this.api ? this.visibleSelection(this.api) : [];
+  }
+  private visibleSelection(api: import('ag-grid-community').GridApi): string[] {
+    const ids: string[] = [];
+    api.forEachNodeAfterFilterAndSort(node => { if (node.isSelected() && node.data?.id) ids.push(node.data.id); });
+    return ids;
   }
   private dataColumn(id: string): boolean {
     return id !== '_open' && !id.startsWith('ag-');

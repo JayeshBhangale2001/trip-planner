@@ -1,6 +1,6 @@
 # Mindspace implementation master plan
 
-Single source of truth for implementation progress. Updated 21 November 2026. PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
+Single source of truth for implementation progress. Updated 26 November 2026. PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
 
 ## Delivery rules
 
@@ -18,13 +18,27 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M3 | Explicit Markdown promotion, export fidelity and recovery | M0 | Merged: PR #31 (`c8e19e7`). Main Android run 45019838061 passed checks and apk. |
 | M4 | Stable document/file/row references and vault index | M3 | Merged: PR #32 (`497f632`). Main Android run 45021707456 passed checks and apk. |
 | M5 | Transactional actions and reliable recovery across files | M1, M4 | Merged: PR #33 (`87bc39a`). PR head run 45022590235 passed checks and apk. |
-| M6 | Pure JavaScript calculation runtime | M2 | Author preview on this branch. Formulas stay the default. |
+| M6 | Pure JavaScript calculation runtime | M2 | Merged: PRs #34–35 and #38 (`cf8bed6`, `3181577`). Author preview and containment prototype; formulas stay the default. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Merged: PR #37 (`933130e`). Main Android run 45029794699 passed checks and apk. Custom JSX stays closed. |
-| M8 | Advanced database/grid capabilities | M1, M2, M4 | Selection and copy on this branch. Enterprise grid features stay closed. |
-| M9 | Durable automations and reminders/actions | M5 | Planned |
-| M10 | External integrations and per-user credentials | M5, M9 | Planned |
-| M11 | React shell migration and offline durability | M3, M4, M5, M7 | Planned, parity matrix required |
+| M8 | Advanced database/grid capabilities | M1, M2, M4 | Partial: PR #39 merged (`761a042`), selection and clipboard copy. This branch adds validated scalar bulk edits/retry/undo; grouping/subtotals and exchange follow-ups remain. |
+| M9 | Durable automations and reminders/actions | M5 | Partial implementation in open PR #40: personal pause/resume and dismissal history; durable worker/retries remain |
+| M10 | External integrations and per-user credentials | M5, M9 | Mock adapter and encrypted account credentials in open PR #41; real adapters/outbox remain |
+| M11 | React shell migration and offline durability | M3, M4, M5, M7 | Parity matrix in open PR #42; shell migration and durable offline drafts remain |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
+
+## 26 November reconciliation and next steps
+
+Reviewed main `761a042`, merged PRs #30–39 and open PRs [#40](https://github.com/JayeshBhangale2001/trip-planner/pull/40), [#41](https://github.com/JayeshBhangale2001/trip-planner/pull/41), [#42](https://github.com/JayeshBhangale2001/trip-planner/pull/42). Closed PRs #30–39 are merged, not abandoned. Their implementations supersede the old local M4 work; do not reimplement stable IDs/indexing or transactions. Open PR heads passed Android workflows `45029033605`, `45028535536`, `45028798363`, respectively; this is evidence for those heads, not proof of integration with current main.
+
+1. Reliability prerequisite: repair the page-copy preview invalidated by a same-vault polling reset. Snapshot/delta cursors must use change-log IDs consistently; vault content revisions remain separate. Preserve preview context only for the same account and stable vault ID, and recheck write permissions. Keep PR #31's diagram rendering and source comparisons.
+2. Current M8 slice: validated bulk updates for selected stable row IDs. Preview a typed change, then submit one revision-checked command through M5; retain drafts on failure and reuse the receipt for retry/undo. Share validation with MCP. No Enterprise licence is implied.
+3. Continue M8 grouping/subtotals and typed import/export as separate slices. Index refresh is currently a staged rebuild; incremental single-file patches remain a follow-up even though core M4 is delivered.
+4. Review/integrate #40–42 independently; do not duplicate their reminder history, mock credential store or parity matrix. M9 still needs durable execution/retry/DST semantics; M10 needs real authorized adapters; M11 needs route contracts, isolated durable drafts and actual shell parity.
+5. M7 catalog and fixed containment probe are delivered, but arbitrary custom JSX and a capability bridge are still closed. Implement the typed bridge and its isolation gates before enabling author code. M6 preview is not full formula/runtime parity. M12 physical Android and representative vault audits remain release work.
+
+Code review of the open work found two follow-up gates: #40 updates dismissal and inserts history separately, so durable automation needs an atomic history/cursor transaction; #41 uses default ASP.NET data-protection registration, so credential key persistence across deploys/instances must be demonstrated before real adapters depend on it. Neither prototype establishes the full milestone.
+
+No production vault is migrated or rewritten by this reconciliation. Existing source documents stay authoritative.
 
 ## M1 — advanced controls, forms and connected views
 
@@ -58,7 +72,8 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 ## M4 — references and index
 
 - [x] Introduce additive stable file/database IDs, a migration manifest and compatibility adapters for legacy path references. File moves, column renames and vault exports preserve relationships; conflicts require explicit repair.
-- [x] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Rebuild, incremental update and corruption recovery are explicit operations.
+- [x] Add a rebuildable SQLite projection for documents, blocks, fields, database rows, links and dependencies. Track source revisions; source files remain authoritative. Staged rebuild and corruption recovery are explicit operations.
+- [ ] Incremental single-file projection updates with the same revision checks; the current refresh is a full staged rebuild.
 - [x] Query API/MCP supports bounded pagination, selected columns, compound filters/sorts, related records, search and stale-index diagnostics. Enforce vault/user access before resolving IDs or querying.
 - Gate: move/rename/export/reimport fixtures retain formulas, actions, rich cells and graph links; 10k/100k fixtures establish latency/memory baselines with bounded reads.
 
@@ -157,7 +172,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 | M7.2 | Closed: custom JSX stays off. A bridge would need a separate logic worker, a checked message channel, no parent DOM, token, storage, or network, a kill switch, and stale-session rejection. The containment iframe is not that bridge. | DOM/storage/token/network isolation, worker termination, message-source/channel validation, stale-session rejection and mobile parity. |
 | M7.3 | Add version publish/pin/rollback, manifests, capability grants and component diagnostics. Every mutation uses M5 commands and expected revisions. | A component cannot silently widen its access, change another vault, bypass form rules or perform hidden destructive actions. |
 | M8.1 | Done: `GRID-CAPABILITIES.md` lists Community behaviour. The UI package depends on `ag-grid-community` and does not import Enterprise. | No unlicensed Enterprise imports or misleading feature labels. |
-| M8.2 | Partial: saved AND/OR filters already exist. This slice adds keyboard and checkbox row selection plus clipboard copy of visible values. Grouping, subtotals, bulk edits, pivot and Excel stay closed. | Copy does not write the database. A failed clipboard leaves the file unchanged. |
+| M8.2 | Partial: saved AND/OR filters already exist. PR #39 delivered keyboard/checkbox row selection and clipboard copy. This branch adds server-backed bulk edits with typed previews and receipt retry/undo. Grouping, subtotals, pivot and Excel remain follow-ups. | Copy does not write the database. A failed clipboard leaves the file unchanged. |
 | M8.3 | Add pivot/summary/report views and richer charts, typed relations/rollups and calculated-column authoring with the shared query engine. | Deterministic UI/MCP results, stable view definitions and bounded large-data performance. |
 | M8.4 | Design phone property sheets/cards and touch/keyboard equivalents for every grid command. | 360×800 and Capacitor checks; controls are reachable without relying on tiny hover targets or accidental horizontal page scrolling. |
 | M9.1 | Store durable trigger definitions, timezone/recurrence rules, execution cursors and run history. Reuse existing reminder infrastructure. | DST, month boundaries, missed executions and restart recovery; explicit one-time versus recurring behavior. |
@@ -190,3 +205,13 @@ These are queued implementation slices, not claims of delivered functionality. E
 - M3 follow-up / PR #31 merged as `c8e19e7`. Main Android run [45019838061](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/45019838061) passed checks and apk. Mermaid fences promote to native diagram blocks and render with the strict Mermaid renderer. Valid Excalidraw scenes promote and render view-only; invalid scenes stay editable source and are not drawn. The create-only preview compares each block with its source. Portable Markdown writes the fence again. Screenshots: `docs/screenshots/markdown-promotion-{preview-,}{desktop,mobile}.png`. Validation before this merge update: 446 unit, 100 backend, 124 browser and 56 production checks. Diagram source over 100,000 characters stays recoverable. Actions and components are still not reconstructed from portable Markdown.
 
 - M2 follow-up: active/pinned component templates are in the same dependency graph; inactive versions are listed and do not create dependencies. The inspector explains missing, stale and current values, and Open source focuses the block or database column. Subscriptions use stable dependency identities. Clock refresh stays separate from document writes. Database grids ignore unrelated vault files, and a save that is already in flight queues the newer edit instead of dropping it. Screenshots: `docs/screenshots/formula-inspector-{desktop,mobile}.png`. Validation: 447 unit, 101 backend, 124 browser (desktop and 360×800) and 56 production checks. Community-grid column headers are virtualized, so Open source opens the database file there. Durable index revisions remain M4. Physical-device checks remain a device-level gate.
+
+### 26 November continuation — sync recovery and M8 bulk edits
+
+- Reliability: snapshot/delta cursors consistently use change-log IDs, including batches and interleaved vaults; stale/future cursors reset to a usable snapshot. Folder/file moves publish old-path removals as well as new paths. A same-account/same-ID refresh preserves an open copy preview; different vault identities and permission downgrades still prevent writes. “Promote page” is labelled “Create interactive copy”. Diagram/source comparison work from #31 is retained.
+- M8: native and Community table selections can preview and set one writable property across 1–500 stable row IDs. Shared validation rejects invalid numbers/dates/checkboxes/options, missing records, duplicate IDs, empty titles and calculated/rich/relation/file fields. Preview shows changed count and up to 20 named samples; unchanged records keep timestamps.
+- Database file revisions are now EF concurrency tokens: the revision predicate is enforced by the SQL update/delete, not only a preflight read. The regression reproduced an overwrite from a stale tracked row before the fix; the fixed command rolls back its other file creation too. Ordinary file saves return the latest conflict revision/text. The existing revision column is reused, so no storage migration is required.
+- The explicit apply uses the existing M5 command service with a frozen operation and idempotency key. Interrupted-response retry replays that exact payload. Undo uses the same revision-checked receipt mechanism; a newer edit prevents undo. Inputs survive validation and write errors. Server vaults only in this slice; local-folder mutation receipts are not claimed.
+- MCP: `preview_database_bulk_edit` is read-only and returns a typed preview plus frozen operations. Submit through `submit_vault_command`, retry the original operations/key, and undo through `undo_vault_command`. Catalog has 94 tools on this branch. Actual OAuth transport tests cover reader-preview/writer-submit and another account's denial.
+- Limits: 2,000,000 source characters, 10,000 input characters, 500 selected IDs, one property per preview. Relations, files, rich cells and computed values require their existing specialised editors. This is a first-party Community-compatible operation, not an Enterprise range/fill/pivot feature. Grouping/subtotals and typed CSV exchange are next; #40–42 remain separate open work.
+- Local evidence: 485 frontend unit tests, 125 backend tests (including real HTTP/OAuth MCP validation and concurrent-writer rollback), 3 diagram converter tests and 8 focused desktop/360×800 bulk checks passed. The PR records the final full production-browser and Android workflow results; branch checks must pass before release. Physical Android interaction remains a device-level gate. Screenshots: `docs/screenshots/database-bulk-preview-{native,community}-{desktop,mobile}.png` and refreshed page-copy previews.
