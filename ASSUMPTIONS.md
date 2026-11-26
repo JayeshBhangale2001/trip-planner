@@ -385,3 +385,11 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Food nutrition is manually supplied per serving; quantities scale it. Diary dates are local dates, historical nutrition is stored in each entry and dated user goals do not change earlier days.
 - F1 saves use existing atomic command receipts and optimistic file revisions. Pending-request reload recovery is session-scoped; unsubmitted forms and offline/process-restart drafts are not durable yet. No automatic reconnect writes.
 - The old gym content is already archived in Personal, with a verified ZIP backup. This code change does not seed or replace production vault files before deployment.
+
+## Generic app composition AP1 — 26 November 2026
+
+- The owner asked to save the personal-app-platform plan and start implementation. The authoritative ordered plan is `docs/plans/APPLICATION-PLATFORM.md`; AP1 is a composition/inspector foundation, not a claim that AP2–AP5 are complete.
+- Version-2 root compositions coexist with the live version-1 Gym recipe. Installation is create-only and never silently converts or replaces Gym/data.
+- Reuse existing component definitions, declarative JSX parser and native command receipts. App-local variants are stored inside the app; promotion into separate reusable definitions is later work.
+- Runtime actions initially navigate or assign typed transient state. Native record forms/mutations, formulas/relations, drag/drop layout and arbitrary React hooks/imports are subsequent gates.
+- One root app per vault initially. Inspector drafts are in-memory; attempted command recovery uses the existing session-scoped storage. No production app is installed during source implementation.

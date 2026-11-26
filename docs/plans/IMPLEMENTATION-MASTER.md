@@ -264,3 +264,7 @@ The owner approved an application experience rather than another static gym dash
 - **F5:** configured nutrition/barcode providers, optional device integrations and physical Android/offline verification.
 
 F1 local validation passed: 527 frontend tests, 137 backend tests, production build, diagram converter and all 118 production-browser scenarios (including 12 new desktop/360×800 diary flows). Android CI is recorded on the PR for its final head. It does not claim durable offline form drafts, indexed large-history queries, workouts, charts, water logging or an external food catalog.
+
+## Generic application platform — active direction
+
+The owner requested a saved plan and implementation of apps composed from small reusable components, with inheritance and per-instance JSX customization. `docs/plans/APPLICATION-PLATFORM.md` is the ordered plan and delivery ledger. AP1 starts with stored compositions and a generic renderer/builder; AP2 expands typed record/forms/actions, AP3 definition authoring, AP4 real app compositions and AP5 hardening. Preserve v1 Gym and its data until an explicit validated conversion is available. App recipes are transitional, not the target architecture.

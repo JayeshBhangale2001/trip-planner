@@ -5,7 +5,8 @@ export function rewriteConnectedReferences(
   from: string,
   to: string,
 ): string {
-  if (!/\.(mindpage|database|component-instance)\.json$/i.test(path)) return source;
+  const app = /(^|\/)Mindspace\.app\.json$/i.test(path);
+  if (!app && !/\.(mindpage|database|component-instance)\.json$/i.test(path)) return source;
   try {
     const d = JSON.parse(source);
     let changed = false;
@@ -26,16 +27,25 @@ export function rewriteConnectedReferences(
       for (const b of list) {
         if (!b || typeof b !== 'object') continue;
         if (['image', 'link'].includes(b.type)) field(b, 'url');
-        if(b.type==='component')field(b,'instancePath');
+        if (b.type === 'component') field(b, 'instancePath');
         blocks(b.children);
       }
     };
-    if (path.toLowerCase().endsWith('.mindpage.json')) {
+    if (app && d.kind === 'mindspace-app') {
+      if (d.version === 1) {
+        field(d, 'entries');
+        field(d, 'goals');
+      }
+      if (d.version === 2 && d.queries && typeof d.queries === 'object')
+        for (const q of Object.values(d.queries))
+          if (q && typeof q === 'object') field(q as Record<string, unknown>, 'path');
+    } else if (path.toLowerCase().endsWith('.mindpage.json')) {
       if (d.bindings) for (const key of Object.keys(d.bindings)) field(d.bindings, key);
       for (const a of d.actions ?? []) field(a, 'target');
       blocks(d.blocks);
       blocks(d.trash);
-    } else if(path.toLowerCase().endsWith('.component-instance.json')) {field(d,'context');
+    } else if (path.toLowerCase().endsWith('.component-instance.json')) {
+      field(d, 'context');
     } else {
       const ids: string[] = [];
       for (const p of d.properties ?? []) {

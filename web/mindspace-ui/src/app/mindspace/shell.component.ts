@@ -1,3 +1,5 @@
+import {AppCompositionComponent} from './app-composition.component';
+import {isCompositionSource} from './lib/app-composition';
 import { DiaryAppComponent } from './diary-app.component';
 import { VaultService } from './vault.service';
 import { APP_PATH } from './lib/diary-app';
@@ -10,7 +12,7 @@ import { WorkspaceComponent } from './workspace.component';
 
 @Component({
   selector: 'app-shell',
-  imports: [DiaryAppComponent, WorkspaceComponent, MobileShellComponent],
+  imports: [AppCompositionComponent, DiaryAppComponent, WorkspaceComponent, MobileShellComponent],
   template: `
     @if (
       vault.ready() &&
@@ -18,10 +20,10 @@ import { WorkspaceComponent } from './workspace.component';
       query().get('builder') !== '1' &&
       !params().get('file')
     ) {
-      <app-diary-app />
+      @if(isCompositionSource(vault.text(appPath))){<app-composition />}@else{<app-diary-app />}
     } @else {
       @if (vault.ready() && vault.text(appPath)) {
-        <button class="app-return" (click)="openApp()">Return to fitness app</button>
+        <button class="app-return" (click)="openApp()">{{isCompositionSource(vault.text(appPath)) ? 'Return to app' : 'Return to fitness app'}}</button>
       }
       @if (platform.mobile()) {
         <app-mobile-shell />
@@ -47,6 +49,7 @@ import { WorkspaceComponent } from './workspace.component';
   `,
 })
 export class ShellComponent {
+  protected readonly isCompositionSource=isCompositionSource;
   protected readonly vault = inject(VaultService);
   protected readonly appPath = APP_PATH;
   protected readonly route = inject(ActivatedRoute);

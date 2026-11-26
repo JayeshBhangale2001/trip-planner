@@ -1,0 +1,300 @@
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { VaultService } from './vault.service';
+import { AuthService } from './auth.service';
+import { AppCompositionService } from './app-composition.service';
+import { parseAppComposition } from './lib/app-composition';
+import { isNativeApp } from './lib/platform';
+@Component({
+  selector: 'app-composition',
+  template: `<div #surface></div>
+    @if (error()) {
+      <section role="alert">
+        <p>{{ error() }}</p>
+        <label
+          >Recover app source<textarea
+            [value]="recovery()"
+            [readOnly]="service.preparing() || commands.busy()"
+            (input)="repair($event)"
+          ></textarea></label
+        ><button
+          [disabled]="
+            !vault.writable() || service.preparing() || commands.busy() || !!commands.pending()
+          "
+          (click)="publishRecovery()"
+        >
+          Validate and publish recovery</button
+        ><button [disabled]="service.preparing() || commands.busy()" (click)="discardRecovery()">
+          Discard recovery draft
+        </button>
+        @if (commands.pending()) {
+          <button [disabled]="!vault.writable() || commands.busy()" (click)="retryRecovery()">
+            Retry recovery publication
+          </button>
+        }
+        <button (click)="openVault()">Open vault</button>
+      </section>
+    }`,
+  styles: `
+    :host {
+      display: block;
+      height: 100%;
+      min-width: 0;
+      overflow: auto;
+    }
+    section[role='alert'] {
+      padding: 24px;
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 300px;
+      font-family: monospace;
+    }
+  `,
+})
+export class AppCompositionComponent {
+  protected readonly vault = inject(VaultService);
+  private readonly auth = inject(AuthService);
+  protected readonly service = inject(AppCompositionService);
+  protected readonly commands = this.service.commands;
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly query = toSignal(this.route.queryParamMap, {
+    initialValue: this.route.snapshot.queryParamMap,
+  });
+  private readonly host = viewChild.required<ElementRef<HTMLElement>>('surface');
+  private readonly loaded = signal(false);
+  protected readonly error = signal('');
+  protected readonly recovery = signal('');
+  private root?: import('react-dom/client').Root;
+  private react?: typeof import('react');
+  private view?: typeof import('./app-composition.react');
+  private alive = true;
+  private dirty = false;
+  private recoveryEditing = false;
+  private recoveryRevision = 0;
+  private recoveryCompletion = 0;
+  private back?: { remove: () => Promise<void> };
+  constructor() {
+    const unregister = this.vault.registerEditor(
+      'composition-' + crypto.randomUUID(),
+      () => 'Mindspace.app.json',
+      async () => {
+        if (this.dirty) throw Error('Publish or discard the app composition draft first.');
+      },
+    );
+    inject(DestroyRef).onDestroy(() => {
+      this.alive = false;
+      this.root?.unmount();
+      unregister();
+      void this.back?.remove();
+    });
+    void this.bindBack();
+    effect(() => {
+      this.vault.contextId();
+      this.auth.contextId();
+      untracked(
+        () => void this.commands.activate().catch((e) => this.commands.error.set(e.message)),
+      );
+    });
+    effect(() => {
+      this.host();
+      untracked(() => void this.mount());
+    });
+    effect(() => {
+      this.loaded();
+      this.vault.texts();
+      this.vault.files();
+      this.vault.writable();
+      this.query();
+      this.commands.ready();
+      this.service.preparing();
+      this.commands.busy();
+      this.commands.pending();
+      this.commands.error();
+      this.commands.status();
+      this.commands.undoKey();
+      this.commands.completion();
+      this.vault.contextId();
+      this.auth.contextId();
+      untracked(() => this.render());
+    });
+  }
+  private async bindBack() {
+    try {
+      if (!isNativeApp()) return;
+      const { App } = await import('@capacitor/app');
+      const h = await App.addListener('backButton', ({ canGoBack }) => {
+        if (this.dirty) {
+          this.commands.error.set('Publish or discard the app draft before leaving.');
+          return;
+        }
+        if (canGoBack) window.history.back();
+        else void App.exitApp();
+      });
+      if (this.alive) this.back = h;
+      else await h.remove();
+    } catch {
+      /* Browser/non-native host. */
+    }
+  }
+  private async mount() {
+    try {
+      const [react, client, view] = await Promise.all([
+        import('react'),
+        import('react-dom/client'),
+        import('./app-composition.react'),
+      ]);
+      if (!this.alive) return;
+      this.react = (react as unknown as { default?: typeof react }).default ?? react;
+      const dom = (client as unknown as { default?: typeof client }).default ?? client;
+      this.view = view;
+      this.root = dom.createRoot(this.host().nativeElement);
+      this.loaded.set(true);
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected openVault = () => {
+    if (this.dirty) {
+      this.commands.error.set('Publish or discard the app draft first.');
+      return;
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { builder: '1', screen: null, design: null },
+      queryParamsHandling: 'merge',
+    });
+  };
+  protected repair(e: Event) {
+    this.recovery.set((e.target as HTMLTextAreaElement).value);
+    if (!this.recoveryEditing) this.recoveryCompletion = this.commands.completion();
+    this.recoveryEditing = true;
+    this.dirty = true;
+  }
+  protected async publishRecovery() {
+    try {
+      await this.service.publish(this.recovery(), this.recoveryRevision);
+      this.dirty = false;
+      this.error.set('');
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected async retryRecovery() {
+    try {
+      await this.commands.retry();
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected discardRecovery() {
+    this.recoveryEditing = false;
+    this.dirty = false;
+    this.recovery.set('');
+    this.render();
+  }
+  private render() {
+    if (!this.root || !this.react || !this.view) return;
+    if (this.recoveryEditing) {
+      if (
+        this.commands.completion() !== this.recoveryCompletion &&
+        (this.commands.status().startsWith('Saved') ||
+          this.commands.status().startsWith('Save recovered'))
+      ) {
+        this.recoveryEditing = false;
+        this.dirty = false;
+      } else {
+        if (this.recoveryRevision !== this.vault.revision('Mindspace.app.json'))
+          this.error.set(
+            'The app changed remotely. Your recovery draft is preserved. Copy it before discarding, or retry the original pending publication.',
+          );
+        return;
+      }
+    }
+    try {
+      const source = this.vault.text('Mindspace.app.json'),
+        app = parseAppComposition(source);
+      this.error.set('');
+      const context = this.vault.contextId(),
+        account = this.auth.contextId(),
+        current = () =>
+          this.alive && context === this.vault.contextId() && account === this.auth.contextId();
+      this.root.render(
+        this.react.createElement(this.view.CompositionApp, {
+          key: context + ':' + account,
+          source,
+          revision: this.vault.revision('Mindspace.app.json'),
+          files: Object.fromEntries(
+            this.vault
+              .filePaths()
+              .filter((p) => p.endsWith('.database.json') || p.endsWith('.component.json'))
+              .map((path) => [path, this.vault.text(path)]),
+          ),
+          screen: this.query().get('screen') ?? app.startScreen,
+          design: this.query().get('design') === '1',
+          writable:
+            this.vault.writable() && this.vault.kind() === 'server' && this.commands.ready(),
+          busy: this.commands.busy() || this.service.preparing(),
+          pending: !!this.commands.pending(),
+          completion: this.commands.completion(),
+          error: this.commands.error(),
+          status: this.commands.status(),
+          canUndo: !!this.commands.undoKey(),
+          navigate: (screen, design) => {
+            if (current())
+              void this.router.navigate([], {
+                relativeTo: this.route,
+                queryParams: { screen, design: design ? '1' : null, builder: null },
+                queryParamsHandling: 'merge',
+              });
+          },
+          openVault: this.openVault,
+          open: (path) => {
+            if (this.dirty) {
+              this.commands.error.set('Publish or discard the app draft first.');
+              return;
+            }
+            if (current() && this.vault.filePaths().includes(path))
+              void this.router.navigate(['/v', this.vault.name(), ...path.split('/')]);
+          },
+          save: async (text, revision) => {
+            if (!current()) throw Error('Account or vault changed.');
+            await this.service.publish(text, revision);
+          },
+          retry: () => {
+            if (current()) void this.commands.retry().catch(() => {});
+          },
+          discardPending: () => {
+            if (current())
+              void this.commands.forget().catch((e) => this.commands.error.set(e.message));
+          },
+          undo: () => {
+            if (current()) void this.commands.undo();
+          },
+          dirty: (value) => {
+            if (current()) this.dirty = value;
+          },
+        }),
+      );
+    } catch (e) {
+      this.root.render(null);
+      this.error.set((e as Error).message);
+      if (!this.recoveryEditing) {
+        this.recovery.set(this.vault.text('Mindspace.app.json'));
+        this.recoveryRevision = this.vault.revision('Mindspace.app.json');
+      }
+    }
+  }
+}
