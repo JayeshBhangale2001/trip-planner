@@ -151,6 +151,14 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
             await tx.CommitAsync(ct);
             return ToResult(stored, replayed: false);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            await tx.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            var raced = await db.VaultCommands.AsNoTracking().FirstOrDefaultAsync(row => row.VaultId == vault.Id && row.Actor == actor && row.Key == key, ct);
+            if (raced is not null && raced.Fingerprint == fingerprint) return ToResult(ReadStored(raced.Result), replayed: true);
+            throw new VaultException("A file changed while saving. Nothing was written. Preview again.");
+        }
         catch (DbUpdateException)
         {
             await tx.RollbackAsync(ct);

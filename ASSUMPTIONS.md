@@ -294,11 +294,23 @@ Canvas features:
 - Queries allow at most 200 rows, 8 filters and selected columns from path, kind, public id and revision. Vault access is checked before an id is resolved, and an id from another vault is missing.
 - Measured on this machine: 10,000 synthetic files built in 368 ms and a 50-row query returned in 17 ms; 100,000 files built in 1,989 ms and the same query returned in 24 ms. Those are baselines, not performance targets.
 
+## Built-in component catalog (M7)
+
+- The catalog is the 11 restricted tags. Unknown tags, event handlers, and script blocks stay rejected.
+- A capability bridge for custom JSX would need a separate logic worker, a checked message channel, no parent DOM, token, storage, or network, a kill switch, and stale-session rejection. The containment iframe does not provide that, so custom JSX stays closed.
+- Button `action` is an id. Rendering the catalog or a button does not execute the action.
+
 ## Component containment probe (M7)
 
 - The probe is a fixed document, not author JSX. The iframe sandbox allows scripts and does not share the parent origin.
 - The page accepts a message only when `event.source` is that frame. A matching message from another source is ignored.
 - Removing the frame is the stop control. The component SDK, custom JSX, and capability bridge stay closed.
+
+## Community grid selection (M8)
+
+- The grid adapter is AG Grid Community. Pivot, grouping, server-side row models, range fill and Excel export are not enabled and are not described as available.
+- Row marks live in the page. Copying them writes text to the clipboard and does not change the database file.
+- Saved compound filters remain the view's AND/OR rules. A Community header filter is still a transient grid filter, not a saved view rule.
 
 ## Author calculations (M6)
 
@@ -331,3 +343,18 @@ Canvas features:
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.
+
+## 26 November 2026 — roadmap reconciliation and sync reliability
+
+- Merged PRs #30–39 supersede earlier local milestone work. Open #40–42 are in progress, not delivered main features. The master plan remains the single progress ledger.
+- Snapshot/delta `revision` is an opaque change-log cursor, distinct from a vault's internal content revision and each file's optimistic revision. Clients must round-trip the cursor, never calculate one. Existing JSON field names remain compatible.
+- A same-account, same-stable-vault-ID synchronization reset is not a workspace switch. Permission downgrades still disable writes; another ID, even with the same display name, invalidates an old preview.
+- “Create interactive copy” explains the previous “Promote page” action. The original Markdown is retained and the destination remains create-only.
+
+- The next M8 delivery uses existing M5 server command receipts for safe bulk edits. Local-folder receipt storage, relation/file/rich cell bulk assignment, grouping, pivoting and Excel are separate slices. The supported property list is deliberately explicit and shared by UI/MCP.
+- Bulk preview is read-only but includes a fresh UTC timestamp in the proposed file; it is not marked idempotent. Callers must retain the exact preview operations and key for write retries. A no-op generates no command.
+
+- Authentication context is an explicit session generation, not the account-mode boolean or the rotating access token. Account/token setup and sign-out advance it; same-account refresh does not. Pending previews/results are rejected after a session change.
+- Bulk selection includes only records visible after the saved view and Community's transient filters. Hidden selected records are excluded until shown again.
+
+- Command preflight alone is not sufficient for concurrent writers. The existing file Revision column is also an EF concurrency token; failed raced writes roll back the whole command. Single-file saves return the latest revision/text for conflict recovery. No new database column or file format is introduced.

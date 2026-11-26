@@ -597,7 +597,7 @@ export class VaultService {
     this.saveState.set('saved');
   }
 
-  private async use(driver: VaultDriver): Promise<void> {
+  private async use(driver: VaultDriver, preserveContext = false): Promise<void> {
     this.ready.set(false);
     this.revokeUrls();
     this.clearSnippets();
@@ -605,7 +605,7 @@ export class VaultService {
     this.dirtyGen.clear();
     this.conflict.set(null);
     this.driver = driver;
-    this.contextGeneration.update(n=>n+1);
+    if (!preserveContext) this.contextGeneration.update(n=>n+1);
     this.name.set(driver.name);
     this.writable.set(driver.writable);
     this.kind.set(driver.kind);
@@ -643,9 +643,13 @@ export class VaultService {
   private async refreshServer(): Promise<void> {
     const driver = this.driver;
     if (!(driver instanceof ServerDriver)) return;
+    const account = this.auth.contextId();
     const snapshot = await this.api.snapshot(driver.vaultName);
-    if (this.driver !== driver) return;
-    await this.use(new ServerDriver(this.api, driver.vaultName, snapshot));
+    if (this.driver !== driver || account !== this.auth.contextId()) return;
+    // A synchronization reset replaces the driver, not the user's selected vault.
+    // Preserve the logical context only for the same authenticated account and vault ID.
+    const sameContext = !!driver.vaultId && driver.vaultId === snapshot.id;
+    await this.use(new ServerDriver(this.api, driver.vaultName, snapshot), sameContext);
   }
 
   private startPoll(): void {
@@ -662,10 +666,11 @@ export class VaultService {
     if (!(this.driver instanceof ServerDriver) || this.polling) return;
     const driver = this.driver;
     const account = this.auth.account();
+    const session = this.auth.contextId();
     this.polling = true;
     try {
       const delta = await this.api.changes(driver.vaultRevision, driver.vaultName);
-      if (this.driver !== driver) return;
+      if (this.driver !== driver || session !== this.auth.contextId()) return;
       if (delta.reset) {
         await this.refreshServer();
         return;
@@ -714,7 +719,7 @@ export class VaultService {
         this.files.set(driver.listedFiles());
       }
     } catch (error) {
-      if (account && this.driver === driver && error instanceof VaultRequestError && [401, 403, 404].includes(error.status)) {
+      if (account && (session === this.auth.contextId() || !this.auth.account()) && this.driver === driver && error instanceof VaultRequestError && [401, 403, 404].includes(error.status)) {
         this.close();
         localStorage.removeItem(storageKeys.LAST_VAULT);
         this.error.set(error.status === 401 ? error.message : 'Your account no longer has access to this vault.');

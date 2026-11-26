@@ -1154,6 +1154,66 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./database-bulk-edit":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.bulkEditable = void 0;
+exports.previewDatabaseBulkEdit = previewDatabaseBulkEdit;
+const database_1 = require("./database");
+const writableTypes = new Set(['title', 'text', 'number', 'select', 'multi-select', 'status', 'date', 'checkbox', 'url', 'email', 'phone']);
+const bulkEditable = (property) => writableTypes.has(property.type);
+exports.bulkEditable = bulkEditable;
+/** Pure, bounded preparation; the caller owns revision-checked persistence. */
+function previewDatabaseBulkEdit(source, ids, propertyId, text, now) {
+    if (source.length > 2_000_000)
+        throw Error('Bulk edit supports databases up to 2 MB.');
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 500 || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)
+        throw Error('Select 1–500 distinct record IDs.');
+    if (typeof text !== 'string' || text.length > 10_000)
+        throw Error('The new value exceeds 10,000 characters.');
+    if (typeof now !== 'string' || !Number.isFinite(Date.parse(now)))
+        throw Error('A valid preview timestamp is required.');
+    const db = (0, database_1.parseDatabase)(source);
+    const property = db.properties.find(p => p.id === propertyId);
+    if (!property || !(0, exports.bulkEditable)(property))
+        throw Error('Choose a writable scalar or select property. Relations, files, rich content and calculated properties are not bulk editable.');
+    const selected = new Set(ids);
+    const rows = db.rows.filter(row => selected.has(row.id));
+    if (rows.length !== ids.length)
+        throw Error('A selected record no longer exists. Select the records again.');
+    if (property.type === 'title' && !text.trim())
+        throw Error('A record name is required.');
+    if (property.type === 'checkbox' && !/^(true|false|yes|no|1|0)$/i.test(text.trim()))
+        throw Error('Use true or false for a checkbox.');
+    const value = (0, database_1.parseCell)(property, property.type === 'checkbox' ? text.trim() : text);
+    if (['select', 'status', 'multi-select'].includes(property.type)) {
+        const values = Array.isArray(value) ? value : value === '' ? [] : [value];
+        if (values.some(v => typeof v !== 'string' || !property.options?.includes(v)))
+            throw Error('Choose existing property options.');
+    }
+    if (property.type === 'date' && text && /^\d{4}-\d{2}-\d{2}$/.test(text) && new Date(text).toISOString().slice(0, 10) !== text)
+        throw Error('Use a real calendar date.');
+    const title = db.properties.find(p => p.type === 'title');
+    const samples = [];
+    let changed = 0;
+    for (const row of rows) {
+        const before = row.values[property.id] ?? null;
+        if (JSON.stringify(before) === JSON.stringify(value))
+            continue;
+        if (samples.length < 20)
+            samples.push({ id: row.id, label: String(row.values[title.id] ?? row.id), before, after: value });
+        row.values = { ...row.values, [property.id]: Array.isArray(value) ? [...value] : value };
+        row.updated = now;
+        changed++;
+    }
+    const next = changed ? (0, database_1.serializeDatabase)(db) : source;
+    if (next.length > 2_000_000)
+        throw Error('The updated database exceeds 2 MB.');
+    (0, database_1.parseDatabase)(next);
+    return { selected: ids.length, changed, property: property.name, value, samples, source: next };
+}
+
+},
 "./formula":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -3762,7 +3822,7 @@ function documentViewRows(d, b, databases) {
 "./component-template":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.COMPONENT_TAGS = void 0;
+exports.COMPONENT_CATALOG = exports.COMPONENT_TAGS = void 0;
 exports.parseComponentTemplate = parseComponentTemplate;
 exports.templateValue = templateValue;
 exports.componentUrl = componentUrl;
@@ -3779,6 +3839,20 @@ exports.COMPONENT_TAGS = [
     'Value',
     'Divider',
     'Link',
+];
+/** Built-in catalog. Custom tags stay rejected by the restricted parser. */
+exports.COMPONENT_CATALOG = [
+    { tag: 'Card', role: 'group', props: [], notes: 'Groups children. No event handlers.' },
+    { tag: 'Heading', role: 'heading', props: [{ name: 'level', kind: 'text', required: false }], notes: 'Level is 1, 2, or 3. Text is the accessible name.' },
+    { tag: 'Text', role: 'text', props: [], notes: 'Plain text or a formula expression. Expressions do not run JavaScript.' },
+    { tag: 'Badge', role: 'status', props: [{ name: 'tone', kind: 'text', required: false }], notes: 'Tone is neutral, good, warn, or bad.' },
+    { tag: 'Button', role: 'button', props: [{ name: 'action', kind: 'action', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'The action id is stored. Rendering the button does not run it.' },
+    { tag: 'Image', role: 'img', props: [{ name: 'src', kind: 'url', required: true }, { name: 'alt', kind: 'text', required: true }], notes: 'src must be an https or vault path. javascript: URLs are dropped.' },
+    { tag: 'Stack', role: 'group', props: [], notes: 'Vertical layout of children.' },
+    { tag: 'Columns', role: 'group', props: [], notes: 'Horizontal layout of children. It wraps on a narrow screen.' },
+    { tag: 'Value', role: 'text', props: [{ name: 'property', kind: 'property', required: true }], notes: 'Reads one declared page property. It does not write.' },
+    { tag: 'Divider', role: 'separator', props: [], notes: 'Visual separator with no text.' },
+    { tag: 'Link', role: 'link', props: [{ name: 'href', kind: 'url', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'href must be https or a vault path.' },
 ];
 function parseComponentTemplate(source) {
     if (source.length > 100000)
@@ -5606,4 +5680,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

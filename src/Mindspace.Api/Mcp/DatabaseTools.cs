@@ -10,6 +10,11 @@ namespace Mindspace.Api.Mcp;
 [McpServerToolType]
 public sealed class DatabaseTools(VaultService vaults)
 {
+    [McpServerTool(Name = "preview_database_bulk_edit", ReadOnly = true, Idempotent = false, Destructive = false, UseStructuredContent = true)]
+    [Description("Preview setting one writable database property for 1–500 distinct row IDs. Validates types/options and returns changed count, samples and frozen revision-checked operations without writing. Submit returned operations through submit_vault_command with one stable key; retry that exact payload/key after an interrupted response, and undo_vault_command to reverse. Relations/files/rich/computed properties are excluded. Limit 2 MB. Do not regenerate a preview payload for a retry.")]
+    public Task<DatabaseBulkPreview> PreviewBulk(string path, string[] row_ids, string property_id, string value, string? vault = null, CancellationToken cancellationToken = default) =>
+        new DatabaseBulkService(vaults).Preview(path, row_ids, property_id, value, vault, cancellationToken);
+
     [McpServerTool(Name = "read_database", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
     [Description("Read a database definition including all properties, rows, eight saved-view types, formulas, rollups, relations and templates. Returns the file revision for safe updates.")]
     public async Task<object> Read(string path, string? vault = null, CancellationToken cancellationToken = default) { var f = await vaults.ReadAsync(vault, Path(path), cancellationToken); return new { f.Path, f.Revision, database = DataEngine.Run("validate", new { source = f.Text ?? "" }) }; }

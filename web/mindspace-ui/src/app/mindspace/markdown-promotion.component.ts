@@ -14,11 +14,11 @@ interface Preview extends MarkdownPromotion {
 @Component({
   selector: 'app-markdown-promotion',
   template: ` <button type="button" [disabled]="!vault.writable() || busy()" (click)="show()">
-      Promote page
+      Create interactive copy
     </button>
     <dialog #modal aria-labelledby="promotion-title" (cancel)="$event.preventDefault(); close()">
       <header>
-        <h2 id="promotion-title">Create a native page</h2>
+        <h2 id="promotion-title">Create an interactive copy</h2>
         <button
           type="button"
           aria-label="Close promotion preview"
@@ -28,7 +28,10 @@ interface Preview extends MarkdownPromotion {
           Close
         </button>
       </header>
-      <p>Your Markdown stays intact. A new page keeps a recoverable copy of the original source.</p>
+      <p>
+        Your original Markdown stays unchanged. The copy supports interactive blocks, controls,
+        formulas and embedded views.
+      </p>
       @if (error()) {
         <p role="alert">{{ error() }}</p>
       }
@@ -48,8 +51,8 @@ interface Preview extends MarkdownPromotion {
       }
       @if (preview(); as p) {
         <label
-          >New native page path<input
-            aria-label="New native page path"
+          >New page file<input
+            aria-label="New page file"
             [value]="destination()"
             [disabled]="busy()"
             (input)="setDestination(value($event))"
@@ -103,10 +106,10 @@ interface Preview extends MarkdownPromotion {
         </details>
         <button
           type="button"
-          [disabled]="busy() || !destination() || !!recovered()"
+          [disabled]="busy() || !vault.writable() || !destination() || !!recovered()"
           (click)="save()"
         >
-          Create native page
+          Create copy
         </button>
         <button type="button" [disabled]="busy()" (click)="prepare()">Refresh preview</button>
       }
@@ -209,7 +212,8 @@ export class MarkdownPromotionComponent {
   readonly path = input.required<string>();
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
-  private readonly api = new VaultApi(inject(AuthService));
+  private readonly auth = inject(AuthService);
+  private readonly api = new VaultApi(this.auth);
   @ViewChild('modal') private modal?: ElementRef<HTMLDialogElement>;
   protected readonly preview = signal<Preview | null>(null);
   protected readonly destination = signal('');
@@ -219,6 +223,8 @@ export class MarkdownPromotionComponent {
   protected readonly error = signal('');
   private scope = '';
   private scopeContext = 0;
+  private scopeAccount = 0;
+  private sameContext(): boolean { return this.scope === this.vault.name() && this.scopeContext === this.vault.contextId() && this.scopeAccount === this.auth.contextId(); }
   private sourcePath = '';
   protected setDestination(value: string) {
     this.destination.set(value);
@@ -233,6 +239,7 @@ export class MarkdownPromotionComponent {
     this.error.set('');
     this.scope = this.vault.name();
     this.scopeContext = this.vault.contextId();
+    this.scopeAccount = this.auth.contextId();
     this.sourcePath = this.path();
     this.modal?.nativeElement.showModal();
     void this.prepare();
@@ -248,7 +255,7 @@ export class MarkdownPromotionComponent {
     this.recovered.set('');
     this.error.set('');
     try {
-      if (this.scope !== this.vault.name() || this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('Vault changed. Close and reopen the preview.');
       await this.vault.flushEditors(this.sourcePath);
       if (this.vault.dirty(this.sourcePath))
@@ -273,7 +280,7 @@ export class MarkdownPromotionComponent {
           destination: this.sourcePath.replace(/\.md$/i, '.mindpage.json'),
         };
       }
-      if (this.scope !== this.vault.name() || this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('Vault changed. Reopen the preview.');
       this.preview.set(p);
       this.destination.set(p.destination);
@@ -291,12 +298,10 @@ export class MarkdownPromotionComponent {
     this.saving.set(true);
     this.error.set('');
     try {
-      if (
-        !this.vault.writable() ||
-        this.scope !== this.vault.name() ||
-        this.scopeContext !== this.vault.contextId()
-      )
-        throw Error('Vault changed or is read-only. Reopen the preview.');
+      if (!this.sameContext())
+        throw Error('The open vault changed. Close and reopen this window.');
+      if (!this.vault.writable())
+        throw Error('This vault is read-only. Creating a copy requires edit access.');
       if (
         !safeVaultPath(target) ||
         normalizePath(target) !== target ||
@@ -320,7 +325,7 @@ export class MarkdownPromotionComponent {
           throw Error('Source changed. Refresh preview before creating.');
         await this.vault.createOnlyFile(target, serializeDocument(p.document));
       }
-      if (this.scope !== this.vault.name() || this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('The page was created in the original vault. Return there to open it.');
       if (this.vault.kind() === 'server') {
         const file = await this.api.file(this.scope, target),
@@ -350,14 +355,14 @@ export class MarkdownPromotionComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      if (this.scopeContext !== this.vault.contextId() || !safeVaultPath(target))
+      if (!this.sameContext() || !safeVaultPath(target))
         throw Error('Vault or destination changed. Reopen the preview.');
       const server = this.vault.kind() === 'server';
       if (!server) await this.vault.refresh();
       const file = server ? await this.api.file(this.scope, target) : null,
         source = file ? new TextDecoder().decode(file.bytes) : await this.vault.ensureText(target),
         d = parseDocument(source);
-      if (this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('Vault changed. Reopen the preview.');
       if (
         d.id !== p.document.id ||
@@ -378,10 +383,10 @@ export class MarkdownPromotionComponent {
     if (!target || this.busy()) return;
     this.busy.set(true);
     try {
-      if (this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('Vault changed. Reopen the preview.');
       await this.vault.ensureText(target);
-      if (this.scopeContext !== this.vault.contextId())
+      if (!this.sameContext())
         throw Error('Vault changed. Reopen the preview.');
       this.modal?.nativeElement.close();
       this.opened.emit(target);
