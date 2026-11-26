@@ -158,11 +158,7 @@ export class VaultApi {
   }
 
   submitCommand(vault: string, key: string, operations: { kind: string; path: string; text?: string; expectedRevision?: number }[]): Promise<unknown> {
-    return this.send(`/api/vault/commands?vault=${encodeURIComponent(vault)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, operations })
-    }).then((response) => response.json());
+    return this.content(`vault/commands?vault=${encodeURIComponent(vault)}`, { key, operations });
   }
 
   indexAction(vault: string, action: 'rebuild' | 'recover'): Promise<{ state?: string; files?: number; stale?: boolean; issues?: string[] }> {

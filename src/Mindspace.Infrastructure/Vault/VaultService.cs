@@ -195,17 +195,20 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     public async Task<VaultSnapshot> SnapshotAsync(string? name, CancellationToken ct)
     {
         var vault = await OpenAsync(name, ct);
+        // Capture before reading files: concurrent changes may be replayed, never skipped.
+        var cursor = await ChangeCursorAsync(vault.Id, ct);
         var files = await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).OrderBy(file => file.Path).ToListAsync(ct);
-        return new VaultSnapshot(vault.Id, vault.Name, vault.Revision, files.Select(ToInfo).ToList(), vault.DisplayName, Role(vault));
+        return new VaultSnapshot(vault.Id, vault.Name, cursor, files.Select(ToInfo).ToList(), vault.DisplayName, Role(vault));
     }
 
     public async Task<VaultDelta> ChangesAsync(string? name, long since, CancellationToken ct)
     {
         var vault = await OpenAsync(name, ct);
-        if (since > 0)
+        var cursor = await ChangeCursorAsync(vault.Id, ct);
+        if (since != 0)
         {
             var oldest = await db.VaultChanges.Where(change => change.VaultId == vault.Id).OrderBy(change => change.Id).Select(change => (long?)change.Id).FirstOrDefaultAsync(ct);
-            if (oldest is null || since < oldest.Value - 1)
+            if (since < 0 || since > cursor || oldest is null || since < oldest.Value - 1)
             {
                 var snapshot = await SnapshotAsync(name, ct);
                 return new VaultDelta(snapshot.Revision, true, snapshot.Files);
@@ -213,7 +216,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         }
 
         var changes = await db.VaultChanges.AsNoTracking()
-            .Where(change => change.VaultId == vault.Id && change.Id > since)
+            .Where(change => change.VaultId == vault.Id && change.Id > since && change.Id <= cursor)
             .OrderBy(change => change.Id)
             .ToListAsync(ct);
         var latest = new Dictionary<string, VaultChange>(StringComparer.Ordinal);
@@ -231,8 +234,13 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
             if (file is not null) infos.Add(ToInfo(file));
         }
 
-        return new VaultDelta(vault.Revision, false, infos);
+        return new VaultDelta(cursor, false, infos);
     }
+
+    // Polling cursors are change-log IDs, not the per-vault content revision.
+    private async Task<long> ChangeCursorAsync(Guid vaultId, CancellationToken ct) =>
+        await db.VaultChanges.Where(change => change.VaultId == vaultId)
+            .Select(change => (long?)change.Id).MaxAsync(ct) ?? 0;
 
     public async Task<VaultFile> ReadAsync(string? vaultName, string path, CancellationToken ct)
     {
@@ -311,11 +319,13 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         var moving = files.Where(file => file.Path == source || file.Path.StartsWith(source + "/", StringComparison.Ordinal)).ToList();
         if (moving.Count == 0) throw new VaultException($"No file or folder at \"{source}\".");
         var universe = files.Select(file => file.Path).ToList();
+        var removedPaths = moving.Select(file => file.Path).ToList();
         var pairedFrom=LinkRewriter.Extension(source)==".md"?source[..^3]+".mindmap.json":null;
         var paired=pairedFrom is null?null:files.FirstOrDefault(f=>f.Path==pairedFrom);
         if(paired is not null && dest.EndsWith(".md")) {
             var pairedTo=dest[..^3]+".mindmap.json";
             if(files.Any(f=>f.Path==pairedTo))throw new VaultException("A paired map already exists at the destination.");
+            removedPaths.Add(paired.Path);
             paired.Path=pairedTo;paired.Revision++;paired.UpdatedAt=DateTimeOffset.UtcNow;moving.Add(paired);
         }
         if (dest == source || dest.StartsWith(source + "/", StringComparison.Ordinal))
@@ -362,6 +372,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         foreach(var file in files.Where(f=>f.Text is not null && (f.Path.EndsWith(".mindpage.json",StringComparison.OrdinalIgnoreCase)||f.Path.EndsWith(".database.json",StringComparison.OrdinalIgnoreCase)))) {
             try {var rewritten=ConnectedReferences.Rewrite(file.Path,file.Text!,source,dest);if(rewritten==file.Text)continue;file.Text=rewritten;file.Size=Encoding.UTF8.GetByteCount(rewritten);file.Revision++;file.UpdatedAt=DateTimeOffset.UtcNow;changed.Add(file.Path);}catch(Exception e)when(e is System.Text.Json.JsonException or InvalidOperationException){/* Preserve malformed legacy documents. */}
         }
+        await TouchAsync(vault, removedPaths, true, ct);
         await TouchAsync(vault, changed, false, ct);
         await db.SaveChangesAsync(ct);
     }

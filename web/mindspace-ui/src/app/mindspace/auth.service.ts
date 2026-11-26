@@ -37,6 +37,9 @@ export class AuthService {
   private accountServer = '';
   private refreshRequest: Promise<boolean> | null = null;
   private generation = 0;
+  private readonly sessionGeneration = signal(0);
+  readonly contextId = this.sessionGeneration.asReadonly();
+  private advanceContext(): void { this.generation++; this.sessionGeneration.update(n => n + 1); }
 
   async set(token: string): Promise<void> {
     const value = token.trim();
@@ -96,7 +99,7 @@ export class AuthService {
     const result = await this.send(server, action, body);
     if (result.verification) return result.verification;
     if (!result.tokens) throw new Error('Sign-in did not return a session.');
-    this.generation++;
+    this.advanceContext();
     this.accountServer = server;
     await this.useAccount(result.tokens);
     return null;
@@ -173,7 +176,7 @@ export class AuthService {
   }
 
   private clearAccount(): void {
-    this.generation++;
+    this.advanceContext();
     this.account.set(false);
     this.accountServer = '';
     this.refreshToken = '';

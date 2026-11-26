@@ -337,3 +337,16 @@ Canvas features:
 ## Latest merge authorization
 
 The owner now explicitly requested “Merge all prs and implement remaining work.” This overrides the earlier review-only pause: merge current project PRs in dependency order after successful checks, then continue the master-plan slices. PR #27 merged as 810456484ec2b6d8ecaf6fcc8ea5a7c8f37b0b94; PR #28 merged as 8a2eadf9c7b184764890578f5dbc121cc5aaf4b5. The native-export follow-up in #29 must pass its updated Android CI before merging.
+
+## 26 November 2026 — roadmap reconciliation and sync reliability
+
+- Merged PRs #30–39 supersede earlier local milestone work. Open #40–42 are in progress, not delivered main features. The master plan remains the single progress ledger.
+- Snapshot/delta `revision` is an opaque change-log cursor, distinct from a vault's internal content revision and each file's optimistic revision. Clients must round-trip the cursor, never calculate one. Existing JSON field names remain compatible.
+- A same-account, same-stable-vault-ID synchronization reset is not a workspace switch. Permission downgrades still disable writes; another ID, even with the same display name, invalidates an old preview.
+- “Create interactive copy” explains the previous “Promote page” action. The original Markdown is retained and the destination remains create-only.
+
+- The next M8 delivery uses existing M5 server command receipts for safe bulk edits. Local-folder receipt storage, relation/file/rich cell bulk assignment, grouping, pivoting and Excel are separate slices. The supported property list is deliberately explicit and shared by UI/MCP.
+- Bulk preview is read-only but includes a fresh UTC timestamp in the proposed file; it is not marked idempotent. Callers must retain the exact preview operations and key for write retries. A no-op generates no command.
+
+- Authentication context is an explicit session generation, not the account-mode boolean or the rotating access token. Account/token setup and sign-out advance it; same-account refresh does not. Pending previews/results are rejected after a session change.
+- Bulk selection includes only records visible after the saved view and Community's transient filters. Hidden selected records are excluded until shown again.

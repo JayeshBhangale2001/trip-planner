@@ -1,3 +1,4 @@
+import { DatabaseBulkEditComponent } from './database-bulk-edit.component';
 import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { DatabaseButtonComponent } from './database-button.component';
@@ -55,7 +56,7 @@ import { moveRowSelection, selectionText } from './lib/row-selection';
 
 @Component({
   selector: 'app-database-view',
-  imports: [DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
+  imports: [DatabaseBulkEditComponent, DatabaseButtonComponent, RichCellComponent, AgDatabaseGridComponent, RemindersComponent, NgTemplateOutlet, FormsModule, IconComponent],
   templateUrl: './database-view.component.html',
   styleUrl: './database-view.component.scss',
   host: { '[attr.data-database-path]': 'path()' },
@@ -77,6 +78,9 @@ export class DatabaseViewComponent {
   protected readonly activeView = signal('');
   protected readonly selectedId = signal('');
   protected readonly marked = signal<string[]>([]);
+  protected readonly communityMarked = signal<string[]>([]);
+  protected readonly bulkBusy = signal(false);
+  protected readonly bulkIds = computed(() => { const visible = new Set(this.rows().map(r => r.id)); return (this.gridEngine() === 'community' ? this.communityMarked() : this.marked()).filter(id => visible.has(id)); });
   protected readonly markAnchor = signal('');
   protected readonly copyStatus = signal('');
   private readonly communityGrid = viewChild(AgDatabaseGridComponent);
@@ -322,6 +326,7 @@ export class DatabaseViewComponent {
       this.invalid.set(false);
       if (changed) {
         this.selectedId.set('');
+        this.marked.set([]); this.communityMarked.set([]);
         this.propertyId.set(null);
         this.retry.set(false);
         this.activeView.set(this.viewId());
@@ -404,7 +409,7 @@ export class DatabaseViewComponent {
     return (event.target as HTMLInputElement).checked;
   }
   protected blocked(): boolean {
-    return this.readonly() || !this.vault.writable() || this.saving() || this.retry();
+    return this.readonly() || !this.vault.writable() || this.saving() || this.retry() || this.bulkBusy();
   }
   private async change(edit: (db: Database) => void): Promise<void> {
     if (this.blocked() || !this.db()) return;
