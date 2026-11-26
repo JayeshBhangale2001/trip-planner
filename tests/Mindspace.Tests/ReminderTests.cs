@@ -117,4 +117,34 @@ public sealed class ReminderTests
         var read=Access("alice","vault:read");
         await Assert.ThrowsAsync<VaultAccessDeniedException>(() => new ReminderService(t.Db,new(t.Db,read),read).SaveAsync(vault.Name,input,null,null,ct));
     }
+    [Fact]
+    public async Task Paused_reminders_do_not_occur_and_dismissals_are_recorded_once()
+    {
+        await using var t = await TestVault.Open();
+        var alice = Access("alice");
+        var vaults = new VaultService(t.Db, alice);
+        var ct = CancellationToken.None;
+        var vault = await vaults.OpenAsync(null, ct);
+        await vaults.WriteTextAsync(vault.Name, "Page.md", "Stay", null, null, false, ct);
+        var service = new ReminderService(t.Db, vaults, alice);
+        var reminder = await service.SaveAsync(vault.Name, new("Page.md", "Trip", "2026-01-01T09:00", "UTC", "daily"), null, null, ct);
+        var paused = await service.SetEnabledAsync(vault.Name, reminder.Id, false, reminder.Revision, ct);
+        var listed = Assert.Single(await service.ListAsync(vault.Name, ct));
+        Assert.False(listed.Reminder.Enabled);
+        Assert.Empty(listed.Occurrences);
+        Assert.Equal("Stay", (await vaults.ReadAsync(vault.Name, "Page.md", ct)).Text);
+        var resumed = await service.SetEnabledAsync(vault.Name, reminder.Id, true, paused.Revision, ct);
+        Assert.NotEmpty(Assert.Single(await service.ListAsync(vault.Name, ct)).Occurrences);
+        await service.DismissAsync(vault.Name, reminder.Id, Utc("2026-01-02T00:00:00Z"), ct);
+        await service.DismissAsync(vault.Name, reminder.Id, Utc("2026-01-02T00:00:00Z"), ct);
+        var runs = await service.RunsAsync(vault.Name, ct);
+        var run = Assert.Single(runs);
+        Assert.Equal("dismissed", run.Outcome);
+        Assert.Equal("2026-01-02T00:00:00Z", run.Occurrence);
+        t.Db.VaultMembers.Add(new() { VaultId = vault.Id, Subject = "bob", Email = "bob@example.test", Role = "viewer" });
+        await t.Db.SaveChangesAsync(ct);
+        var bob = Access("bob");
+        Assert.Empty(await new ReminderService(t.Db, new VaultService(t.Db, bob), bob).RunsAsync(vault.Name, ct));
+        await Assert.ThrowsAsync<VaultException>(() => service.SetEnabledAsync(vault.Name, reminder.Id, false, resumed.Revision, ct));
+    }
 }

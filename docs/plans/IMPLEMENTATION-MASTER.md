@@ -21,7 +21,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M6 | Pure JavaScript calculation runtime | M2 | Merged: PRs #34–35 and #38 (`cf8bed6`, `3181577`). Author preview and containment prototype; formulas stay the default. |
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Merged: PR #37 (`933130e`). Main Android run 45029794699 passed checks and apk. Custom JSX stays closed. |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Partial: PR #39 merged (`761a042`), selection and clipboard copy. This branch adds validated scalar bulk edits/retry/undo; grouping/subtotals and exchange follow-ups remain. |
-| M9 | Durable automations and reminders/actions | M5 | Partial implementation in open PR #40: personal pause/resume and dismissal history; durable worker/retries remain |
+| M9 | Durable automations and reminders/actions | M5 | PR #40 integrated for merge: personal pause/resume and dismissal history; durable worker/retries remain |
 | M10 | External integrations and per-user credentials | M5, M9 | Mock adapter and encrypted account credentials in open PR #41; real adapters/outbox remain |
 | M11 | React shell migration and offline durability | M3, M4, M5, M7 | Parity matrix in open PR #42; shell migration and durable offline drafts remain |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
@@ -215,3 +215,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 - MCP: `preview_database_bulk_edit` is read-only and returns a typed preview plus frozen operations. Submit through `submit_vault_command`, retry the original operations/key, and undo through `undo_vault_command`. Catalog has 94 tools on this branch. Actual OAuth transport tests cover reader-preview/writer-submit and another account's denial.
 - Limits: 2,000,000 source characters, 10,000 input characters, 500 selected IDs, one property per preview. Relations, files, rich cells and computed values require their existing specialised editors. This is a first-party Community-compatible operation, not an Enterprise range/fill/pivot feature. Grouping/subtotals and typed CSV exchange are next; #40–42 remain separate open work.
 - Local evidence: 485 frontend unit tests, 125 backend tests (including real HTTP/OAuth MCP validation and concurrent-writer rollback), 3 diagram converter tests and 8 focused desktop/360×800 bulk checks passed. The PR records the final full production-browser and Android workflow results; branch checks must pass before release. Physical Android interaction remains a device-level gate. Screenshots: `docs/screenshots/database-bulk-preview-{native,community}-{desktop,mobile}.png` and refreshed page-copy previews.
+
+## PR #40 integration
+
+- M9 reminders: `set_reminder_enabled` pauses or resumes a personal reminder without editing the page. `list_reminder_runs` returns dismissal history for that account (96 tools after integration with #43). The same occurrence is stored once. Delivery stays on the signed-in device. There is no server worker and no external send. Screenshots: `docs/screenshots/reminders-{desktop,mobile}.png`. Validation: 449 unit tests, 118 backend tests, and the desktop and 360×800 reminder panel.

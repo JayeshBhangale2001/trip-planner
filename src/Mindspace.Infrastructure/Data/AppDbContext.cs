@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AiPreference> AiPreferences => Set<AiPreference>();
     public DbSet<AiUsage> AiUsage => Set<AiUsage>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<ReminderRun> ReminderRuns => Set<ReminderRun>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
@@ -23,6 +24,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(r => new { r.Subject, r.VaultId });
             entity.Property(r => r.Revision).IsConcurrencyToken();
             entity.HasOne<Vault>().WithMany().HasForeignKey(r => r.VaultId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ReminderRun>(entity =>
+        {
+            entity.HasIndex(run => new { run.ReminderId, run.Occurrence, run.Outcome }).IsUnique();
+            entity.Property(run => run.Subject).HasMaxLength(200);
+            entity.Property(run => run.Occurrence).HasMaxLength(40);
+            entity.Property(run => run.Outcome).HasMaxLength(20);
+            entity.HasOne<Reminder>().WithMany().HasForeignKey(run => run.ReminderId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<OAuthGrant>(entity =>
         {

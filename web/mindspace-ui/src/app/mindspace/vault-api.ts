@@ -226,6 +226,12 @@ export class VaultApi {
   saveReminder(vault: string, input: ReminderInput, id?: string, revision?: number): Promise<unknown> {
     return this.sendJson(`/api/reminders?vault=${encodeURIComponent(vault)}`, { input, id, revision });
   }
+  setReminderEnabled(vault: string, id: string, enabled: boolean, revision: number): Promise<unknown> {
+    return this.sendJson(`/api/reminders/${id}/enabled?vault=${encodeURIComponent(vault)}`, { enabled, revision });
+  }
+  reminderRuns(vault: string): Promise<{ occurrence: string; outcome: string; createdAt: string }[]> {
+    return this.json(`/api/reminders/runs?vault=${encodeURIComponent(vault)}`);
+  }
   async dismissReminder(vault: string, id: string, through: string): Promise<void> {
     await this.send(`/api/reminders/${id}/dismiss?vault=${encodeURIComponent(vault)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ through }) });
   }

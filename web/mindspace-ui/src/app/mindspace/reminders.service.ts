@@ -17,6 +17,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class RemindersService {
   readonly items = signal<ReminderView[]>([]);
+  readonly runs = signal<{ occurrence: string; outcome: string }[]>([]);
   readonly error = signal('');
   readonly delivery = signal('Enable notifications on this device, or use the reminder inbox.');
   readonly clock = signal(Date.now());
@@ -81,6 +82,18 @@ export class RemindersService {
   async save(input: ReminderInput, id?: string, revision?: number): Promise<void> {
     await this.api.saveReminder(this.vault.name(), input, id, revision);
     await this.refresh();
+  }
+  async loadRuns(): Promise<void> {
+    if (!this.auth.account() || this.vault.kind() !== 'server') return;
+    this.runs.set(await this.api.reminderRuns(this.vault.name()));
+  }
+  async setEnabled(item: ReminderView, enabled: boolean): Promise<void> {
+    try {
+      await this.api.setReminderEnabled(item.vault, item.reminder.id, enabled, item.reminder.revision);
+      await this.refresh();
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
   }
   async dismiss(item: ReminderView): Promise<void> {
     try {
