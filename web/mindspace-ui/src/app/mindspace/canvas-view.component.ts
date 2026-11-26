@@ -1,3 +1,5 @@
+import { ComponentFileComponent } from './component-file.component';
+import { isComponentInstancePath } from './lib/component-library';
 import { NgTemplateOutlet } from '@angular/common';
 import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, input, output, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import { DomSanitizer, type SafeHtml, type SafeResourceUrl } from '@angular/platform-browser';
@@ -66,7 +68,7 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
 
 @Component({
   selector: 'app-canvas-view',
-  imports: [IconComponent, NgTemplateOutlet, EditorComponent],
+  imports: [ComponentFileComponent,IconComponent, NgTemplateOutlet, EditorComponent],
   template: `
     <div class="canvas-view" data-testid="canvas-view" [class.is-locked]="readOnly()" [class.is-presenting]="presenting()" [class.is-space]="space" (contextmenu)="onContext($event)">
       @if (searchOpen()) {
@@ -180,6 +182,8 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
                           <div class="card-editor">
                             <app-editor [path]="notePath" mode="live" (openLink)="openLink.emit($event)" />
                           </div>
+                        } @else if (componentPath(node.file); as componentFile) {
+                          @if(showDetail(node)) {<app-component-file [path]="componentFile" [embedded]="true" [readonly]="true" (openLink)="openLink.emit($event)" (click)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()" />} @else {<div class="canvas-lod">{{fileName(node.file)}}</div>}
                         } @else if (imageUrl(node.file); as src) {
                           <img [src]="src" [alt]="fileName(node.file)" />
                         } @else if (noteHtml(node.file); as note) {
@@ -430,6 +434,7 @@ type EdgeArrowMode = 'none' | 'start' | 'end' | 'both';
   `
 })
 export class CanvasViewComponent implements AfterViewInit, OnDestroy {
+  protected componentPath(file:string):string|null {const path=this.resolveFile(file);return path&&isComponentInstancePath(path)?path:null;}
   readonly path = input.required<string>();
   readonly readonly = input<boolean | undefined>(undefined);
   private unregisterEditor?: () => void;
@@ -1092,6 +1097,12 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
   private mobilePointerDown(event: PointerEvent): void {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     const viewport = this.viewport()?.nativeElement;
+    // A captured pointer retargets the eventual click to the viewport instead of the native control.
+    if(event.target instanceof Element&&event.target.closest('app-component-file button, app-component-file input, app-component-file select, app-component-file textarea, app-component-file a')) {
+      const bounds=viewport?.getBoundingClientRect();
+      this.pointers.down(event.pointerId,event.clientX-(bounds?.left??0),event.clientY-(bounds?.top??0));
+      if(!this.pointers.pinching)return;
+    }
     viewport?.setPointerCapture?.(event.pointerId);
     const bounds = viewport?.getBoundingClientRect();
     this.pointers.down(event.pointerId, event.clientX - (bounds?.left ?? 0), event.clientY - (bounds?.top ?? 0));
@@ -1117,7 +1128,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     }
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.closest('.mobile-canvas-tools, .sheet, .sheet-backdrop, .canvas-search, textarea, input, .card-actions, .card-editor, .cm-host')) return;
+    if (target.closest('.mobile-canvas-tools, .sheet, .sheet-backdrop, .canvas-search, textarea, input, .card-actions, .card-editor, .cm-host, app-component-file button, app-component-file select, app-component-file a')) return;
     viewport?.focus();
     const node = target.closest('[data-node]') as HTMLElement | null;
     const id = node?.dataset['node'] ?? null;
@@ -1177,7 +1188,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.closest('.canvas-dock, .canvas-menu, .canvas-search, .present-bar, .canvas-connector-toolbar, .canvas-connector-label')) return;
-    if (!this.space && event.button !== 1 && target.closest('textarea, input, .card-actions, .card-editor, .cm-host')) return;
+    if (!this.space && event.button !== 1 && target.closest('textarea, input, .card-actions, .card-editor, .cm-host, app-component-file button, app-component-file select, app-component-file a')) return;
     this.menu.set(null);
     this.viewport()?.nativeElement.focus();
     const node = target.closest('[data-node]') as HTMLElement | null;
@@ -1460,7 +1471,7 @@ export class CanvasViewComponent implements AfterViewInit, OnDestroy {
 
   protected onKey(event: KeyboardEvent): void {
     const target = event.target;
-    const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof Element && Boolean(target.closest('.cm-host, .card-editor')));
+    const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof Element && Boolean(target.closest('.cm-host, .card-editor, app-component-file button, app-component-file select, app-component-file a')));
     if (this.presenting() && !typing) {
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === ' ') {
         event.preventDefault();

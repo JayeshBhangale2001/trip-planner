@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(100, tools.Length);
+        Assert.Equal(103, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -348,6 +348,34 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         using var bobExchange = await Exchange(await Code("bob"));
         var bobToken = (await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
         Assert.True(Error(await Mcp(bobToken,"preview_database_bulk_edit",new {path="Places.database.json",row_ids=new[]{"a"},property_id="cost",value="42",vault=vault.name})));
+    }
+    [Fact]
+    public async Task Component_library_tools_and_http_share_validation_and_account_scopes()
+    {
+        var vault=await Vault("alice");using var exchange=await Exchange(await Code());
+        var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"write_component_file",new{path="Card.component.json",component_json=ComponentLibraryTests.Definition,vault=vault.name})));
+        Assert.Contains("metric",(await Mcp(token,"list_component_library",new{vault=vault.name})).ToString());
+        using var readExchange=await Exchange(await Code("alice","vault:read"));
+        var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(readToken,"read_component_file",new{path="Card.component.json",vault=vault.name})));
+        Assert.True(Error(await Mcp(readToken,"write_component_file",new{path="Denied.component.json",component_json=ComponentLibraryTests.Definition,vault=vault.name})));
+        using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"list_component_library",new{vault=vault.name})));
+        User("alice");
+        var invalid=ComponentLibraryTests.Definition.Replace("<Card>","<script>");
+        using var bad=await client.PostAsJsonAsync("/api/components/write",new{path="Bad.component.json",source=invalid,vault=vault.name});
+        Assert.Equal(HttpStatusCode.BadRequest,bad.StatusCode);
+        using var listed=await client.GetAsync("/api/components?vault="+Uri.EscapeDataString(vault.name));listed.EnsureSuccessStatusCode();
+        Assert.Contains("metric",await listed.Content.ReadAsStringAsync());
+        Assert.False(Error(await Mcp(token,"write_document",new{path="Counter.mindpage.json",document_json=ComponentLibraryTests.Page,vault=vault.name})));
+        Assert.False(Error(await Mcp(token,"write_component_file",new{path="Counter.component-instance.json",component_json=ComponentLibraryTests.Instance,vault=vault.name})));
+        User("alice");
+        var click=new{path="Counter.mindpage.json",actionId="increment",expectedRevision=1,idempotencyKey="component-http-once",inputsJson="{}",targetExpectedRevision=1,vault=vault.name};
+        using var executed=await client.PostAsJsonAsync("/api/components/action",click);executed.EnsureSuccessStatusCode();
+        using var replay=await client.PostAsJsonAsync("/api/components/action",click);replay.EnsureSuccessStatusCode();
+        Assert.True((await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("replayed").GetBoolean());
+
     }
     public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
     private sealed class Identity : HttpMessageHandler

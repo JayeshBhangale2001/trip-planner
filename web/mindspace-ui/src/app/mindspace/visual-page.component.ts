@@ -1,3 +1,4 @@
+import { mountComponentFile } from './component-mount';
 import { resolveVaultLink } from './lib/note-navigation';
 import { IconComponent } from './icon.component';
 import { commandIcon } from './lib/presentation';
@@ -243,6 +244,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.engine = new Editor({
       element: this.surface().nativeElement,
       extensions: pageExtensions({
+        mountComponent:(host,path)=>mountComponentFile(host,path,this.environment,this.appRef,link=>this.openLink.emit(link)),
         mountDatabase: (host, path) =>
           mountDatabase(host, path, this.environment, this.appRef, (link) =>
             this.openLink.emit(link),
@@ -341,7 +343,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     if (
       event.target instanceof Element &&
       event.target.closest('a') &&
-      !event.target.closest('app-database-view')
+      !event.target.closest('app-database-view,app-component-file')
     ) {
       if (this.handleAnchor(event)) event.stopPropagation();
     }
@@ -841,7 +843,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     const root = this.engine?.view.dom;
     let block = event.target instanceof HTMLElement ? event.target : null;
     if (this.dragIndex >= 0 || !root || !block || !root.contains(block)) return;
-    if (block.closest('app-database-view')) {
+    if (block.closest('app-database-view,app-component-file')) {
       this.clearGutter();
       return;
     }

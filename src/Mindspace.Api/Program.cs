@@ -29,6 +29,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
 builder.Services.AddScoped<DatabaseBulkService>();
+builder.Services.AddScoped<ComponentLibraryService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
@@ -139,6 +140,9 @@ app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
 app.MapConnectorEndpoints();
 app.MapContentEndpoints();
+app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));
+app.MapGet("/api/components", (string? vault, ComponentLibraryService s, CancellationToken ct) => s.List(vault, ct));
+app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();
@@ -183,3 +187,7 @@ if (!app.Environment.IsEnvironment("Testing"))
 app.Run();
 
 public partial class Program;
+
+public sealed record ComponentWriteRequest(string Path,string Source,long? ExpectedRevision,string? Vault);
+
+public sealed record ComponentActionRequest(string Path,string ActionId,long ExpectedRevision,string IdempotencyKey,string InputsJson,long? TargetExpectedRevision,string? Vault);

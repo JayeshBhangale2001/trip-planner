@@ -1,0 +1,165 @@
+import { describe, it, expect } from 'vitest';
+import {
+  componentRegistry,
+  createLibraryComponent,
+  newComponentInstance,
+  parseComponentFile,
+  publishLibraryComponent,
+  resolveComponentInstance,
+} from './component-library';
+import { newDocument, parseDocument, serializeDocument } from './connected-document';
+import { renderMarkdown } from './markdown';
+import { rewriteConnectedReferences } from './connected-references';
+
+describe('component library contract', () => {
+  const original = () => createLibraryComponent('metric', 'Metric');
+  it('renders typed defaults and independent instance overrides without modifying the definition', () => {
+    const d = original(),
+      a = newComponentInstance('a', d.id),
+      b = newComponentInstance('b', d.id);
+    a.props['Value'] = 42;
+    expect(resolveComponentInstance(d, a).values['Value']).toBe(42);
+    expect(resolveComponentInstance(d, b).values['Value']).toBe(0);
+    expect(d.properties.find((p) => p.name === 'Value')!.default).toBe(0);
+  });
+  it('binds explicitly to reactive context properties', () => {
+    const d = original(),
+      i = newComponentInstance('a', d.id);
+    i.bindings['Value'] = 'Count';
+    expect(resolveComponentInstance(d, i, { Count: 2 }).values['Value']).toBe(2);
+    expect(resolveComponentInstance(d, i, { Count: 3 }).values['Value']).toBe(3);
+    expect(() => resolveComponentInstance(d, i, {})).toThrow(/Missing/);
+    expect(() => resolveComponentInstance(d, i, { Count: 'two' })).toThrow(/Invalid value/);
+  });
+  it('pins source and schema together while unpinned instances follow publication', () => {
+    const d = original(),
+      i = newComponentInstance('a', d.id);
+    i.componentVersion = 1;
+    const next = publishLibraryComponent(d, { ...d, source: '<Text>New</Text>', properties: [] });
+    expect(resolveComponentInstance(next, i).source).toBe(d.source);
+    expect(resolveComponentInstance(next, i).values['Value']).toBe(0);
+    delete i.componentVersion;
+    expect(resolveComponentInstance(next, i).source).toBe('<Text>New</Text>');
+    expect(d.version).toBe(1);
+    expect(next.version).toBe(2);
+  });
+  it('retains five snapshots and reports unavailable pins explicitly', () => {
+    let d = original();
+    const i = newComponentInstance('a', d.id);
+    i.componentVersion = 1;
+    for (let n = 0; n < 6; n++)
+      d = publishLibraryComponent(d, { ...d, source: `<Text>${n}</Text>` });
+    expect(d.previous).toHaveLength(5);
+    expect(() => resolveComponentInstance(d, i)).toThrow(/Pinned version/);
+  });
+  it('resolves identity after definition moves and rejects duplicate identities', () => {
+    const d = original(),
+      source = JSON.stringify(d);
+    expect(componentRegistry({ 'Moved/Card.component.json': source }).definitions[d.id]!.path).toBe(
+      'Moved/Card.component.json',
+    );
+    const duplicate = componentRegistry({
+      'A.component.json': source,
+      'B.component.json': source,
+      'C.component.json': source,
+    });
+    expect(duplicate.definitions[d.id]).toBeUndefined();
+    expect(duplicate.errors).toHaveLength(3);
+  });
+  it('reports malformed files without hiding other definitions', () => {
+    const r = componentRegistry({
+      'Broken.component.json': '{',
+      'Good.component.json': JSON.stringify(original()),
+    });
+    expect(r.errors).toHaveLength(1);
+    expect(r.definitions['metric']).toBeTruthy();
+  });
+  it.each(['__proto__', 'constructor', 'prototype'])(
+    'rejects reserved identities and prop names %s',
+    (name) => {
+      const d = original();
+      expect(() => parseComponentFile(JSON.stringify({ ...d, id: name }))).toThrow();
+      expect(() =>
+        parseComponentFile(
+          JSON.stringify({ ...d, properties: [{ name, type: 'number', default: 0 }] }),
+        ),
+      ).toThrow();
+    },
+  );
+  it.each([
+    '<script>alert(1)</script>',
+    '<Card onClick="run"/>',
+    '<Unknown/>',
+    '<Text>{globalThis.process.exit()}</Text>',
+  ])('rejects unsupported executable source %s', (source) => {
+    expect(() => parseComponentFile(JSON.stringify({ ...original(), source }))).toThrow();
+  });
+  it.each([
+    '<Text>{prop("Missing")}</Text>',
+    '<Value property="Missing"/>',
+    '<Text>{unknownFunction()}</Text>',
+  ])('rejects undeclared values before publication: %s', (source) => {
+    expect(() => parseComponentFile(JSON.stringify({ ...original(), source }))).toThrow();
+  });
+  it('supports ordinary identities that shadow Object prototype names', () => {
+    const d = createLibraryComponent('toString');
+    expect(
+      componentRegistry({ 'C.component.json': JSON.stringify(d) }).definitions['toString']!
+        .definition.id,
+    ).toBe('toString');
+  });
+  it('rejects mismatched defaults, oversized sources and invalid version history', () => {
+    const d = original();
+    expect(() =>
+      parseComponentFile(
+        JSON.stringify({ ...d, properties: [{ name: 'X', type: 'number', default: 'x' }] }),
+      ),
+    ).toThrow();
+    expect(() =>
+      parseComponentFile(JSON.stringify({ ...d, source: 'x'.repeat(100001) })),
+    ).toThrow();
+    expect(() =>
+      parseComponentFile(JSON.stringify({ ...d, previous: [{ ...d, version: 1 }] })),
+    ).toThrow();
+  });
+  it('rejects undeclared props, disabled components and unsafe context paths', () => {
+    const d = original(),
+      i = newComponentInstance('a', d.id);
+    i.props['Unknown'] = 'x';
+    expect(() => resolveComponentInstance(d, i)).toThrow(/no longer declared/);
+    delete i.props['Unknown'];
+    expect(() => resolveComponentInstance({ ...d, disabled: true }, i)).toThrow(/disabled/);
+    expect(() => resolveComponentInstance(d, { ...i, definition: 'wrong' })).toThrow(/identity/);
+    expect(() =>
+      parseComponentFile(JSON.stringify({ ...i, context: '../Outside.mindpage.json' })),
+    ).toThrow();
+  });
+  it('preserves native instance references and typed move rewrites without rewriting JSX', () => {
+    const d = newDocument();
+    d.blocks = [
+      { id: 'widget', type: 'component', instancePath: 'Widgets/A.component-instance.json' },
+    ];
+    expect(parseDocument(serializeDocument(d)).blocks[0]!.instancePath).toBe(
+      'Widgets/A.component-instance.json',
+    );
+    const moved = JSON.parse(
+      rewriteConnectedReferences('Page.mindpage.json', serializeDocument(d), 'Widgets', 'Moved'),
+    );
+    expect(moved.blocks[0].instancePath).toBe('Moved/A.component-instance.json');
+    const i = { ...newComponentInstance('i', 'metric'), context: 'Pages/A.mindpage.json' };
+    expect(
+      JSON.parse(
+        rewriteConnectedReferences('I.component-instance.json', JSON.stringify(i), 'Pages', 'New'),
+      ).context,
+    ).toBe('New/A.mindpage.json');
+  });
+  it('renders Markdown mounts and keeps fenced references as source', () => {
+    const path = 'Widgets/A.component-instance.json';
+    expect(renderMarkdown(`![[${path}]]`, { files: [path] })).toContain(
+      'data-ms-component="' + path + '"',
+    );
+    expect(renderMarkdown('```\n![[' + path + ']]\n```', { files: [path] })).not.toContain(
+      'data-ms-component=',
+    );
+  });
+});

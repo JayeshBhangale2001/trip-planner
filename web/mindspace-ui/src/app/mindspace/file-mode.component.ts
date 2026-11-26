@@ -1,3 +1,4 @@
+import { isComponentFilePath } from './lib/component-library';
 import {MarkdownPromotionComponent} from './markdown-promotion.component';
 import { isDocumentPath } from './lib/connected-document';
 import { Component, input, output } from '@angular/core';
@@ -6,7 +7,7 @@ import { isDatabasePath } from './lib/database';
 export type FileMode = 'read' | 'live' | 'source';
 export function editableFile(path: string): boolean {
   return (
-    isDocumentPath(path) ||
+    isComponentFilePath(path) || isDocumentPath(path) ||
     isMarkdownPath(path) ||
     isCanvasPath(path) ||
     isDatabasePath(path) ||

@@ -2,6 +2,20 @@
 
 Single source of truth for implementation progress. Updated 26 November 2026. PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
 
+## Product direction — additive low-code component platform
+
+The owner's latest direction supersedes the shell-migration framing: reusable React components are a native, extensible content type alongside Markdown, canvas, databases and drawings. Existing formats evolve in parallel. Component definitions are distinct from their instances; the built-in library and author-created components share the renderer/contracts. An Angular shell can host the platform; replacing the shell is not a prerequisite or the product goal.
+
+| Slice | Scope | Current status / acceptance |
+|---|---|---|
+| CP1 | Shared definition/instance files, registry, native React host in pages/Markdown/canvas, editable declarative JSX, typed props/context bindings, publication/pins/recovery and MCP | Implemented on `feat/component-platform-foundation`; release checks and PR evidence are recorded with delivery. See `../connected-documents/COMPONENT-PLATFORM.md`. Full React JavaScript is not claimed. |
+| CP2 | Expand the built-in React library: tables, forms, charts, maps, calendars and accessible layouts. Visual prop-schema editing, typed database/record queries, data pickers and reusable component composition | Next. Same definitions/instances and shared query/action semantics in every host. No duplicated page/database store. |
+| CP3 | Full editable React JSX/TSX, hooks and approved bundled libraries, with a terminable logic runtime and typed capability/event bridge | Prototype and containment gates before release. A sandboxed frame alone is insufficient. No parent DOM/token/storage access or ambient network; serialized output, bounded renders and host-validated user-event actions. |
+| CP4 | Low-code composition: events/shared state, forms/dashboards/record layouts, typed capabilities, schema-evolution diagnostics, component versions/pins/rollback and transactional multi-file SDK actions | Follow CP2/CP3. Rendering/effects cannot silently mutate data; explicit actions use the command service. Expose corresponding authoring operations through MCP. |
+| CP5 | Component performance/virtualization, native asset packaging, portable dependency manifests, durable drafts/offline recovery and representative vault audits | Continuous gates; keep the existing Markdown/canvas contracts and device interaction. |
+
+CP1 implementation is deliberately bounded: three starters, eleven trusted React built-ins, editable declarative JSX, text/number/checkbox props and native-page contexts. Arbitrary JavaScript, hooks/imports, nested custom component tags and database hooks remain CP2/CP3 work. The fixed containment probe is evidence for one boundary, not the full runtime.
+
 ## Delivery rules
 
 Implement the milestones in dependency order, in reviewable branches/PRs. Every capability includes UI, storage contract, MCP discoverability and the same validation/calculation semantics. A checked item means working code and evidence, not a design sketch. Record the commit/PR, tests and limitations here after each milestone. Never buy an Enterprise licence, integration subscription or paid runtime merely to satisfy a checklist; use an existing licence if supplied, or document the Community/custom alternative. Do not silently convert or rewrite the owner's live vaults. New examples use synthetic data until the owner explicitly requests a migration.
@@ -23,7 +37,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Partial: PR #39 merged (`761a042`), selection and clipboard copy. This branch adds validated scalar bulk edits/retry/undo; grouping/subtotals and exchange follow-ups remain. |
 | M9 | Durable automations and reminders/actions | M5 | PR #40 integrated for merge: personal pause/resume and dismissal history; durable worker/retries remain |
 | M10 | External integrations and per-user credentials | M5, M9 | Mock adapter and encrypted account credentials in PR #41 integrated for merge; real adapters/outbox remain |
-| M11 | React shell migration and offline durability | M3, M4, M5, M7 | Parity matrix in open PR #42; shell migration and durable offline drafts remain |
+| M11 | Shared shell contracts and offline durability | M3, M4, M5, M7 | Parity matrix in open PR #42; shell migration and durable offline drafts remain |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
 
 ## 26 November reconciliation and next steps
@@ -127,10 +141,10 @@ The containment probe loads a fixed script in an iframe with `sandbox="allow-scr
 - [ ] First adapters follow demonstrated user use cases. Provide a local/mock adapter and test harness before connecting production accounts. Sending email/messages or other external effects requires explicit user authorization.
 - [ ] Integration secrets never reach custom component frames, formula inputs, exports, logs or MCP results. Document costs and provider-specific limitations.
 
-## M11 — React shell and offline durability
+## M11 — shared shell contracts and offline durability
 
 - [ ] Build a route/auth/navigation/file-view parity matrix covering per-user vaults, OAuth consent, breadcrumbs/history, search, graphs/maps/canvas/drawings, reminders, sharing, appearance and Android Back/deep links.
-- [ ] Extract shared route/workspace/command contracts before switching the shell. Migrate one surface at a time, preserve deep links and stored preferences, and retain rollback until parity passes.
+- [ ] Extract shared route/workspace/command contracts for component hosts. Any optional shell refactoring must preserve deep links/preferences and rollback; it is not a component-platform dependency.
 - [ ] Persist unsaved drafts and offline command intents durably per account/vault/device. Reconnect uses revisions/idempotency rather than blind overwrite; sign-out and account switching isolate/clear sensitive caches deliberately.
 - [ ] Package static component assets with APK; document attachment/cache limits and map tile behaviour. Test network interruption, process restart, quota exhaustion and conflict recovery.
 
@@ -229,3 +243,12 @@ These are queued implementation slices, not claims of delivered functionality. E
 - M11 parity matrix: `docs/plans/PARITY-MATRIX.md` is the gate before a React shell. It lists the production specs on this commit and leaves connection routes, unknown-path redirects, offline drafts, and physical-device checks unverified. The shell file is unchanged.
 
 PR #43 is merged as `fd727d5`. This integration retains all reminder, connector, catalog, selection, bulk-edit, revision/concurrency and synchronization changes. The final catalog contains 100 tools. No React shell replacement or offline draft implementation is implied.
+
+## Component-platform foundation delivery
+
+- CP1 adds `.component.json` definitions and `.component-instance.json` instances. One shared React renderer serves existing page-local templates and the library host. Instances mount in native blocks, Markdown reading/live-editor atoms and ordinary canvas file cards. No vault migration or JSON Canvas node-type change.
+- JSX/property drafts preview locally; publication is explicit and revision checked. Definitions preserve identity, automatically advance versions and retain five source/schema snapshots. Instances can pin versions, bind native-page fields and be disabled. Duplicate identities, broken contexts and unsupported source produce recoverable hints.
+- Native actions are explicit clicks through the existing server action implementation and its optimistic revisions/receipt replay. Rendering/publishing never executes actions. Contexts, registry and files stay in the approved vault.
+- New MCP operations: `list_component_library`, `read_component_file`, `write_component_file`; the existing catalog supplies an example/starter contract. Total catalog 103. Existing file/command tools provide move/export/trash/restore.
+- Local validation: 508 frontend unit tests, 134 backend tests, all 106 production-browser scenarios (desktop and 360×800), production build and diagram converter tests passed. Coverage includes typed bindings, schema-aware pins, duplicate IDs, JSX rejection, move preservation, actual OAuth/HTTP calls and one-time action replay. Screenshots and Android workflow results are attached to the PR.
+- Remaining limits and the next CP2/CP3 work are explicit above and in the component-platform guide. In-session draft recovery is implemented; process-durable offline drafts are not.

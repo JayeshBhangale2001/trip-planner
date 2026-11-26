@@ -367,3 +367,13 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 ## Shell parity (M11)
 
 - The parity matrix documents the current Angular shell. React replacement, durable offline drafts and a physical Android install remain separate gates.
+
+## Additive component platform — 26 November 2026
+
+- The owner's latest direction is a low-code React component platform alongside Markdown, canvas and databases, not a mandatory Angular-to-React shell migration. The existing formats and local native-page templates remain supported.
+- CP1 uses the existing declarative JSX subset and trusted React built-ins; full custom React JavaScript/hooks/imports require the later terminable-runtime/capability bridge. Naming and UI explain that distinction.
+- Reusable definitions have stable identities; separate instance files intentionally share their settings when embedded more than once. New instances give independent values/bindings.
+- Publication is explicit and retains five previous source/schema versions. Missing pins show a hint, never silently upgrade. Generic file tools remain available for malformed source recovery.
+- Page/Markdown/canvas hosts use the same component implementation. Context bindings initially target native pages; direct Markdown-frontmatter/database-query hooks and nested custom tags are follow-ups.
+- UI and MCP share schemas/publishing. Embedded actions use the existing single-file native action service with revision checks and receipt replay; destructive confirmation stays on the source page. Multi-file capability SDK actions are later command-service work.
+- Failed drafts are retained in memory per account/vault session and can be downloaded. Durable browser/process restart recovery remains separate work. No production vault content is rewritten or seeded by this implementation.

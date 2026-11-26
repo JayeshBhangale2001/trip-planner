@@ -80,7 +80,7 @@ import { VaultApi } from './vault-api';
           }
           <details data-testid="component-catalog">
             <summary>Built-in components</summary>
-            <p>Custom JSX stays closed. These tags are the supported catalog.</p>
+            <p>Reusable JSX components use these tags. Full React JavaScript is a later runtime step.</p>
             <ul aria-label="Built-in components">
               @for (item of componentCatalog; track item.tag) {
                 <li><strong>{{ item.tag }}</strong> {{ item.role }}. {{ item.notes }}</li>
@@ -89,7 +89,7 @@ import { VaultApi } from './vault-api';
           </details>
           <details data-testid="component-containment" (toggle)="loadContainment($event)">
             <summary>Component containment</summary>
-            <p>Custom JSX stays closed. This probe uses an opaque frame and checks the message source.</p>
+            <p>Full React JavaScript remains gated. This probe uses an opaque frame and checks the message source.</p>
             <iframe data-testid="containment-frame" title="Component containment probe" sandbox="allow-scripts"></iframe>
             <p role="status">{{ containmentStatus() || 'The probe has not reported.' }}</p>
             <button type="button" (click)="stopContainment()">Remove frame</button>
