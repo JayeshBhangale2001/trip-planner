@@ -65,6 +65,19 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <app-vault-sharing [managedVault]="sharing()" (joined)="open($event)" />
           }
+          @if (auth.account()) {
+            <details data-testid="connector-credential">
+              <summary>Connectors</summary>
+              <p>The mock connector stores one personal secret. It is not shown again, exported, or sent anywhere.</p>
+              <form (submit)="saveConnector($event)">
+                <label>Mock secret<input type="password" name="secret" autocomplete="off" data-testid="connector-secret" aria-label="Mock secret" /></label>
+                <button type="submit">Save mock credential</button>
+              </form>
+              <button type="button" (click)="tryConnector()">Try mock connector</button>
+              <button type="button" (click)="disconnectConnector()">Disconnect mock connector</button>
+              <p role="status" data-testid="connector-status">{{ connectorStatus() || 'No connector checked yet.' }}</p>
+            </details>
+          }
           <details data-testid="component-catalog">
             <summary>Built-in components</summary>
             <p>Custom JSX stays closed. These tags are the supported catalog.</p>
@@ -161,6 +174,7 @@ export class VaultSwitcherComponent {
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
+  protected readonly connectorStatus = signal('');
   protected readonly componentCatalog = COMPONENT_CATALOG;
   protected readonly containmentStatus = signal('');
   private containmentFrame?: HTMLIFrameElement;
@@ -238,6 +252,35 @@ export class VaultSwitcherComponent {
     }
   }
 
+  protected async saveConnector(event: Event): Promise<void> {
+    event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const secret = String(new FormData(form).get('secret') ?? '');
+    try {
+      await this.api.saveConnector(secret);
+      form.reset();
+      this.connectorStatus.set('Mock connector saved');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
+  protected async tryConnector(): Promise<void> {
+    try {
+      const result = await this.api.invokeConnector();
+      this.connectorStatus.set(result.detail + ' Length ' + result.secretLength + '.');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
+  protected async disconnectConnector(): Promise<void> {
+    try {
+      await this.api.disconnectConnector();
+      this.connectorStatus.set('Mock connector disconnected');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
   protected loadContainment(event: Event): void {
     const details = event.currentTarget;
     if (!(details instanceof HTMLDetailsElement) || !details.open) return;

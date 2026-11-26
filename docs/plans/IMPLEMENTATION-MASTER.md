@@ -22,7 +22,7 @@ Each feature must preserve desktop and 360×800/Capacitor operation, keyboard ac
 | M7 | Rich component SDK and expanded JSX authoring | M4, M5, M6 | Merged: PR #37 (`933130e`). Main Android run 45029794699 passed checks and apk. Custom JSX stays closed. |
 | M8 | Advanced database/grid capabilities | M1, M2, M4 | Partial: PR #39 merged (`761a042`), selection and clipboard copy. This branch adds validated scalar bulk edits/retry/undo; grouping/subtotals and exchange follow-ups remain. |
 | M9 | Durable automations and reminders/actions | M5 | PR #40 integrated for merge: personal pause/resume and dismissal history; durable worker/retries remain |
-| M10 | External integrations and per-user credentials | M5, M9 | Mock adapter and encrypted account credentials in open PR #41; real adapters/outbox remain |
+| M10 | External integrations and per-user credentials | M5, M9 | Mock adapter and encrypted account credentials in PR #41 integrated for merge; real adapters/outbox remain |
 | M11 | React shell migration and offline durability | M3, M4, M5, M7 | Parity matrix in open PR #42; shell migration and durable offline drafts remain |
 | M12 | Full product audit, accessible polish, documentation and example migrations | Every delivered milestone | Continuous; final release gate |
 
@@ -219,3 +219,7 @@ These are queued implementation slices, not claims of delivered functionality. E
 ## PR #40 integration
 
 - M9 reminders: `set_reminder_enabled` pauses or resumes a personal reminder without editing the page. `list_reminder_runs` returns dismissal history for that account (96 tools after integration with #43). The same occurrence is stored once. Delivery stays on the signed-in device. There is no server worker and no external send. Screenshots: `docs/screenshots/reminders-{desktop,mobile}.png`. Validation: 449 unit tests, 118 backend tests, and the desktop and 360×800 reminder panel.
+
+## PR #41 integration
+
+- M10 mock connector: `list_connectors`, `save_connector_credential`, `disconnect_connector`, and `invoke_mock_connector` (100 tools after integration with #40 and #43). The stored value is data-protected ciphertext. Invoke reports the secret length and does not send it. Screenshots: `docs/screenshots/connector-credential-{desktop,mobile}.png`. Validation: 449 unit tests, 119 backend tests, and the desktop and 360×800 connector panel.

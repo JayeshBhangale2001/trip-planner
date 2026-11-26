@@ -334,6 +334,11 @@ Canvas features:
 - Trash moves the file to `.trash/{publicId}/{original path}` and keeps the public id. Restore refuses an occupied original path. Undo is itself a command, so a later edit makes the whole undo fail before it writes.
 - The Manage vaults panel can restore a trashed file and can record a key by creating `Commands/Check.md`. That button is an explicit command, not a preview.
 
+## Mock connector (M10)
+
+- The only connector is `mock`. It does not call a network, send mail, or post a message.
+- The secret is encrypted with the ASP.NET data-protection purpose `mindspace-connector-v1`. List, invoke, logs, and MCP results do not include the plaintext.
+- The credential belongs to the signed-in account, not to a vault file, so a vault export does not contain it. A read-only grant cannot save or delete it.
 ## Reminder pause and history (M9)
 
 - Pausing a reminder clears its occurrences until it is resumed. The page text is not edited.

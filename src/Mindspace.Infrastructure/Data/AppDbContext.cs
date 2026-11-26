@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AiPreference> AiPreferences => Set<AiPreference>();
     public DbSet<AiUsage> AiUsage => Set<AiUsage>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
+    public DbSet<ConnectorCredential> ConnectorCredentials => Set<ConnectorCredential>();
     public DbSet<ReminderRun> ReminderRuns => Set<ReminderRun>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
@@ -32,6 +33,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(run => run.Occurrence).HasMaxLength(40);
             entity.Property(run => run.Outcome).HasMaxLength(20);
             entity.HasOne<Reminder>().WithMany().HasForeignKey(run => run.ReminderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ConnectorCredential>(entity =>
+        {
+            entity.HasIndex(item => new { item.Subject, item.Connector }).IsUnique();
+            entity.Property(item => item.Subject).HasMaxLength(200);
+            entity.Property(item => item.Connector).HasMaxLength(40);
         });
         modelBuilder.Entity<OAuthGrant>(entity =>
         {

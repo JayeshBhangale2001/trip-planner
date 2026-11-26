@@ -220,6 +220,18 @@ export class VaultApi {
     await this.send(`/api/vault/sharing/${kind}/${encodeURIComponent(id)}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
+  connectors(): Promise<{ connector: string; label: string; configured: boolean; delivery: string }[]> {
+    return this.json('/api/connectors');
+  }
+  saveConnector(secret: string): Promise<{ configured: boolean }> {
+    return this.sendJson('/api/connectors/mock', { secret });
+  }
+  async disconnectConnector(): Promise<void> {
+    await this.send('/api/connectors/mock', { method: 'DELETE' });
+  }
+  invokeConnector(): Promise<{ ok: boolean; secretLength: number; detail: string }> {
+    return this.sendJson('/api/connectors/mock/invoke', {});
+  }
   reminders(vault: string): Promise<Omit<ReminderView, 'vault'>[]> {
     return this.json(`/api/reminders?vault=${encodeURIComponent(vault)}`);
   }
