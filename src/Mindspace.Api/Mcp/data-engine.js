@@ -1231,16 +1231,7 @@ function recordActionContext(app, actionId, files, state) {
     const q = app.queries[action.query];
     if (!q)
         throw Error('Record query unavailable.');
-    const context = { ...app.state };
-    for (const [key, v] of Object.entries(state ?? {})) {
-        if (!Object.hasOwn(context, key) ||
-            typeof v !== typeof context[key] ||
-            !(typeof v === 'boolean' ||
-                (typeof v === 'string' && v.length <= 10000) ||
-                (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e12)))
-            throw Error('Invalid action state.');
-        context[key] = v;
-    }
+    const context = (0, app_composition_1.appState)(app, state);
     const db = (0, database_1.parseDatabase)(files[q.path]);
     if (db.rows.length > 10000)
         throw Error('Record database exceeds 10,000 rows.');
@@ -1332,10 +1323,11 @@ function expenseStarter() {
         kind: 'mindspace-app',
         title: 'Expenses',
         startScreen: 'overview',
-        state: { currency: 'INR', selected: '' },
+        state: { currency: 'INR', selected: '', page: 0 },
         queries: {
             transactions: {
                 path,
+                pageState: 'page',
                 sum: 'total',
                 filters: [{ property: 'currency', state: 'currency' }],
                 sorts: [{ property: 'date', direction: 'desc' }],
@@ -1415,6 +1407,11 @@ function expenseStarter() {
                                 component: 'ui.records',
                                 props: { query: 'transactions', empty: 'No transactions in this currency yet.' },
                             },
+                            {
+                                id: 'overview-pages',
+                                component: 'ui.pagination',
+                                props: { query: 'transactions', label: 'Transactions' },
+                            },
                         ],
                     },
                 },
@@ -1433,6 +1430,11 @@ function expenseStarter() {
                                 props: { text: 'Transactions', level: 1 },
                             },
                             { id: 'currency-records', component: 'currency-filter' },
+                            {
+                                id: 'record-pages',
+                                component: 'ui.pagination',
+                                props: { query: 'transactions', label: 'Transactions' },
+                            },
                             { id: 'entry-form', component: 'ui.record-form', props: { action: 'save' } },
                             {
                                 id: 'entries',
@@ -1456,6 +1458,11 @@ function expenseStarter() {
                     component: 'ui.stack',
                     slots: {
                         content: [
+                            {
+                                id: 'detail-pages',
+                                component: 'ui.pagination',
+                                props: { query: 'transactions', label: 'Transactions' },
+                            },
                             {
                                 id: 'pick-record',
                                 component: 'ui.record-picker',
@@ -1516,6 +1523,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.APP_COMPONENTS = void 0;
 exports.isCompositionSource = isCompositionSource;
 exports.parseAppComposition = parseAppComposition;
+exports.appState = appState;
+exports.updateAppState = updateAppState;
+exports.queryAppRecords = queryAppRecords;
 exports.appQueries = appQueries;
 exports.resolveAppNode = resolveAppNode;
 exports.createAppResolver = createAppResolver;
@@ -1570,6 +1580,11 @@ exports.APP_COMPONENTS = {
             state: { type: 'text', default: '' },
             options: { type: 'text', default: '' },
         },
+        slots: [],
+    },
+    'ui.pagination': {
+        label: 'Query pagination',
+        props: { query: { type: 'text', default: '' }, label: { type: 'text', default: 'Records' } },
         slots: [],
     },
     'ui.record-picker': {
@@ -1678,6 +1693,11 @@ function parseAppComposition(source) {
             (q.sum !== undefined && !safe(q.sum)) ||
             (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100)))
             throw Error('Invalid bounded native database query.');
+        if (q.pageState !== undefined &&
+            (!safe(q.pageState) ||
+                !Object.hasOwn(a.state, q.pageState) ||
+                !pageIndex(a.state[q.pageState])))
+            throw Error('Pagination needs a declared nonnegative integer state (0–9999).');
         if (q.filters !== undefined && (!Array.isArray(q.filters) || q.filters.length > 10))
             throw Error('Use at most 10 query filters.');
         for (const f of q.filters ?? []) {
@@ -1782,6 +1802,10 @@ function parseAppComposition(source) {
                     typeof action.value !== typeof a.state[action.state])) ||
             !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
+        if (action.kind === 'set-state' &&
+            Object.values(a.queries).some((q) => q.pageState === action.state) &&
+            !pageIndex(action.value))
+            throw Error('Pagination actions need a nonnegative integer page (0–9999).');
         if (action.kind === 'save-record' || action.kind === 'delete-record') {
             if (!Object.hasOwn(a.queries, action.query))
                 throw Error('Unknown record action query.');
@@ -1807,7 +1831,44 @@ function parseAppComposition(source) {
     }
     return a;
 }
+const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const pageIndex = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 9999;
+function appState(app, input = {}) {
+    if (!object(input))
+        throw Error('Invalid app state.');
+    const state = { ...app.state };
+    for (const [key, value] of Object.entries(input)) {
+        if (!Object.hasOwn(state, key) || !scalar(value) || typeof value !== typeof state[key])
+            throw Error('Invalid app state: ' + key);
+        state[key] = value;
+    }
+    for (const query of Object.values(app.queries))
+        if (query.pageState && !pageIndex(state[query.pageState]))
+            throw Error('Invalid pagination state.');
+    return state;
+}
+function updateAppState(app, current, key, value) {
+    const next = appState(app, { ...current, [key]: value });
+    if (current[key] !== value)
+        for (const q of Object.values(app.queries)) {
+            if (q.pageState && q.pageState !== key && q.filters?.some((f) => f.state === key))
+                next[q.pageState] = 0;
+        }
+    return next;
+}
+function queryAppRecords(source, files, query, input = {}, recordId) {
+    const app = validateAppComposition(source, files);
+    if (!Object.hasOwn(app.queries, query))
+        throw Error('Unknown app query.');
+    if (recordId !== undefined &&
+        (typeof recordId !== 'string' ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(recordId) ||
+            ['constructor', 'prototype', '__proto__'].includes(recordId)))
+        throw Error('Invalid record identity.');
+    return appQueries(app, files, appState(app, input), recordId === undefined ? undefined : { query, id: recordId })[query];
+}
 function appQueries(app, files, state, record) {
+    state = appState(app, state);
     let bytes = 0;
     const cache = new Map(), allowed = new Set(Object.values(app.queries).map((q) => q.path));
     const get = (path) => {
@@ -1858,20 +1919,27 @@ function appQueries(app, files, state, record) {
                 const av = cell(a, s.property), bv = cell(b, s.property);
                 const n = typeof av === 'number' && typeof bv === 'number'
                     ? av - bv
-                    : String(av ?? '').localeCompare(String(bv ?? ''));
+                    : compareText(String(av ?? ''), String(bv ?? ''));
                 if (n)
                     return s.direction === 'desc' ? -n : n;
             }
-            return 0;
+            return q.sorts?.length ? compareText(a.id, b.id) : 0;
         });
+        const limit = q.limit ?? 25, pageCount = Math.max(1, Math.ceil(rows.length / limit));
+        const page = q.pageState ? Math.min(Number(state[q.pageState]), pageCount - 1) : 0, offset = page * limit;
         return [
             id,
             {
                 count: rows.length,
                 sum,
+                page,
+                pageCount,
+                offset,
+                limit,
+                ...(record?.query === id ? { recordId: record.id } : {}),
                 rows: (record?.query === id
                     ? rows.filter((row) => row.id === record.id)
-                    : rows.slice(0, q.limit ?? 25)).map((row) => ({
+                    : rows.slice(offset, offset + limit)).map((row) => ({
                     id: row.id,
                     values: Object.fromEntries(db.properties.map((p) => {
                         const c = evaluate(q.path, db, row, p.id);
@@ -2000,6 +2068,11 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
             a.kind !== 'save-record' ||
             a.query !== values['query'])
             throw Error('Edit form must use the record list query.');
+    }
+    if (type === 'ui.pagination' && !(definitionOnly && values['query'] === '')) {
+        const q = app.queries[String(values['query'])];
+        if (!q?.pageState)
+            throw Error('Pagination needs a query with pageState.');
     }
     if (['ui.record-picker', 'ui.record-detail'].includes(type) && !definitionOnly) {
         if (!Object.hasOwn(app.queries, String(values['query'])) ||
@@ -7228,4 +7301,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

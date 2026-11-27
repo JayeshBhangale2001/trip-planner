@@ -2,6 +2,7 @@ import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/ap
 import { type Page } from '@playwright/test';
 import {
   compositionStarter,
+  type AppComposition,
   validateAppComposition,
 } from '../../src/app/mindspace/lib/app-composition';
 export async function setup(
@@ -10,6 +11,7 @@ export async function setup(
   viewer = false,
   installed = true,
   template = 'hub',
+  configure?: (app: AppComposition, database: any) => void,
 ) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const c = template === 'expenses' ? expenseStarter() : compositionStarter();
@@ -33,6 +35,8 @@ export async function setup(
         values: { name: 'Ticket', category: 'Travel', amount: 30 },
       },
     ];
+  configure?.(c.app, db);
+  starter.operations[1].text = JSON.stringify(c.app);
   starter.operations[0].text = JSON.stringify(db);
   const files = new Map<string, string>([
       ['Welcome.md', '# Welcome'],

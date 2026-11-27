@@ -584,7 +584,6 @@ export class WorkspaceComponent {
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
     {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
-    {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
     {id:'composable-app',title:'App: Create a composable personal hub',run:()=>void this.composition.install().catch(e=>this.vault.notice.set(e.message))},
     { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },

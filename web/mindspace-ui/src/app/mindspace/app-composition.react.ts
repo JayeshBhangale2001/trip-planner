@@ -1,10 +1,11 @@
-import { RecordForm, RecordCollection } from './record-components.react';
+import { RecordForm, RecordCollection, RecordPager } from './record-components.react';
 import type { AppRecordChange } from './lib/app-records';
 import * as React from 'react';
 import { ComponentRenderer } from './component-renderer.react';
 import {
   createAppResolver,
   appQueries,
+  updateAppState,
   parseAppComposition,
   updateAppNode,
   validateAppComposition,
@@ -147,6 +148,29 @@ export function CompositionApp(p: CompositionProps) {
     setDirty(true);
     setUnapplied(false);
   };
+  const changeState = (key: string, value: AppValue) => {
+    try {
+      setState(updateAppState(draft, state, key, value));
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const selectedRecords = new Map<
+    string,
+    ReturnType<typeof appQueries>[string]['rows'][number] | undefined
+  >();
+  const findRecord = (query: string, id: string) => {
+    if (!id) return undefined;
+    const key = JSON.stringify([query, id]);
+    if (!selectedRecords.has(key))
+      selectedRecords.set(
+        key,
+        queries[query]?.rows.find((r) => r.id === id) ??
+          appQueries(draft, p.files, state, { query, id })[query].rows[0],
+      );
+    return selectedRecords.get(key);
+  };
   const action = (id: string) => {
     if (p.design) return;
     if (formDirty.size) {
@@ -156,7 +180,7 @@ export function CompositionApp(p: CompositionProps) {
     const a = draft.actions[id];
     if (!a) return;
     if (a.kind === 'navigate') p.navigate(a.screen, false);
-    else if (a.kind === 'set-state') setState((s) => ({ ...s, [a.state]: a.value }));
+    else if (a.kind === 'set-state') changeState(a.state, a.value);
     else setError('Use a record form or row control for record actions.');
   };
   const resolve = createAppResolver(draft, p.files, state, queries);
@@ -237,7 +261,7 @@ export function CompositionApp(p: CompositionProps) {
                 value: String(state[String(v['state'])] ?? ''),
                 disabled: p.design || !!deleting || formDirty.size > 0,
                 onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-                  setState((s) => ({ ...s, [String(v['state'])]: e.target.value })),
+                  changeState(String(v['state']), e.target.value),
               }),
             );
             break;
@@ -253,7 +277,7 @@ export function CompositionApp(p: CompositionProps) {
                   value: String(state[String(v['state'])] ?? ''),
                   disabled: p.design || !!deleting || formDirty.size > 0,
                   onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
-                    setState((old) => ({ ...old, [String(v['state'])]: e.target.value })),
+                    changeState(String(v['state']), e.target.value),
                 },
                 ...String(v['options'])
                   .split(',')
@@ -299,8 +323,24 @@ export function CompositionApp(p: CompositionProps) {
               done: () => setEditing((old) => (old?.form === n.id ? null : old)),
             });
             break;
+          case 'ui.pagination': {
+            const id = String(v['query']),
+              q = queries[id];
+            if (!q) throw Error('Query unavailable.');
+            content = h(RecordPager, {
+              query: q,
+              label: String(v['label']),
+              disabled: p.design || !!deleting || formDirty.size > 0 || p.busy || p.pending,
+              change: (page: number) => changeState(draft.queries[id].pageState!, page),
+            });
+            break;
+          }
           case 'ui.record-picker': {
-            const q = queries[String(v['query'])];
+            const id = String(v['query']),
+              q = queries[id];
+            const picked = findRecord(id, String(state[String(v['state'])] ?? ''));
+            const options =
+              picked && !q.rows.some((row) => row.id === picked.id) ? [picked, ...q.rows] : q.rows;
             content = h(
               'label',
               null,
@@ -309,13 +349,13 @@ export function CompositionApp(p: CompositionProps) {
                 'select',
                 {
                   'aria-label': String(v['label']),
-                  value: String(state[String(v['state'])] ?? ''),
+                  value: picked?.id ?? '',
                   disabled: p.design || !!deleting || formDirty.size > 0,
                   onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
-                    setState((old) => ({ ...old, [String(v['state'])]: e.target.value })),
+                    changeState(String(v['state']), e.target.value),
                 },
                 h('option', { value: '' }, 'Choose a record'),
-                ...q.rows.map((row) =>
+                ...options.map((row) =>
                   h('option', { key: row.id, value: row.id }, display(row.values[q.titleProperty])),
                 ),
               ),
@@ -324,7 +364,7 @@ export function CompositionApp(p: CompositionProps) {
           }
           case 'ui.record-detail': {
             const q = queries[String(v['query'])],
-              row = q.rows.find((row) => row.id === state[String(v['state'])]);
+              row = findRecord(String(v['query']), String(state[String(v['state'])] ?? ''));
             content = row
               ? h(
                   'section',
@@ -751,4 +791,4 @@ export function CompositionApp(p: CompositionProps) {
     ),
   );
 }
-const styles = `.composition-app .record-form form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.composition-app .form-actions{grid-column:1/-1}.composition-app .record-form label{min-width:0}.composition-app .record-form h2{margin-bottom:12px}.composition-app .form-actions,.composition-app .record-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app .record-actions{margin-top:12px}.composition-app .record-table{overflow:auto;max-width:100%}.composition-app table{width:100%;border-collapse:collapse;background:white}.composition-app th,.composition-app td{text-align:left;padding:12px;border-bottom:1px solid var(--app-line);overflow-wrap:anywhere;min-width:110px}.composition-app input[type=checkbox]{width:24px;min-height:24px} .composition-app{--app-accent:#086d60;--app-bg:#f4f6f8;--app-ink:#152c32;--app-line:#dbe4e5;color:var(--app-ink);background:var(--app-bg);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;color-scheme:light}.composition-app[data-accent=blue]{--app-accent:#2456a8}.composition-app[data-accent=purple]{--app-accent:#7844a6}.composition-app *{box-sizing:border-box;min-width:0}.composition-app header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--app-line);background:white}.composition-app .header-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app button,.composition-app input,.composition-app select,.composition-app textarea{font:inherit;border:1px solid var(--app-line);border-radius:10px;background:white;color:inherit;min-height:44px;padding:9px 12px;max-width:100%}.composition-app button{cursor:pointer}.composition-app button:disabled{opacity:.5;cursor:default}.composition-app :focus-visible{outline:3px solid #e6a640;outline-offset:2px}.composition-app nav{display:flex;gap:8px;padding:12px 24px;overflow:auto}.composition-app nav [aria-current=page]{background:var(--app-accent);color:white}.composition-app main{max-width:1280px;margin:auto;padding:24px}.composition-app h1{font-size:clamp(28px,4vw,42px);line-height:1.2;letter-spacing:-.04em;margin:0}.composition-app h2,.composition-app h3,.composition-app p{margin:0}.composition-app .node-stack{display:flex;flex-direction:column}.composition-app .node-grid{display:grid;gap:16px}.composition-app .node-card{background:white;border:1px solid var(--app-line);border-radius:18px;padding:22px}.composition-app .node-metric{display:grid;gap:6px;border-top:3px solid var(--app-accent)}.composition-app .node-metric strong{font-size:36px;overflow-wrap:anywhere}.composition-app .node-metric span,.composition-app .node-metric small,.composition-app .quiet{color:#586b70}.composition-app .builder-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px}.composition-app aside{background:white;border:1px solid var(--app-line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}.composition-app label{display:grid;gap:6px}.composition-app textarea{width:100%;min-height:120px;font:13px/1.5 monospace}.composition-app .source-editor{min-height:300px}.composition-app .node-selected{outline:2px dashed var(--app-accent);outline-offset:4px}.composition-app .component-error{background:#fff0ee;color:#a42424;border-radius:10px;padding:12px;overflow-wrap:anywhere}.composition-app .primary{background:var(--app-accent);color:white}.composition-app .record-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.composition-app .record-list li{padding:18px;background:white;border:1px solid var(--app-line);border-radius:14px}.composition-app dl{margin:10px 0 0}.composition-app dl>div{display:flex;justify-content:space-between;gap:14px}.composition-app dt{color:#586b70}.composition-app dd{margin:0;overflow-wrap:anywhere}.composition-app .empty{padding:24px;border:1px dashed var(--app-line);border-radius:14px}@media(max-width:767px){.composition-app .record-form form{grid-template-columns:1fr}.composition-app header{padding:12px 16px;align-items:start}.composition-app header strong{max-width:45%}.composition-app .header-actions{justify-content:end}.composition-app .header-actions button{font-size:12px}.composition-app nav{padding:12px 16px}.composition-app main{padding:20px 16px}.composition-app .builder-layout{grid-template-columns:1fr}.composition-app .node-grid{grid-template-columns:1fr!important}.composition-app .node-card{padding:18px}.composition-app aside{margin-top:16px}}`;
+const styles = `.composition-app .record-pager{display:grid;gap:12px}.composition-app .pager-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.composition-app .pager-controls span{min-width:100px;text-align:center}.composition-app .record-table:focus-visible{outline:2px solid var(--app-accent)}.composition-app .record-form form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.composition-app .form-actions{grid-column:1/-1}.composition-app .record-form label{min-width:0}.composition-app .record-form h2{margin-bottom:12px}.composition-app .form-actions,.composition-app .record-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app .record-actions{margin-top:12px}.composition-app .record-table{overflow:auto;max-width:100%}.composition-app table{width:100%;border-collapse:collapse;background:white}.composition-app th,.composition-app td{text-align:left;padding:12px;border-bottom:1px solid var(--app-line);overflow-wrap:anywhere;min-width:110px}.composition-app input[type=checkbox]{width:24px;min-height:24px} .composition-app{--app-accent:#086d60;--app-bg:#f4f6f8;--app-ink:#152c32;--app-line:#dbe4e5;color:var(--app-ink);background:var(--app-bg);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;color-scheme:light}.composition-app[data-accent=blue]{--app-accent:#2456a8}.composition-app[data-accent=purple]{--app-accent:#7844a6}.composition-app *{box-sizing:border-box;min-width:0}.composition-app header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--app-line);background:white}.composition-app .header-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app button,.composition-app input,.composition-app select,.composition-app textarea{font:inherit;border:1px solid var(--app-line);border-radius:10px;background:white;color:inherit;min-height:44px;padding:9px 12px;max-width:100%}.composition-app button{cursor:pointer}.composition-app button:disabled{opacity:.5;cursor:default}.composition-app :focus-visible{outline:3px solid #e6a640;outline-offset:2px}.composition-app nav{display:flex;gap:8px;padding:12px 24px;overflow:auto}.composition-app nav [aria-current=page]{background:var(--app-accent);color:white}.composition-app main{max-width:1280px;margin:auto;padding:24px}.composition-app h1{font-size:clamp(28px,4vw,42px);line-height:1.2;letter-spacing:-.04em;margin:0}.composition-app h2,.composition-app h3,.composition-app p{margin:0}.composition-app .node-stack{display:flex;flex-direction:column}.composition-app .node-grid{display:grid;gap:16px}.composition-app .node-card{background:white;border:1px solid var(--app-line);border-radius:18px;padding:22px}.composition-app .node-metric{display:grid;gap:6px;border-top:3px solid var(--app-accent)}.composition-app .node-metric strong{font-size:36px;overflow-wrap:anywhere}.composition-app .node-metric span,.composition-app .node-metric small,.composition-app .quiet{color:#586b70}.composition-app .builder-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px}.composition-app aside{background:white;border:1px solid var(--app-line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}.composition-app label{display:grid;gap:6px}.composition-app textarea{width:100%;min-height:120px;font:13px/1.5 monospace}.composition-app .source-editor{min-height:300px}.composition-app .node-selected{outline:2px dashed var(--app-accent);outline-offset:4px}.composition-app .component-error{background:#fff0ee;color:#a42424;border-radius:10px;padding:12px;overflow-wrap:anywhere}.composition-app .primary{background:var(--app-accent);color:white}.composition-app .record-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.composition-app .record-list li{padding:18px;background:white;border:1px solid var(--app-line);border-radius:14px}.composition-app dl{margin:10px 0 0}.composition-app dl>div{display:flex;justify-content:space-between;gap:14px}.composition-app dt{color:#586b70}.composition-app dd{margin:0;overflow-wrap:anywhere}.composition-app .empty{padding:24px;border:1px dashed var(--app-line);border-radius:14px}@media(max-width:767px){.composition-app .record-form form{grid-template-columns:1fr}.composition-app header{padding:12px 16px;align-items:start}.composition-app header strong{max-width:45%}.composition-app .header-actions{justify-content:end}.composition-app .header-actions button{font-size:12px}.composition-app nav{padding:12px 16px}.composition-app main{padding:20px 16px}.composition-app .builder-layout{grid-template-columns:1fr}.composition-app .node-grid{grid-template-columns:1fr!important}.composition-app .node-card{padding:18px}.composition-app aside{margin-top:16px}}`;

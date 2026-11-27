@@ -24,6 +24,7 @@ export interface AppQuery {
   sum?: string;
   filters?: { property: string; state?: string; equals?: AppValue; skipWhenEmpty?: boolean }[];
   limit?: number;
+  pageState?: string;
   sorts?: { property: string; direction: 'asc' | 'desc' }[];
 }
 export interface RecordField {
@@ -100,6 +101,11 @@ export const APP_COMPONENTS: Record<
       state: { type: 'text', default: '' },
       options: { type: 'text', default: '' },
     },
+    slots: [],
+  },
+  'ui.pagination': {
+    label: 'Query pagination',
+    props: { query: { type: 'text', default: '' }, label: { type: 'text', default: 'Records' } },
     slots: [],
   },
   'ui.record-picker': {
@@ -216,6 +222,13 @@ export function parseAppComposition(source: string): AppComposition {
       (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100))
     )
       throw Error('Invalid bounded native database query.');
+    if (
+      q.pageState !== undefined &&
+      (!safe(q.pageState) ||
+        !Object.hasOwn(a.state, q.pageState) ||
+        !pageIndex(a.state[q.pageState]))
+    )
+      throw Error('Pagination needs a declared nonnegative integer state (0–9999).');
     if (q.filters !== undefined && (!Array.isArray(q.filters) || q.filters.length > 10))
       throw Error('Use at most 10 query filters.');
     for (const f of q.filters ?? []) {
@@ -329,6 +342,12 @@ export function parseAppComposition(source: string): AppComposition {
       !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
+    if (
+      action.kind === 'set-state' &&
+      Object.values(a.queries).some((q) => q.pageState === action.state) &&
+      !pageIndex(action.value)
+    )
+      throw Error('Pagination actions need a nonnegative integer page (0–9999).');
     if (action.kind === 'save-record' || action.kind === 'delete-record') {
       if (!Object.hasOwn(a.queries, action.query)) throw Error('Unknown record action query.');
       if (action.kind === 'save-record') {
@@ -355,7 +374,68 @@ export function parseAppComposition(source: string): AppComposition {
   }
   return a;
 }
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const pageIndex = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 9999;
+export function appState(
+  app: AppComposition,
+  input: Record<string, AppValue> = {},
+): Record<string, AppValue> {
+  if (!object(input)) throw Error('Invalid app state.');
+  const state = { ...app.state };
+  for (const [key, value] of Object.entries(input)) {
+    if (!Object.hasOwn(state, key) || !scalar(value) || typeof value !== typeof state[key])
+      throw Error('Invalid app state: ' + key);
+    state[key] = value;
+  }
+  for (const query of Object.values(app.queries))
+    if (query.pageState && !pageIndex(state[query.pageState]))
+      throw Error('Invalid pagination state.');
+  return state;
+}
+export function updateAppState(
+  app: AppComposition,
+  current: Record<string, AppValue>,
+  key: string,
+  value: AppValue,
+) {
+  const next = appState(app, { ...current, [key]: value });
+  if (current[key] !== value)
+    for (const q of Object.values(app.queries)) {
+      if (q.pageState && q.pageState !== key && q.filters?.some((f) => f.state === key))
+        next[q.pageState] = 0;
+    }
+  return next;
+}
+export function queryAppRecords(
+  source: string,
+  files: Record<string, string>,
+  query: string,
+  input: Record<string, AppValue> = {},
+  recordId?: string,
+) {
+  const app = validateAppComposition(source, files);
+  if (!Object.hasOwn(app.queries, query)) throw Error('Unknown app query.');
+  if (
+    recordId !== undefined &&
+    (typeof recordId !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(recordId) ||
+      ['constructor', 'prototype', '__proto__'].includes(recordId))
+  )
+    throw Error('Invalid record identity.');
+  return appQueries(
+    app,
+    files,
+    appState(app, input),
+    recordId === undefined ? undefined : { query, id: recordId },
+  )[query];
+}
 export interface QueryResult {
+  page: number;
+  pageCount: number;
+  offset: number;
+  limit: number;
+  recordId?: string;
   properties: Database['properties'];
   count: number;
   sum: number;
@@ -368,6 +448,7 @@ export function appQueries(
   state: Record<string, AppValue>,
   record?: { query: string; id: string },
 ): Record<string, QueryResult> {
+  state = appState(app, state);
   let bytes = 0;
   const cache = new Map<string, Database>(),
     allowed = new Set(Object.values(app.queries).map((q) => q.path));
@@ -426,19 +507,28 @@ export function appQueries(
           const n =
             typeof av === 'number' && typeof bv === 'number'
               ? av - bv
-              : String(av ?? '').localeCompare(String(bv ?? ''));
+              : compareText(String(av ?? ''), String(bv ?? ''));
           if (n) return s.direction === 'desc' ? -n : n;
         }
-        return 0;
+        return q.sorts?.length ? compareText(a.id, b.id) : 0;
       });
+      const limit = q.limit ?? 25,
+        pageCount = Math.max(1, Math.ceil(rows.length / limit));
+      const page = q.pageState ? Math.min(Number(state[q.pageState]), pageCount - 1) : 0,
+        offset = page * limit;
       return [
         id,
         {
           count: rows.length,
           sum,
+          page,
+          pageCount,
+          offset,
+          limit,
+          ...(record?.query === id ? { recordId: record.id } : {}),
           rows: (record?.query === id
             ? rows.filter((row) => row.id === record.id)
-            : rows.slice(0, q.limit ?? 25)
+            : rows.slice(offset, offset + limit)
           ).map((row) => ({
             id: row.id,
             values: Object.fromEntries(
@@ -597,6 +687,10 @@ export function resolveAppNode(
       a.query !== values['query']
     )
       throw Error('Edit form must use the record list query.');
+  }
+  if (type === 'ui.pagination' && !(definitionOnly && values['query'] === '')) {
+    const q = app.queries[String(values['query'])];
+    if (!q?.pageState) throw Error('Pagination needs a query with pageState.');
   }
   if (['ui.record-picker', 'ui.record-detail'].includes(type) && !definitionOnly) {
     if (

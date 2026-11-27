@@ -5,6 +5,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Server;
 namespace Mindspace.Api.Mcp;
 public sealed record AppCompositionSource(string Path,long Revision,string Source);
+public sealed record AppCompositionQuery(string Path,long AppRevision,long DataRevision,JsonElement Result);
 public sealed class AppCompositionService(VaultService vaults)
 {
  private static JsonElement Run(string op,object value){try{return DataEngine.Run(op,value);}catch(McpException e){throw new VaultException(e.Message);}}
@@ -14,6 +15,15 @@ public sealed class AppCompositionService(VaultService vaults)
  }
  private async Task<Dictionary<string,string>> Sources(JsonElement app,string? vault,CancellationToken ct){var paths=app.GetProperty("queries").EnumerateObject().Select(p=>p.Value.GetProperty("path").GetString()!).Distinct().ToList();var library=UsesLibrary(app);var definitions=(library ? await vaults.TreeAsync(vault,ct) : Array.Empty<VaultFileInfo>()).Where(f=>f.Kind=="file"&&f.Path.EndsWith(".component.json",StringComparison.OrdinalIgnoreCase)).ToList();if(definitions.Count>100)throw new VaultException("Component library exceeds 100 definitions.");paths.AddRange(definitions.Select(f=>f.Path));var files=new Dictionary<string,string>();long bytes=0;foreach(var path in paths.Distinct()){var f=await vaults.ReadAsync(vault,path,ct);bytes+=System.Text.Encoding.UTF8.GetByteCount(f.Text??"");if(bytes>4_000_000)throw new VaultException("App data and library sources exceed 4 MB.");files[path]=f.Text??"";}return files;}
  public async Task<AppCompositionSource> Read(string? vault=null,CancellationToken ct=default){var f=await vaults.ReadAsync(vault,"Mindspace.app.json",ct);var app=Run("appCompositionParse",new{source=f.Text});var files=await Sources(app,vault,ct);Run("appCompositionValidate",new{source=f.Text,files});return new(f.Path,f.Revision,f.Text??"");}
+ public async Task<AppCompositionQuery> Query(string query,string stateJson="{}",string? recordId=null,string? vault=null,CancellationToken ct=default) {
+  if(string.IsNullOrWhiteSpace(query))throw new VaultException("Choose a declared app query.");
+  var root=await vaults.ReadAsync(vault,"Mindspace.app.json",ct);var app=Run("appCompositionParse",new{source=root.Text});
+  if(!app.GetProperty("queries").TryGetProperty(query,out var definition))throw new VaultException("Unknown app query.");
+  var files=await Sources(app,vault,ct);var path=definition.GetProperty("path").GetString()!;var data=await vaults.ReadAsync(vault,path,ct);files[path]=data.Text??"";
+  if(files.Sum(f=>System.Text.Encoding.UTF8.GetByteCount(f.Value))>4_000_000)throw new VaultException("App data and library sources exceed 4 MB.");
+  JsonElement state;try{state=JsonSerializer.Deserialize<JsonElement>(stateJson);}catch(JsonException){throw new VaultException("State must be a JSON object.");}
+  var result=Run("appCompositionQuery",new{source=root.Text,files,query,state,recordId});return new(path,root.Revision,data.Revision,result);
+ }
  public async Task<CommandOperation> PrepareRecord(JsonElement change,long appRevision,long dataRevision,string? vault=null,CancellationToken ct=default){
   var root=await vaults.ReadAsync(vault,"Mindspace.app.json",ct);if(root.Revision!=appRevision)throw new VaultConflictException(root.Path,root.Revision,root.Text);
   var app=Run("appCompositionParse",new{source=root.Text});if(change.ValueKind!=JsonValueKind.Object||!change.TryGetProperty("action",out var id)||id.ValueKind!=JsonValueKind.String||!app.GetProperty("actions").TryGetProperty(id.GetString()!,out var action)||!action.TryGetProperty("query",out var query))throw new VaultException("Choose a declared record action.");
@@ -30,6 +40,9 @@ public sealed class AppCompositionTools(AppCompositionService apps)
  [McpServerTool(Name="get_app_composition_starter",ReadOnly=true,Idempotent=true,Destructive=false,UseStructuredContent=true)]
  [Description("Get an empty app template: template=hub (default) or expenses. Both use shared components and native databases. No writes. Install returned files with create-only submit_vault_command operations; existing app/data paths must not be overwritten. This does not convert a v1 fitness app.")]
  public JsonElement Starter(string template="hub")=>DataEngine.Run("appCompositionStarter",new{template});
+ [McpServerTool(Name="query_app_records",ReadOnly=true,Idempotent=true,Destructive=false,UseStructuredContent=true)]
+ [Description("Query a declared version-2 app data source using the same filters, calculated values, sorting and pagination as the UI. state_json contains declared typed state overrides; set the query's pageState to a zero-based page index (0–9999). Results include full matching count/sum and bounded rows, effective page/pageCount/offset/limit, plus app/data revisions. Out-of-range pages clamp; filters should reset their pageState to zero. Optional record_id projects only that matching record regardless of the displayed page, preserving query scope. No writes or app state persistence; current vault permissions apply. These are live bounded file queries, not indexed or snapshot-isolated history.")]
+ public Task<AppCompositionQuery> Query(string query,string state_json="{}",string? record_id=null,string? vault=null,CancellationToken cancellationToken=default)=>apps.Query(query,state_json,record_id,vault,cancellationToken);
  [McpServerTool(Name="prepare_app_record_action",ReadOnly=true,Idempotent=true,Destructive=false,UseStructuredContent=true)]
  [Description("Validate an explicit v2-app record action and prepare one revision-checked native database operation without writing. change_json is {action,id,mode:'create'|'update'|'delete',values:{propertyId:value},state:{stateId:value}}. app_revision and data_revision must be current. Only action-declared editable fields are accepted; query scope, required fields, numeric bounds, dates and options are validated. Submit the exact operation through submit_vault_command with a stable key, retry that payload/key and undo through undo_vault_command. Computed/relation/file/rich fields need specialized editors.")]
  public Task<CommandOperation> Record(string change_json,long app_revision,long data_revision,string? vault=null,CancellationToken cancellationToken=default)=>apps.PrepareRecord(JsonSerializer.Deserialize<JsonElement>(change_json),app_revision,data_revision,vault,cancellationToken);
