@@ -19,6 +19,9 @@ export class AppCommandService {
   } | null>(null);
   readonly undoKey = signal('');
   private scope = '';
+  storageScope(): string {
+    return this.ready() ? this.scope : '';
+  }
   private generation = 0;
   async activate(): Promise<void> {
     const gen = ++this.generation;

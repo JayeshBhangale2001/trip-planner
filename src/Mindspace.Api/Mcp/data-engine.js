@@ -1154,6 +1154,362 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-records":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.editableRecordTypes = void 0;
+exports.recordValues = recordValues;
+exports.recordActionContext = recordActionContext;
+exports.prepareAppRecord = prepareAppRecord;
+exports.expenseStarter = expenseStarter;
+exports.readRecordDraft = readRecordDraft;
+const database_1 = require("./database");
+const app_composition_1 = require("./app-composition");
+exports.editableRecordTypes = [
+    'title',
+    'text',
+    'number',
+    'checkbox',
+    'date',
+    'select',
+    'status',
+];
+function recordValues(properties, fields, input) {
+    if (!input ||
+        typeof input !== 'object' ||
+        Array.isArray(input) ||
+        Object.keys(input).some((k) => !fields.some((f) => f.property === k)))
+        throw Error('Submit only the fields declared by this action.');
+    const values = {};
+    for (const f of fields) {
+        const p = properties.find((p) => p.id === f.property);
+        if (!p || !exports.editableRecordTypes.includes(p.type))
+            throw Error('This field needs its specialized native editor: ' + f.property);
+        let v = input[p.id];
+        if (v === undefined)
+            throw Error('Missing field: ' + p.name);
+        if (p.type === 'number') {
+            if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e12))
+                throw Error(p.name + ': enter a finite number.');
+            if (v !== null &&
+                ((f.min !== undefined && Number(v) < f.min) || (f.max !== undefined && Number(v) > f.max)))
+                throw Error(p.name + ': outside the allowed range.');
+        }
+        else if (p.type === 'checkbox') {
+            if (typeof v !== 'boolean')
+                throw Error(p.name + ': use true or false.');
+        }
+        else {
+            if (typeof v !== 'string' || v.length > 10000)
+                throw Error(p.name + ': enter text up to 10,000 characters.');
+            if (p.type === 'title')
+                v = v.trim();
+            if ((p.type === 'select' || p.type === 'status') &&
+                v !== '' &&
+                !(p.options ?? []).includes(v))
+                throw Error(p.name + ': choose an available option.');
+            if (p.type === 'date' && v !== '') {
+                const day = v.slice(0, 10);
+                if (!/^\d{4}-\d{2}-\d{2}(?:T.+)?$/.test(v) ||
+                    !Number.isFinite(Date.parse(v)) ||
+                    new Date(day + 'T12:00:00Z').toISOString().slice(0, 10) !== day)
+                    throw Error(p.name + ': enter a valid ISO date.');
+            }
+        }
+        if ((f.required || p.type === 'title') && (v === null || (typeof v === 'string' && !v.trim())))
+            throw Error(p.name + ' is required.');
+        values[p.id] = v;
+    }
+    return values;
+}
+function recordActionContext(app, actionId, files, state) {
+    const action = app.actions[actionId];
+    if (!action || !['save-record', 'delete-record'].includes(action.kind))
+        throw Error('Choose a declared record action.');
+    if (action.kind !== 'save-record' && action.kind !== 'delete-record')
+        throw Error('Record action unavailable.');
+    const q = app.queries[action.query];
+    if (!q)
+        throw Error('Record query unavailable.');
+    const context = { ...app.state };
+    for (const [key, v] of Object.entries(state ?? {})) {
+        if (!Object.hasOwn(context, key) ||
+            typeof v !== typeof context[key] ||
+            !(typeof v === 'boolean' ||
+                (typeof v === 'string' && v.length <= 10000) ||
+                (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e12)))
+            throw Error('Invalid action state.');
+        context[key] = v;
+    }
+    const db = (0, database_1.parseDatabase)(files[q.path]);
+    if (db.rows.length > 10000)
+        throw Error('Record database exceeds 10,000 rows.');
+    return { action, q, db, state: context };
+}
+function prepareAppRecord(source, files, revision, change, now) {
+    const app = (0, app_composition_1.validateAppComposition)(source, files), { action, q, db, state } = recordActionContext(app, change.action, files, change.state);
+    if (!Number.isInteger(revision) || revision < 1 || !Number.isFinite(Date.parse(now)))
+        throw Error('Read the current revision before saving.');
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(change.id) ||
+        ['constructor', 'prototype', '__proto__'].includes(change.id))
+        throw Error('Invalid record identity.');
+    const old = db.rows.find((r) => r.id === change.id);
+    if ((change.mode === 'delete' && action.kind !== 'delete-record') ||
+        (change.mode !== 'delete' && action.kind !== 'save-record') ||
+        !['create', 'update', 'delete'].includes(change.mode))
+        throw Error('Action does not allow this operation.');
+    if (change.mode === 'create' && old)
+        throw Error('Record identity already exists.');
+    if (change.mode !== 'create' && !old)
+        throw Error('Record no longer exists.');
+    if (old) {
+        const eligible = (0, app_composition_1.appQueries)(app, files, state, true)[action.query].rows.some((r) => r.id === old.id);
+        if (!eligible)
+            throw Error('The record is outside this action query.');
+    }
+    if (change.mode === 'delete') {
+        db.rows = db.rows.filter((r) => r.id !== change.id);
+    }
+    else {
+        if (action.kind !== 'save-record')
+            throw Error('Save action required.');
+        const values = recordValues(db.properties, action.fields, change.values), row = {
+            ...(old ?? {}),
+            id: change.id,
+            values: { ...(old?.values ?? {}), ...values },
+            created: old?.created ?? now,
+            updated: now,
+            ...(old?.page ? { page: old.page } : {}),
+        };
+        db.rows = old ? db.rows.map((r) => (r.id === old.id ? row : r)) : [...db.rows, row];
+        if (db.rows.length > 10000)
+            throw Error('Record database exceeds 10,000 rows.');
+        const nextFiles = { ...files, [q.path]: (0, database_1.serializeDatabase)(db) };
+        if (!(0, app_composition_1.appQueries)(app, nextFiles, state, true)[action.query].rows.some((r) => r.id === row.id))
+            throw Error('Saved values must match the action query.');
+    }
+    const text = (0, database_1.serializeDatabase)(db);
+    if (text.length > 2000000)
+        throw Error('Record database exceeds 2 MB.');
+    return { kind: 'update', path: q.path, text, expectedRevision: revision };
+}
+function expenseStarter() {
+    const path = 'Apps/Expenses/Transactions.database.json';
+    const database = {
+        version: 1,
+        name: 'Transactions',
+        properties: [
+            { id: 'name', name: 'Description', type: 'title' },
+            { id: 'date', name: 'Date', type: 'date' },
+            { id: 'amount', name: 'Amount', type: 'number' },
+            { id: 'fee', name: 'Fee', type: 'number' },
+            { id: 'currency', name: 'Currency', type: 'select', options: ['INR', 'USD', 'EUR', 'GBP'] },
+            {
+                id: 'category',
+                name: 'Category',
+                type: 'select',
+                options: ['Food', 'Travel', 'Shopping', 'Bills', 'Health', 'Other'],
+            },
+            { id: 'paid', name: 'Paid', type: 'checkbox' },
+            { id: 'notes', name: 'Notes', type: 'text' },
+            { id: 'total', name: 'Total', type: 'formula', formula: 'sum(prop("Amount"), prop("Fee"))' },
+        ],
+        rows: [],
+        views: [
+            {
+                id: 'all',
+                name: 'All transactions',
+                type: 'table',
+                filters: [],
+                filterMode: 'and',
+                sorts: [{ property: 'date', direction: 'desc' }],
+            },
+        ],
+        templates: [],
+    };
+    const app = {
+        version: 2,
+        kind: 'mindspace-app',
+        title: 'Expenses',
+        startScreen: 'overview',
+        state: { currency: 'INR', selected: '' },
+        queries: {
+            transactions: {
+                path,
+                sum: 'total',
+                filters: [{ property: 'currency', state: 'currency' }],
+                sorts: [{ property: 'date', direction: 'desc' }],
+                limit: 50,
+            },
+        },
+        variants: {
+            'currency-filter': {
+                base: 'ui.select',
+                props: { label: 'Currency', state: 'currency', options: 'INR,USD,EUR,GBP' },
+            },
+        },
+        actions: {
+            save: {
+                kind: 'save-record',
+                query: 'transactions',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'date', required: true },
+                    { property: 'amount', required: true, min: 0 },
+                    { property: 'fee', min: 0 },
+                    { property: 'currency', required: true },
+                    { property: 'category', required: true },
+                    { property: 'paid' },
+                    { property: 'notes' },
+                ],
+            },
+            remove: { kind: 'delete-record', query: 'transactions' },
+        },
+        screens: [
+            {
+                id: 'overview',
+                title: 'Overview',
+                root: {
+                    id: 'overview-root',
+                    component: 'ui.stack',
+                    slots: {
+                        content: [
+                            {
+                                id: 'title',
+                                component: 'ui.heading',
+                                props: { text: 'Your money, clearly.', level: 1 },
+                            },
+                            {
+                                id: 'intro',
+                                component: 'ui.text',
+                                props: {
+                                    text: 'Log transactions, review calculated totals and keep each currency separate.',
+                                },
+                            },
+                            { id: 'currency-overview', component: 'currency-filter' },
+                            {
+                                id: 'metrics',
+                                component: 'ui.grid',
+                                slots: {
+                                    content: [
+                                        {
+                                            id: 'total',
+                                            component: 'ui.metric',
+                                            props: { label: 'Recorded total' },
+                                            bindings: {
+                                                value: { query: 'transactions', field: 'sum' },
+                                                unit: { state: 'currency' },
+                                            },
+                                        },
+                                        {
+                                            id: 'count',
+                                            component: 'ui.metric',
+                                            props: { label: 'Transactions' },
+                                            bindings: { value: { query: 'transactions', field: 'count' } },
+                                        },
+                                    ],
+                                },
+                            },
+                            {
+                                id: 'recent',
+                                component: 'ui.records',
+                                props: { query: 'transactions', empty: 'No transactions in this currency yet.' },
+                            },
+                        ],
+                    },
+                },
+            },
+            {
+                id: 'records',
+                title: 'Transactions',
+                root: {
+                    id: 'records-root',
+                    component: 'ui.stack',
+                    slots: {
+                        content: [
+                            {
+                                id: 'records-title',
+                                component: 'ui.heading',
+                                props: { text: 'Transactions', level: 1 },
+                            },
+                            { id: 'currency-records', component: 'currency-filter' },
+                            { id: 'entry-form', component: 'ui.record-form', props: { action: 'save' } },
+                            {
+                                id: 'entries',
+                                component: 'ui.record-table',
+                                props: {
+                                    query: 'transactions',
+                                    editForm: 'entry-form',
+                                    deleteAction: 'remove',
+                                    fields: 'name,date,amount,fee,total,currency,category,paid',
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+            {
+                id: 'details',
+                title: 'Details',
+                root: {
+                    id: 'detail-root',
+                    component: 'ui.stack',
+                    slots: {
+                        content: [
+                            {
+                                id: 'pick-record',
+                                component: 'ui.record-picker',
+                                props: { query: 'transactions', state: 'selected', label: 'Transaction' },
+                            },
+                            {
+                                id: 'detail',
+                                component: 'ui.record-detail',
+                                props: { query: 'transactions', state: 'selected' },
+                            },
+                        ],
+                    },
+                },
+            },
+        ],
+        theme: { accent: 'blue' },
+    };
+    return {
+        app,
+        files: [
+            { path, text: JSON.stringify(database, null, 2) },
+            { path: 'Mindspace.app.json', text: JSON.stringify(app, null, 2) },
+        ],
+    };
+}
+function readRecordDraft(raw, fields) {
+    if (!raw)
+        return null;
+    if (raw.length > 400000)
+        throw Error('Saved draft exceeds its supported size.');
+    const d = JSON.parse(raw);
+    if (!d ||
+        typeof d.id !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(d.id) ||
+        !d.base ||
+        !Number.isInteger(d.base.app) ||
+        d.base.app < 1 ||
+        !Number.isInteger(d.base.data) ||
+        d.base.data < 1 ||
+        typeof d.attempted !== 'boolean' ||
+        !d.values ||
+        typeof d.values !== 'object' ||
+        Array.isArray(d.values) ||
+        Object.keys(d.values).length !== fields.length ||
+        fields.some((f) => !Object.hasOwn(d.values, f.property)) ||
+        Object.values(d.values).some((v) => !(v === null ||
+            typeof v === 'boolean' ||
+            (typeof v === 'number' && Number.isFinite(v)) ||
+            (typeof v === 'string' && v.length <= 10000))))
+        throw Error('Saved draft no longer matches the form schema. Download it before discarding.');
+    return d;
+}
+
+},
 "./app-composition":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -1207,9 +1563,51 @@ exports.APP_COMPONENTS = {
         props: { label: { type: 'text', default: 'Filter' }, state: { type: 'text', default: '' } },
         slots: [],
     },
+    'ui.select': {
+        label: 'Shared select input',
+        props: {
+            label: { type: 'text', default: 'Filter' },
+            state: { type: 'text', default: '' },
+            options: { type: 'text', default: '' },
+        },
+        slots: [],
+    },
+    'ui.record-picker': {
+        label: 'Record picker',
+        props: {
+            query: { type: 'text', default: '' },
+            state: { type: 'text', default: '' },
+            label: { type: 'text', default: 'Choose a record' },
+        },
+        slots: [],
+    },
+    'ui.record-detail': {
+        label: 'Record detail',
+        props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
+        slots: [],
+    },
+    'ui.record-table': {
+        label: 'Record table',
+        props: {
+            query: { type: 'text', default: '' },
+            editForm: { type: 'text', default: '' },
+            deleteAction: { type: 'text', default: '' },
+            fields: { type: 'text', default: '' },
+            titleProperty: { type: 'text', default: '' },
+            empty: { type: 'text', default: 'No records yet.' },
+        },
+        slots: [],
+    },
+    'ui.record-form': {
+        label: 'Record form',
+        props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
+        slots: [],
+    },
     'ui.records': {
         label: 'Record list',
         props: {
+            editForm: { type: 'text', default: '' },
+            deleteAction: { type: 'text', default: '' },
             query: { type: 'text', default: '' },
             titleProperty: { type: 'text', default: '' },
             empty: { type: 'text', default: 'No records yet.' },
@@ -1266,6 +1664,13 @@ function parseAppComposition(source) {
             (a.theme.accent !== undefined && !['teal', 'blue', 'purple'].includes(a.theme.accent))))
         throw Error('Choose a supported accent token.');
     for (const q of Object.values(a.queries)) {
+        if (!object(q))
+            throw Error('Invalid app query.');
+        if (q.sorts !== undefined &&
+            (!Array.isArray(q.sorts) ||
+                q.sorts.length > 3 ||
+                q.sorts.some((s) => !object(s) || !safe(s.property) || !['asc', 'desc'].includes(s.direction))))
+            throw Error('Invalid query sort.');
         if (!object(q) ||
             typeof q.path !== 'string' ||
             !(0, database_1.safeVaultPath)(q.path) ||
@@ -1375,50 +1780,102 @@ function parseAppComposition(source) {
                 (!Object.hasOwn(a.state, action.state) ||
                     !scalar(action.value) ||
                     typeof action.value !== typeof a.state[action.state])) ||
-            !['navigate', 'set-state'].includes(action.kind))
+            !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
+        if (action.kind === 'save-record' || action.kind === 'delete-record') {
+            if (!Object.hasOwn(a.queries, action.query))
+                throw Error('Unknown record action query.');
+            if (action.kind === 'save-record') {
+                if (!Array.isArray(action.fields) || !action.fields.length || action.fields.length > 30)
+                    throw Error('A form needs 1–30 declared fields.');
+                const ids = new Set();
+                for (const f of action.fields) {
+                    if (!object(f) ||
+                        !safe(f.property) ||
+                        ids.has(f.property) ||
+                        (f.required !== undefined && typeof f.required !== 'boolean') ||
+                        (f.min !== undefined && !scalar(f.min)) ||
+                        (f.max !== undefined && !scalar(f.max)) ||
+                        (f.min !== undefined && typeof f.min !== 'number') ||
+                        (f.max !== undefined && typeof f.max !== 'number') ||
+                        (f.min !== undefined && f.max !== undefined && f.min > f.max))
+                        throw Error('Invalid form field schema.');
+                    ids.add(f.property);
+                }
+            }
+        }
     }
     return a;
 }
-function appQueries(app, files, state) {
+function appQueries(app, files, state, unbounded = false) {
     let bytes = 0;
-    const cache = new Map();
+    const cache = new Map(), allowed = new Set(Object.values(app.queries).map((q) => q.path));
+    const get = (path) => {
+        if (!allowed.has(path))
+            return null;
+        if (cache.has(path))
+            return cache.get(path);
+        const source = files[path];
+        if (typeof source !== 'string')
+            throw Error('Query database unavailable: ' + path);
+        bytes += source.length;
+        if (source.length > 2000000 || bytes > 4000000)
+            throw Error('App query source exceeds its size limit.');
+        const db = (0, database_1.parseDatabase)(source);
+        if (db.rows.length > 10000)
+            throw Error('App query supports at most 10,000 records.');
+        cache.set(path, db);
+        return db;
+    };
+    const evaluate = (0, database_1.databaseEvaluator)(get);
     return Object.fromEntries(Object.entries(app.queries).map(([id, q]) => {
-        let db = cache.get(q.path);
-        if (!db) {
-            const source = files[q.path];
-            if (typeof source !== 'string')
-                throw Error('Query database unavailable: ' + q.path);
-            bytes += source.length;
-            if (source.length > 2000000 || bytes > 4000000)
-                throw Error('App query source exceeds its size limit.');
-            db = (0, database_1.parseDatabase)(source);
-            if (db.rows.length > 10000)
-                throw Error('App query supports at most 10,000 records.');
-            cache.set(q.path, db);
-        }
-        for (const f of q.filters ?? [])
+        const db = get(q.path);
+        for (const f of [...(q.filters ?? []), ...(q.sorts ?? [])])
             if (!db.properties.some((p) => p.id === f.property))
-                throw Error('Unknown filter property: ' + f.property);
-        if (q.sum && !db.properties.some((p) => p.id === q.sum && p.type === 'number'))
-            throw Error('Sum requires a native number property.');
-        const rows = db.rows.filter((r) => (q.filters ?? []).every((f) => (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
-            r.values[f.property] === (f.state !== undefined ? state[f.state] : f.equals)));
+                throw Error('Unknown query property: ' + f.property);
+        if (q.sum &&
+            !db.properties.some((p) => p.id === q.sum && ['number', 'formula', 'rollup'].includes(p.type)))
+            throw Error('Sum requires a native number or calculated property.');
+        const cell = (row, key) => {
+            const c = evaluate(q.path, db, row, key);
+            if (c.error)
+                throw Error(c.error);
+            return c.value;
+        };
+        let rows = db.rows.filter((row) => (q.filters ?? []).every((f) => (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
+            cell(row, f.property) === (f.state !== undefined ? state[f.state] : f.equals)));
         let sum = 0;
         for (const row of rows) {
-            const v = q.sum ? row.values[q.sum] : 0;
+            const v = q.sum ? cell(row, q.sum) : 0;
             if (v !== null && v !== undefined && typeof v !== 'number')
                 throw Error('Sum values must be numeric.');
             sum += typeof v === 'number' ? v : 0;
         }
         if (!Number.isFinite(sum) || Math.abs(sum) > 1e15)
             throw Error('Aggregate exceeds supported bounds.');
+        rows = [...rows].sort((a, b) => {
+            for (const s of q.sorts ?? []) {
+                const av = cell(a, s.property), bv = cell(b, s.property);
+                const n = typeof av === 'number' && typeof bv === 'number'
+                    ? av - bv
+                    : String(av ?? '').localeCompare(String(bv ?? ''));
+                if (n)
+                    return s.direction === 'desc' ? -n : n;
+            }
+            return 0;
+        });
         return [
             id,
             {
                 count: rows.length,
                 sum,
-                rows: rows.slice(0, q.limit ?? 25).map((r) => ({ id: r.id, values: r.values })),
+                rows: rows.slice(0, unbounded ? 10000 : (q.limit ?? 25)).map((row) => ({
+                    id: row.id,
+                    values: Object.fromEntries(db.properties.map((p) => {
+                        const c = evaluate(q.path, db, row, p.id);
+                        return [p.id, c.error ? '#ERROR: ' + c.error : c.value];
+                    })),
+                })),
                 properties: db.properties,
                 titleProperty: db.properties.find((p) => p.type === 'title').id,
             },
@@ -1494,12 +1951,12 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         throw Error('Stack gap must be 0–64.');
     if (type === 'ui.heading' && ![1, 2, 3].includes(Number(values['level'])))
         throw Error('Heading level must be 1–3.');
-    if (type === 'ui.input' &&
+    if (['ui.input', 'ui.select'].includes(type) &&
         !(definitionOnly && values['state'] === '') &&
         (!Object.hasOwn(app.state, String(values['state'])) ||
             typeof app.state[String(values['state'])] !== 'string'))
         throw Error('Input must bind a declared text state.');
-    if (type === 'ui.records' &&
+    if (['ui.records', 'ui.record-table'].includes(type) &&
         !(definitionOnly && values['query'] === '') &&
         !Object.hasOwn(app.queries, String(values['query'])))
         throw Error('Record list needs a declared query.');
@@ -1507,11 +1964,61 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         values['action'] &&
         !Object.hasOwn(app.actions, String(values['action'])))
         throw Error('Button action is unavailable.');
-    if (type === 'ui.records' &&
+    if (['ui.records', 'ui.record-table'].includes(type) &&
         !(definitionOnly && values['query'] === '') &&
         values['titleProperty'] &&
         !queries[String(values['query'])]?.properties.some((p) => p.id === values['titleProperty']))
         throw Error('Record title property is unavailable.');
+    if (type === 'ui.record-form' && !(definitionOnly && values['action'] === '')) {
+        const a = app.actions[String(values['action'])];
+        if (!a || a.kind !== 'save-record')
+            throw Error('Record form needs a save-record action.');
+    }
+    if (['ui.records', 'ui.record-table'].includes(type) && values['deleteAction']) {
+        const a = app.actions[String(values['deleteAction'])];
+        if (!a || a.kind !== 'delete-record' || a.query !== values['query'])
+            throw Error('Delete action must use the record list query.');
+    }
+    if (['ui.records', 'ui.record-table'].includes(type) && values['editForm']) {
+        let form;
+        const find = (n) => {
+            if (n.id === values['editForm'])
+                form = n;
+            Object.values(n.slots ?? {})
+                .flat()
+                .forEach(find);
+        };
+        app.screens.forEach((s) => find(s.root));
+        if (!form)
+            throw Error('Edit form is unavailable.');
+        const resolved = resolveAppNode(app, form, files, state, queries, getRegistry);
+        const a = app.actions[String(resolved.props['action'])];
+        if (resolved.type !== 'ui.record-form' ||
+            !a ||
+            a.kind !== 'save-record' ||
+            a.query !== values['query'])
+            throw Error('Edit form must use the record list query.');
+    }
+    if (['ui.record-picker', 'ui.record-detail'].includes(type) && !definitionOnly) {
+        if (!Object.hasOwn(app.queries, String(values['query'])) ||
+            typeof app.state[String(values['state'])] !== 'string')
+            throw Error('Record selection needs a declared query and text state.');
+    }
+    if (type === 'ui.select' &&
+        !(definitionOnly && values['options'] === '') &&
+        (!String(values['options'])
+            .split(',')
+            .filter((v) => v.trim()).length ||
+            String(values['options']).split(',').length > 100))
+        throw Error('Select needs 1–100 options.');
+    if (type === 'ui.record-table' && values['fields']) {
+        const ids = String(values['fields'])
+            .split(',')
+            .map((s) => s.trim());
+        if (ids.length > 30 ||
+            ids.some((id) => !queries[String(values['query'])]?.properties.some((p) => p.id === id)))
+            throw Error('Table columns must reference native query properties.');
+    }
     for (const key of Object.keys(node.slots ?? {}))
         if (!exports.APP_COMPONENTS[type]?.slots.includes(key))
             throw Error('Unsupported component slot: ' + key);
@@ -1548,6 +2055,20 @@ function createAppResolver(app, files, state, queries) {
 }
 function validateAppComposition(source, files = {}) {
     const app = parseAppComposition(source), queries = appQueries(app, files, app.state);
+    for (const a of Object.values(app.actions))
+        if (a.kind === 'save-record') {
+            const q = queries[a.query];
+            if (!a.fields.some((f) => f.property === q.titleProperty))
+                throw Error('A save action must include the title property.');
+            for (const f of a.fields) {
+                const p = q.properties.find((p) => p.id === f.property);
+                if (!p ||
+                    !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status'].includes(p.type))
+                    throw Error('Field needs its specialized native editor.');
+                if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
+                    throw Error('Numeric bounds require a number property.');
+            }
+        }
     const resolve = createAppResolver(app, files, app.state, queries);
     const walk = (n) => {
         resolve(n);
@@ -6705,4 +7226,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter')return JSON.stringify(load('./app-composition').compositionStarter());if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

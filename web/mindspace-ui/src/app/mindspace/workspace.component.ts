@@ -135,6 +135,7 @@ interface ToastNote {
               <div class="workspace-tools" role="group" aria-label="Workspace tools">
                 <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
+                <button type="button" title="Create expense tracker" (click)="newExpenseApp()"><app-icon name="database" /></button>
                 <button type="button" title="Create composable app" (click)="newComposableApp()"><app-icon name="grid" /></button>
                 <button type="button" title="Create fitness diary app" (click)="diaryAppInstall()"><app-icon name="heart" /></button>
                 <button type="button" title="New connected page" (click)="newConnectedDocument()"><app-icon name="file-text" /></button>
@@ -445,6 +446,7 @@ interface ToastNote {
 })
 export class WorkspaceComponent {
   private readonly composition=inject(AppCompositionService);
+  protected newExpenseApp(){void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message));}
   protected newComposableApp(){void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
   private readonly diaryApp=inject(DiaryAppService);
   protected diaryAppInstall(){void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
@@ -581,6 +583,8 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
+    {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
+    {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
     {id:'composable-app',title:'App: Create a composable personal hub',run:()=>void this.composition.install().catch(e=>this.vault.notice.set(e.message))},
     { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },

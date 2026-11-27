@@ -1,4 +1,4 @@
-# Composable apps — AP1 foundation
+# Composable apps — composition and record actions
 
 The ordered product plan is `docs/plans/APPLICATION-PLATFORM.md`. This release starts that plan with a generic, stored composition and an inspector, not a complete drag/drop application builder.
 
@@ -22,7 +22,12 @@ The current entrypoint is one root app per vault, with up to 12 screens. Multipl
 | `ui.metric` | `label`, scalar `value`, `unit` | — |
 | `ui.button` | `label`, named `action` | — |
 | `ui.input` | `label`, declared text `state` | — |
-| `ui.records` | `query`, optional `titleProperty`, `empty` | — |
+| `ui.records` | `query`, optional `titleProperty`, `empty`, `editForm`, `deleteAction` | — |
+| `ui.select` | `label`, text `state`, comma-separated `options` | — |
+| `ui.record-form` | named save-record `action`, `label` | — |
+| `ui.record-table` | `query`, comma-separated property-ID `fields`, `editForm`, `deleteAction`, `empty` | — |
+| `ui.record-picker` | `query`, text `state`, `label` | — |
+| `ui.record-detail` | `query`, text `state` | — |
 | `ui.divider` | — | — |
 | `library:<stable-id>` | Existing `.component.json` property schema | — |
 
@@ -48,7 +53,7 @@ This changes only that instance. Editing the app-local variant changes its insta
 
 Select an instance in the preview or instance picker. Edit its properties/bindings JSON and optional local JSX, then **Apply instance overrides**. Raw field edits must be applied before publication; Publish is disabled while unapplied text remains. **Reset properties and JSX** removes those local overrides while retaining explicit bindings. The source/variants editor can insert, nest, reorder or remove nodes through the same stored schema, with **Validate and preview source** before publication. Visual insertion and arrangement are later work.
 
-**Publish app** validates on the server, checks the source revision, and submits the exact prepared operation through the shared app command service. Preview/validation never run record writes. Runtime named actions in AP1 are navigation and typed state assignment only. Builder preview disables those actions and inputs so selecting a control does not execute it.
+**Publish app** validates on the server, checks the source revision, and submits the exact prepared operation through the shared app command service. Preview/validation never run record writes. Runtime named actions include navigation, typed state assignment and explicit record-form/row actions. Data actions run only through trusted form/row controls; arbitrary JSX buttons cannot bypass form validation. Builder preview disables those actions and inputs so selecting a control does not execute it.
 
 A stale publication preserves the local draft and rejects the write. **Discard draft** adopts current server source. Pending publication exposes retry with the exact frozen key/payload; it uses the existing receipt replay and undo service. Gym and compositions now share that command client. Undo is revision checked and cannot overwrite newer edits. Unpublished inspector drafts remain in memory while mounted, with a browser unload warning; process-durable drafts are not claimed. Reload recovery applies to attempted commands through existing session storage, not unapplied editor fields.
 
@@ -56,9 +61,9 @@ Malformed version-2 compositions offer source recovery and the vault route. Gene
 
 ## Queries and state
 
-Queries reference safe native database paths. Filters are strict equality on raw stored values and can reference a literal or declared state. `skipWhenEmpty: true` explicitly makes a text-state filter optional while blank. The starter uses that contract for category filtering.
+Queries reference safe native database paths. Filters are strict equality on native evaluated values and can reference a literal or declared state. `skipWhenEmpty: true` explicitly makes a text-state filter optional while blank. The starter uses that contract for category filtering.
 
-Results supply total `count`, optional native-number `sum`, and bounded rows. Metrics bind to `{query, field:"count"|"sum"}`; properties can also bind to `{state}`. Record lists use the same query results, including native property names. Totals include all matching rows; the displayed list is capped by the query limit. Formula/relation evaluation, sorting, pagination and record mutations/forms belong to AP2.
+Results supply total `count`, optional native-number `sum`, and bounded rows. Metrics bind to `{query, field:"count"|"sum"}`; properties can also bind to `{state}`. Record lists use the same query results, including native property names. Totals include all matching rows; the displayed list is capped by the query limit. Native formulas/rollups are evaluated without materializing values; relation dependencies must be explicitly declared by app query paths. Up to three `{property,direction:"asc"|"desc"}` sorts apply before the displayed limit. Formula errors in filters, sorts or sums are shown as query errors. Pagination remains a follow-up.
 
 Bounds: 500,000 app source characters, 300 nodes, nesting 16, 12 screens, 100 entries per configuration dictionary (50 properties/state), 10 filters/query, 1–100 displayed rows/query, 10,000 source records/database, 2 MB source/database and 4 MB combined query sources. Backend dependency loading also caps combined data/library bytes at 4 MB and definitions at 100. Sums are finite and bounded. Invalid references/types/slots/JSX show hints, not silent reinterpretation.
 
@@ -66,10 +71,11 @@ Typed vault moves rewrite query database paths (and v1 diary data paths); titles
 
 ## MCP and publication
 
-Catalog contains 110 tools after AP1.
+Catalog contains 111 tools after this record-action slice.
 
 - `get_app_component_catalog`: discover typed built-ins, defaults and slots.
-- `get_app_composition_starter`: get app/database files without writing; install using create-only command operations.
+- `get_app_composition_starter`: `template="hub"` (default) or `template="expenses"`; get app/database files without writing; install using create-only command operations.
+- `prepare_app_record_action`: validate a declared data action and prepare a native database operation without writing; use current app/data revisions, then submit via `submit_vault_command`.
 - `read_app_composition`: read validated source and current revision from the approved vault.
 - `prepare_app_composition`: validate new source and prepare one update operation without writing. Submit through `submit_vault_command`; retry the same payload/key; undo through `undo_vault_command`.
 
@@ -77,4 +83,27 @@ The UI prepare endpoint and MCP use the same service and bundled pure validator.
 
 ## Explicit follow-ups
 
-AP2 adds typed record forms/actions, richer queries and data-component slots. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
+Remaining AP2 work includes pagination, richer relation/file editors and data-component slots. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
+
+## Typed forms and record actions (AP2 first slice)
+
+**Create expense tracker** is available in the desktop toolbar/command palette and mobile New sheet. It installs `Mindspace.app.json` and an empty `Apps/Expenses/Transactions.database.json` atomically with create-only operations. Existing paths reject installation. No production vault is seeded or converted. Overview, Transactions and Details use the same generic registry, not a domain branch in the renderer. Amount plus optional fee is a native formula; totals are isolated by selected currency, with no implicit exchange conversion.
+
+A save action declares its query and editable native property IDs:
+
+```json
+{"kind":"save-record","query":"transactions","fields":[
+  {"property":"name","required":true},
+  {"property":"amount","required":true,"min":0}
+]}
+```
+
+A delete action is `{"kind":"delete-record","query":"transactions"}`. Lists/tables name an `editForm` node using a save action on the same query and/or a `deleteAction` on that query. Edit opens that form, including navigation to its screen. Deletion requires confirmation. One form can be dirty at a time; screen/state/builder/vault controls guard unsaved inputs. Columns display native names and calculated values; the table scrolls horizontally within its card on narrow screens. This table is a lightweight app surface, not a replacement for the full database grid.
+
+Editable types in this slice: title, text, finite number, checkbox, ISO date, select and status. All declared values are supplied explicitly; required values, number bounds and schema options are validated on both UI and server. Computed, relation, file and rich fields use their specialized native editors. Other row values/metadata, linked page paths and database schema/views are preserved. Existing and resulting records must match the named action query. Query scope is an application validation contract, not a new row-level authorization policy.
+
+`prepare_app_record_action` receives `change_json` with `{action,id,mode:"create"|"update"|"delete",values:{propertyId:value},state:{stateId:value}}`, plus `app_revision`, `data_revision` and optional approved `vault`. The UI uses the same validator through `POST /api/apps/records/prepare`. Preparation checks the root app revision, schema, values and query scope, returning one update operation. Commit atomically checks the target database revision through the shared command service. It does not lock the app configuration or other query dependencies across preparation and commit. Read-only callers may prepare but cannot submit. Receipt replay and revision-checked undo use the existing command tools.
+
+Dirty record inputs persist in browser/device local storage scoped by hashed server/account/vault identity, form/action/data path and edited record ID. Drafts retain captured app/data revisions; remote edits preserve inputs and require cancel/reopen before saving. **Download form draft** exports inputs for recovery. Schema-incompatible drafts remain downloadable until explicit cancel. Changing account/vault never adopts another scope's inputs. Editing drafts are restored when that record is reopened; app navigation/state and inspector source drafts are not persisted by this mechanism.
+
+Before submission, a stable record identity and attempted marker are persisted. Pending command payloads/receipts still recover from session storage using the exact key and operation; **Retry save** never prepares a fresh write. If a browser process loses that receipt but the stable created identity already exists, another create is blocked: inspect the saved data and explicitly cancel the draft. This is duplicate protection, not a general offline synchronization queue. Local storage may be unavailable; the form offers download and keeps in-memory inputs. No credentials are written into the draft key or payload.

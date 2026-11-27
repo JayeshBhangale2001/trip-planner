@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(110, tools.Length);
+        Assert.Equal(111, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -245,6 +245,23 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="composition-read-denied",operations_json=JsonSerializer.Serialize(operations)})));
         using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
         Assert.True(Error(await Mcp(bobToken,"read_app_composition",new{vault=owner.name})));
+    }
+
+    [Fact]
+    public async Task Composable_record_actions_use_the_same_MCP_and_HTTP_validation_and_permissions()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var reply=await Mcp(token,"get_app_composition_starter",new{template="expenses"});Assert.False(Error(reply));var starter=reply.GetProperty("result").GetProperty("structuredContent");if(starter.TryGetProperty("result",out var inner))starter=inner;
+        var ops=starter.GetProperty("files").EnumerateArray().Select(f=>new{kind="create",path=f.GetProperty("path").GetString(),text=f.GetProperty("text").GetString()}).ToArray();Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="expense-mcp-install",operations_json=JsonSerializer.Serialize(ops)})));
+        var change=JsonSerializer.Deserialize<JsonElement>("""{"action":"save","id":"expense-one","mode":"create","values":{"name":"Lunch","date":"2026-11-27","amount":100,"fee":5,"currency":"INR","category":"Food","paid":true,"notes":""},"state":{"currency":"INR","selected":""}}""");
+        var prepared=await Mcp(token,"prepare_app_record_action",new{vault=owner.name,change_json=change.GetRawText(),app_revision=1,data_revision=1});Assert.False(Error(prepared));var operation=prepared.GetProperty("result").GetProperty("structuredContent");if(operation.TryGetProperty("result",out inner))operation=inner;
+        User("alice");using var http=await client.PostAsJsonAsync("/api/apps/records/prepare",new{vault=owner.name,change,appRevision=1,dataRevision=1});http.EnsureSuccessStatusCode();
+        using var readExchange=await Exchange(await Code("alice","vault:read"));var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(readToken,"prepare_app_record_action",new{vault=owner.name,change_json=change.GetRawText(),app_revision=1,data_revision=1})));
+        var operations=JsonSerializer.Serialize(new[]{operation});Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="expense-reader-denied",operations_json=operations})));
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="expense-one-write",operations_json=operations})));
+        Assert.True(Error(await Mcp(token,"prepare_app_record_action",new{vault=owner.name,change_json=change.GetRawText(),app_revision=1,data_revision=1})));
+        using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"prepare_app_record_action",new{vault=owner.name,change_json=change.GetRawText(),app_revision=1,data_revision=2})));
     }
 
     [Fact]
