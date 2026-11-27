@@ -1,3 +1,5 @@
+import { RecordForm, RecordCollection } from './record-components.react';
+import type { AppRecordChange } from './lib/app-records';
 import * as React from 'react';
 import { ComponentRenderer } from './component-renderer.react';
 import {
@@ -13,6 +15,9 @@ import {
 const h = React.createElement;
 export interface CompositionProps {
   completion: number;
+  revisions: Record<string, number>;
+  draftScope: string;
+  mutate: (change: AppRecordChange, appRevision: number, dataRevision: number) => Promise<void>;
   source: string;
   revision: number;
   files: Record<string, string>;
@@ -47,6 +52,24 @@ export function CompositionApp(p: CompositionProps) {
     [error, setError] = React.useState(''),
     [unapplied, setUnapplied] = React.useState(false),
     [state, setState] = React.useState<Record<string, AppValue>>(() => ({ ...draft.state }));
+  const [formDirty, setFormDirty] = React.useState<Set<string>>(new Set()),
+    [editing, setEditing] = React.useState<{ form: string; row: string } | null>(null),
+    [deleting, setDeleting] = React.useState<{
+      action: string;
+      row: string;
+      appRevision: number;
+      dataRevision: number;
+      state: Record<string, AppValue>;
+    } | null>(null);
+  const dataLocked = !p.writable || p.busy || p.pending || p.design || dirty || unapplied;
+  const markFormDirty = (node: string, value: boolean) =>
+    setFormDirty((old) => {
+      const next = new Set(old);
+      if (value) next.add(node);
+      else next.delete(node);
+      if (next.size === old.size && [...next].every((id) => old.has(id))) return old;
+      return next;
+    });
   const completion = React.useRef(p.completion);
   React.useEffect(() => {
     if (completion.current !== p.completion) {
@@ -59,25 +82,25 @@ export function CompositionApp(p: CompositionProps) {
     }
   }, [p.completion, p.status]);
   React.useEffect(() => {
-    if (!dirty && base.source !== p.source) {
+    if (!dirty && !formDirty.size && base.source !== p.source) {
       const next = parseAppComposition(p.source);
       setDraft(next);
       setBase({ source: p.source, revision: p.revision });
       setSourceText(p.source);
       setState({ ...next.state });
     }
-  }, [p.source, p.revision, dirty]);
-  React.useEffect(() => p.dirty(dirty), [dirty]);
+  }, [p.source, p.revision, dirty, formDirty]);
+  React.useEffect(() => p.dirty(dirty || formDirty.size > 0), [dirty, formDirty]);
   React.useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
-      if (dirty) {
+      if (dirty || formDirty.size > 0) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', before);
     return () => window.removeEventListener('beforeunload', before);
-  }, [dirty]);
+  }, [dirty, formDirty]);
   let queries: ReturnType<typeof appQueries> = {},
     queryError = '';
   try {
@@ -126,10 +149,15 @@ export function CompositionApp(p: CompositionProps) {
   };
   const action = (id: string) => {
     if (p.design) return;
+    if (formDirty.size) {
+      setError('Save or cancel the open record form first.');
+      return;
+    }
     const a = draft.actions[id];
     if (!a) return;
     if (a.kind === 'navigate') p.navigate(a.screen, false);
-    else setState((s) => ({ ...s, [a.state]: a.value }));
+    else if (a.kind === 'set-state') setState((s) => ({ ...s, [a.state]: a.value }));
+    else setError('Use a record form or row control for record actions.');
   };
   const resolve = createAppResolver(draft, p.files, state, queries);
   const render = (n: AppNode): React.ReactNode => {
@@ -205,52 +233,158 @@ export function CompositionApp(p: CompositionProps) {
               null,
               String(v['label']),
               h('input', {
+                'aria-label': String(v['label']),
                 value: String(state[String(v['state'])] ?? ''),
-                disabled: p.design,
+                disabled: p.design || !!deleting || formDirty.size > 0,
                 onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
                   setState((s) => ({ ...s, [String(v['state'])]: e.target.value })),
               }),
             );
             break;
-          case 'ui.records': {
+          case 'ui.select':
+            content = h(
+              'label',
+              null,
+              String(v['label']),
+              h(
+                'select',
+                {
+                  'aria-label': String(v['label']),
+                  value: String(state[String(v['state'])] ?? ''),
+                  disabled: p.design || !!deleting || formDirty.size > 0,
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setState((old) => ({ ...old, [String(v['state'])]: e.target.value })),
+                },
+                ...String(v['options'])
+                  .split(',')
+                  .map((o) => o.trim())
+                  .filter(Boolean)
+                  .map((o) => h('option', { key: o, value: o }, o)),
+              ),
+            );
+            break;
+          case 'ui.record-form':
+            content = h(RecordForm, {
+              key: JSON.stringify([
+                p.draftScope,
+                n.id,
+                v['action'],
+                draft.actions[String(v['action'])],
+                editing?.form === n.id ? editing.row : 'new',
+              ]),
+              scope: p.draftScope,
+              node: n.id,
+              actionId: String(v['action']),
+              label: String(v['label']),
+              app: draft,
+              state,
+              files: p.files,
+              recordId: editing?.form === n.id ? editing.row : undefined,
+              revision: p.revision,
+              dataRevision:
+                p.revisions[
+                  draft.queries[(draft.actions[String(v['action'])] as { query: string }).query]
+                    .path
+                ],
+              disabled:
+                !p.draftScope ||
+                dataLocked ||
+                !!deleting ||
+                [...formDirty].some((id) => id !== n.id),
+              pending: p.pending,
+              completion: p.completion,
+              status: p.status,
+              save: p.mutate,
+              dirty: markFormDirty,
+              done: () => setEditing((old) => (old?.form === n.id ? null : old)),
+            });
+            break;
+          case 'ui.record-picker': {
             const q = queries[String(v['query'])];
-            if (!q) throw Error('Query unavailable.');
-            content = q.rows.length
+            content = h(
+              'label',
+              null,
+              String(v['label']),
+              h(
+                'select',
+                {
+                  'aria-label': String(v['label']),
+                  value: String(state[String(v['state'])] ?? ''),
+                  disabled: p.design || !!deleting || formDirty.size > 0,
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setState((old) => ({ ...old, [String(v['state'])]: e.target.value })),
+                },
+                h('option', { value: '' }, 'Choose a record'),
+                ...q.rows.map((row) =>
+                  h('option', { key: row.id, value: row.id }, display(row.values[q.titleProperty])),
+                ),
+              ),
+            );
+            break;
+          }
+          case 'ui.record-detail': {
+            const q = queries[String(v['query'])],
+              row = q.rows.find((row) => row.id === state[String(v['state'])]);
+            content = row
               ? h(
-                  'ul',
-                  { className: 'record-list' },
-                  ...q.rows.map((row) =>
-                    h(
-                      'li',
-                      { key: row.id },
+                  'section',
+                  { className: 'node-card' },
+                  h('h2', null, display(row.values[q.titleProperty])),
+                  h(
+                    'dl',
+                    null,
+                    ...q.properties.map((property) =>
                       h(
-                        'strong',
-                        null,
-                        display(row.values[String(v['titleProperty']) || q.titleProperty]),
-                      ),
-                      h(
-                        'dl',
-                        null,
-                        ...Object.entries(row.values)
-                          .filter(
-                            ([key]) => key !== (String(v['titleProperty']) || q.titleProperty),
-                          )
-                          .slice(0, 10)
-                          .map(([key, value]) =>
-                            h(
-                              'div',
-                              { key },
-                              h('dt', null, q.properties.find((p) => p.id === key)?.name ?? key),
-                              h('dd', null, display(value)),
-                            ),
-                          ),
+                        'div',
+                        { key: property.id },
+                        h('dt', null, property.name),
+                        h('dd', null, display(row.values[property.id])),
                       ),
                     ),
                   ),
                 )
-              : h('p', { className: 'empty' }, String(v['empty']));
+              : h('p', null, 'Choose an available record.');
             break;
           }
+          case 'ui.records':
+          case 'ui.record-table': {
+            const q = queries[String(v['query'])];
+            if (!q) throw Error('Query unavailable.');
+            content = h(RecordCollection, {
+              query: q,
+              table: r.type === 'ui.record-table',
+              fields: String(v['fields'] ?? ''),
+              title: String(v['titleProperty']),
+              empty: String(v['empty']),
+              disabled: dataLocked || !!deleting || formDirty.size > 0,
+              edit: v['editForm']
+                ? (id: string) => {
+                    setEditing({ form: String(v['editForm']), row: id });
+                    const contains = (node: AppNode): boolean =>
+                      node.id === v['editForm'] ||
+                      Object.values(node.slots ?? {})
+                        .flat()
+                        .some(contains);
+                    const destination = draft.screens.find((s) => contains(s.root));
+                    if (destination && destination.id !== screen.id)
+                      p.navigate(destination.id, false);
+                    setError('');
+                  }
+                : undefined,
+              remove: v['deleteAction']
+                ? (id: string) =>
+                    setDeleting({
+                      action: String(v['deleteAction']),
+                      row: id,
+                      appRevision: p.revision,
+                      dataRevision: p.revisions[draft.queries[String(v['query'])].path],
+                      state: { ...state },
+                    })
+                : undefined,
+            });
+            break;
+          }
+
           default:
             content = h('hr');
         }
@@ -290,14 +424,21 @@ export function CompositionApp(p: CompositionProps) {
         { className: 'header-actions' },
         h(
           'button',
-          { onClick: () => p.navigate(screen.id, !p.design) },
+          {
+            onClick: () => {
+              if (formDirty.size) setError('Save or cancel the open record form first.');
+              else p.navigate(screen.id, !p.design);
+            },
+          },
           p.design ? 'Preview app' : 'App builder',
         ),
         h(
           'button',
           {
             onClick: () => {
-              if (dirty) setError('Publish or discard your app draft before opening the vault.');
+              if (formDirty.size) setError('Save or cancel the open record form first.');
+              else if (dirty)
+                setError('Publish or discard your app draft before opening the vault.');
               else p.openVault();
             },
           },
@@ -314,7 +455,10 @@ export function CompositionApp(p: CompositionProps) {
           {
             key: s.id,
             'aria-current': s.id === screen.id ? 'page' : undefined,
-            onClick: () => p.navigate(s.id, p.design),
+            onClick: () => {
+              if (formDirty.size) setError('Save or cancel the open record form first.');
+              else p.navigate(s.id, p.design);
+            },
           },
           s.title,
         ),
@@ -337,9 +481,58 @@ export function CompositionApp(p: CompositionProps) {
         h(
           'section',
           { className: 'node-card' },
-          h('p', null, 'Publication is pending. Retry the same request to recover its receipt.'),
-          h('button', { disabled: p.busy || !p.writable, onClick: p.retry }, 'Retry publication'),
+          h('p', null, 'A save is pending. Retry the same request to recover its receipt.'),
+          h(
+            'button',
+            { disabled: p.busy || !p.writable, onClick: p.retry },
+            p.design ? 'Retry publication' : 'Retry save',
+          ),
           h('button', { disabled: p.busy, onClick: p.discardPending }, 'Clear pending request'),
+        ),
+      !p.design &&
+        p.canUndo &&
+        h(
+          'button',
+          { disabled: dataLocked || !!deleting || formDirty.size > 0, onClick: p.undo },
+          'Undo last change',
+        ),
+      deleting &&
+        h(
+          'section',
+          { className: 'node-card', role: 'dialog', 'aria-label': 'Confirm record deletion' },
+          h('h2', null, 'Delete this record?'),
+          h('p', null, 'You can undo this change if the database has no newer edits.'),
+          h(
+            'button',
+            {
+              disabled: dataLocked,
+              onClick: async () => {
+                try {
+                  await p.mutate(
+                    {
+                      action: deleting.action,
+                      id: deleting.row,
+                      mode: 'delete',
+                      values: {},
+                      state: deleting.state,
+                    },
+                    deleting.appRevision,
+                    deleting.dataRevision,
+                  );
+                  setDeleting(null);
+                  setError('');
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              },
+            },
+            'Confirm delete',
+          ),
+          h(
+            'button',
+            { disabled: p.busy || p.pending, onClick: () => setDeleting(null) },
+            'Keep record',
+          ),
         ),
       h(
         'div',
@@ -558,4 +751,4 @@ export function CompositionApp(p: CompositionProps) {
     ),
   );
 }
-const styles = `.composition-app{--app-accent:#086d60;--app-bg:#f4f6f8;--app-ink:#152c32;--app-line:#dbe4e5;color:var(--app-ink);background:var(--app-bg);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;color-scheme:light}.composition-app[data-accent=blue]{--app-accent:#2456a8}.composition-app[data-accent=purple]{--app-accent:#7844a6}.composition-app *{box-sizing:border-box;min-width:0}.composition-app header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--app-line);background:white}.composition-app .header-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app button,.composition-app input,.composition-app select,.composition-app textarea{font:inherit;border:1px solid var(--app-line);border-radius:10px;background:white;color:inherit;min-height:44px;padding:9px 12px;max-width:100%}.composition-app button{cursor:pointer}.composition-app button:disabled{opacity:.5;cursor:default}.composition-app :focus-visible{outline:3px solid #e6a640;outline-offset:2px}.composition-app nav{display:flex;gap:8px;padding:12px 24px;overflow:auto}.composition-app nav [aria-current=page]{background:var(--app-accent);color:white}.composition-app main{max-width:1280px;margin:auto;padding:24px}.composition-app h1{font-size:clamp(28px,4vw,42px);line-height:1.2;letter-spacing:-.04em;margin:0}.composition-app h2,.composition-app h3,.composition-app p{margin:0}.composition-app .node-stack{display:flex;flex-direction:column}.composition-app .node-grid{display:grid;gap:16px}.composition-app .node-card{background:white;border:1px solid var(--app-line);border-radius:18px;padding:22px}.composition-app .node-metric{display:grid;gap:6px;border-top:3px solid var(--app-accent)}.composition-app .node-metric strong{font-size:36px;overflow-wrap:anywhere}.composition-app .node-metric span,.composition-app .node-metric small,.composition-app .quiet{color:#586b70}.composition-app .builder-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px}.composition-app aside{background:white;border:1px solid var(--app-line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}.composition-app label{display:grid;gap:6px}.composition-app textarea{width:100%;min-height:120px;font:13px/1.5 monospace}.composition-app .source-editor{min-height:300px}.composition-app .node-selected{outline:2px dashed var(--app-accent);outline-offset:4px}.composition-app .component-error{background:#fff0ee;color:#a42424;border-radius:10px;padding:12px;overflow-wrap:anywhere}.composition-app .primary{background:var(--app-accent);color:white}.composition-app .record-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.composition-app .record-list li{padding:18px;background:white;border:1px solid var(--app-line);border-radius:14px}.composition-app dl{margin:10px 0 0}.composition-app dl>div{display:flex;justify-content:space-between;gap:14px}.composition-app dt{color:#586b70}.composition-app dd{margin:0;overflow-wrap:anywhere}.composition-app .empty{padding:24px;border:1px dashed var(--app-line);border-radius:14px}@media(max-width:767px){.composition-app header{padding:12px 16px;align-items:start}.composition-app header strong{max-width:45%}.composition-app .header-actions{justify-content:end}.composition-app .header-actions button{font-size:12px}.composition-app nav{padding:12px 16px}.composition-app main{padding:20px 16px}.composition-app .builder-layout{grid-template-columns:1fr}.composition-app .node-grid{grid-template-columns:1fr!important}.composition-app .node-card{padding:18px}.composition-app aside{margin-top:16px}}`;
+const styles = `.composition-app .record-form form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.composition-app .form-actions{grid-column:1/-1}.composition-app .record-form label{min-width:0}.composition-app .record-form h2{margin-bottom:12px}.composition-app .form-actions,.composition-app .record-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app .record-actions{margin-top:12px}.composition-app .record-table{overflow:auto;max-width:100%}.composition-app table{width:100%;border-collapse:collapse;background:white}.composition-app th,.composition-app td{text-align:left;padding:12px;border-bottom:1px solid var(--app-line);overflow-wrap:anywhere;min-width:110px}.composition-app input[type=checkbox]{width:24px;min-height:24px} .composition-app{--app-accent:#086d60;--app-bg:#f4f6f8;--app-ink:#152c32;--app-line:#dbe4e5;color:var(--app-ink);background:var(--app-bg);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;color-scheme:light}.composition-app[data-accent=blue]{--app-accent:#2456a8}.composition-app[data-accent=purple]{--app-accent:#7844a6}.composition-app *{box-sizing:border-box;min-width:0}.composition-app header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--app-line);background:white}.composition-app .header-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app button,.composition-app input,.composition-app select,.composition-app textarea{font:inherit;border:1px solid var(--app-line);border-radius:10px;background:white;color:inherit;min-height:44px;padding:9px 12px;max-width:100%}.composition-app button{cursor:pointer}.composition-app button:disabled{opacity:.5;cursor:default}.composition-app :focus-visible{outline:3px solid #e6a640;outline-offset:2px}.composition-app nav{display:flex;gap:8px;padding:12px 24px;overflow:auto}.composition-app nav [aria-current=page]{background:var(--app-accent);color:white}.composition-app main{max-width:1280px;margin:auto;padding:24px}.composition-app h1{font-size:clamp(28px,4vw,42px);line-height:1.2;letter-spacing:-.04em;margin:0}.composition-app h2,.composition-app h3,.composition-app p{margin:0}.composition-app .node-stack{display:flex;flex-direction:column}.composition-app .node-grid{display:grid;gap:16px}.composition-app .node-card{background:white;border:1px solid var(--app-line);border-radius:18px;padding:22px}.composition-app .node-metric{display:grid;gap:6px;border-top:3px solid var(--app-accent)}.composition-app .node-metric strong{font-size:36px;overflow-wrap:anywhere}.composition-app .node-metric span,.composition-app .node-metric small,.composition-app .quiet{color:#586b70}.composition-app .builder-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px}.composition-app aside{background:white;border:1px solid var(--app-line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}.composition-app label{display:grid;gap:6px}.composition-app textarea{width:100%;min-height:120px;font:13px/1.5 monospace}.composition-app .source-editor{min-height:300px}.composition-app .node-selected{outline:2px dashed var(--app-accent);outline-offset:4px}.composition-app .component-error{background:#fff0ee;color:#a42424;border-radius:10px;padding:12px;overflow-wrap:anywhere}.composition-app .primary{background:var(--app-accent);color:white}.composition-app .record-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.composition-app .record-list li{padding:18px;background:white;border:1px solid var(--app-line);border-radius:14px}.composition-app dl{margin:10px 0 0}.composition-app dl>div{display:flex;justify-content:space-between;gap:14px}.composition-app dt{color:#586b70}.composition-app dd{margin:0;overflow-wrap:anywhere}.composition-app .empty{padding:24px;border:1px dashed var(--app-line);border-radius:14px}@media(max-width:767px){.composition-app .record-form form{grid-template-columns:1fr}.composition-app header{padding:12px 16px;align-items:start}.composition-app header strong{max-width:45%}.composition-app .header-actions{justify-content:end}.composition-app .header-actions button{font-size:12px}.composition-app nav{padding:12px 16px}.composition-app main{padding:20px 16px}.composition-app .builder-layout{grid-template-columns:1fr}.composition-app .node-grid{grid-template-columns:1fr!important}.composition-app .node-card{padding:18px}.composition-app aside{margin-top:16px}}`;

@@ -30,7 +30,7 @@ A visual builder and MCP edit the same versioned app documents. Everyday use rem
 
 ## Ordered implementation
 
-### AP1 — composition foundation (current slice)
+### AP1 — composition foundation (merged)
 
 - [x] Version-2 app schema, component catalog and structural/typed validation.
 - [x] Variant inheritance, cycle detection, independent instance overrides and explicit reset semantics.
@@ -43,7 +43,7 @@ A visual builder and MCP edit the same versioned app documents. Everyday use rem
 
 AP1 is a working composition/authoring foundation. It does not claim the complete form/action SDK or an automatic conversion of Gym into generic blocks.
 
-### AP2 — reusable record applications
+### AP2 — reusable record applications (first slice implemented)
 
 - Generic record list/detail/table/form/record-picker components with explicit schemas and slots.
 - Query filters bound to state, sorting, pagination, relations and calculated values.
@@ -87,3 +87,10 @@ Two independent experiences must eventually be authored through the same contrac
 - AP1 source implemented: 10 built-ins, app-local variants, existing library IDs/pins, independent overrides, structured queries/state, inspector/source preview and explicit publication. Command client extracted for both Gym and compositions. See `docs/connected-documents/APP-COMPOSITIONS.md` for exact contracts and remaining limits.
 
 - Local evidence: 543 frontend tests, 142 backend tests, production build and diagram converter passed. The full 132-scenario production-browser suite passed after recovery guards; all 14 composition scenarios passed again after final partial-variant validation. Recovery scenarios also passed three consecutive desktop/mobile runs. Android workflow results are recorded in the PR.
+
+- AP1 merged in PR #46 (`0c77ff1`), with all checks including Android APK passing.
+- AP2 first slice: 15 reusable built-ins now include schema-driven forms, list/table editing controls, record picker/detail and a select control. Named save/delete actions share UI/MCP validation and command replay/undo. Native calculated values and sorting are queried without writing derived fields. An empty expense template demonstrates independent reuse; the live Gym remains unchanged.
+- Record inputs now have account/vault/form-scoped durable drafts, stable create identities, export, stale-revision retention and dirty-navigation guards. Command receipt recovery remains session-scoped; this does not claim a cross-device offline queue.
+- AP2 follow-ups remain: pagination/large-history queries, specialized relation/file/rich editors, configurable data-row slots and broader action composition. Next implement pagination with consistent counts/totals, then relation-aware field controls before expanding templates. AP3–AP5 remain planned.
+
+- AP2 local verification: 561 frontend tests, 145 backend tests, the full 146-scenario production-browser suite at desktop/360×800, production build, shared-engine check and diagram converter passed. Browser coverage includes create/edit/delete/undo, formula totals, currency isolation, read-only permissions, stale revisions, durable drafts, schema recovery, lost-response replay and duplicate-create prevention. The 28 composition/record browser scenarios also passed against the final build. Android CI is recorded on the implementation PR.

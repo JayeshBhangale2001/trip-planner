@@ -393,3 +393,12 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Reuse existing component definitions, declarative JSX parser and native command receipts. App-local variants are stored inside the app; promotion into separate reusable definitions is later work.
 - Runtime actions initially navigate or assign typed transient state. Native record forms/mutations, formulas/relations, drag/drop layout and arbitrary React hooks/imports are subsequent gates.
 - One root app per vault initially. Inspector drafts are in-memory; attempted command recovery uses the existing session-scoped storage. No production app is installed during source implementation.
+
+
+## AP2 reusable record applications (2026-11-27)
+
+- After merging AP1 PR #46, implement the first AP2 slice rather than combine every later platform feature into one release. Expense tracking is the second domain proving shared composition contracts; Gym data and app configuration are preserved.
+- One root app per vault remains the current entrypoint. Expense installation is explicit, empty and create-only. No imported/fabricated financial history or currency conversion.
+- Reuse native schema, formula evaluator and command receipts. Forms initially edit title/text/number/date/checkbox/select/status; specialized relation/file/rich editing and paginated data slots are follow-ups.
+- Data actions operate through trusted schema-driven form/row controls. Custom declarative JSX presentation does not execute arbitrary write handlers.
+- Durable form inputs are scoped to the account/vault and retain captured revisions. Stable record IDs prevent repeated creates when command-session recovery is lost; full offline synchronization and durable cross-device receipts remain future work.

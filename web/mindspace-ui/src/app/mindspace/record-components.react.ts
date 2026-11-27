@@ -1,0 +1,420 @@
+import { exportFile } from './lib/file-export';
+import * as React from 'react';
+import {
+  recordValues,
+  readRecordDraft,
+  type RecordDraft,
+  type AppRecordChange,
+} from './lib/app-records';
+import { type AppComposition, type AppValue, type QueryResult } from './lib/app-composition';
+import type { FormulaValue } from './lib/formula';
+import { parseDatabase } from './lib/database';
+const h = React.createElement;
+const text = (v: unknown) =>
+  v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+export interface RecordFormProps {
+  scope: string;
+  node: string;
+  actionId: string;
+  label: string;
+  app: AppComposition;
+  state: Record<string, AppValue>;
+  files: Record<string, string>;
+  recordId?: string;
+  revision: number;
+  dataRevision: number;
+  disabled: boolean;
+  pending: boolean;
+  completion: number;
+  status: string;
+  save: (change: AppRecordChange, appRevision: number, dataRevision: number) => Promise<void>;
+  dirty: (node: string, dirty: boolean) => void;
+  done: () => void;
+}
+export function RecordForm(p: RecordFormProps) {
+  const action = p.app.actions[p.actionId];
+  if (action.kind !== 'save-record') return null;
+  const query = p.app.queries[action.query],
+    db = parseDatabase(p.files[query.path]),
+    row = p.recordId ? db.rows.find((r) => r.id === p.recordId) : undefined;
+  const defaults = () =>
+    Object.fromEntries(
+      action.fields.map((f) => {
+        const property = db.properties.find((p) => p.id === f.property)!;
+        let value: FormulaValue =
+          row?.values[f.property] ??
+          (property.type === 'checkbox' ? false : property.type === 'date' ? localDate() : '');
+        for (const filter of query.filters ?? [])
+          if (!row && filter.property === f.property) {
+            const v = filter.state !== undefined ? p.state[filter.state] : filter.equals;
+            if (v !== undefined && !(filter.skipWhenEmpty && v === '')) value = v;
+          }
+        return [f.property, value];
+      }),
+    );
+  const draftKey = p.scope
+    ? p.scope +
+      '-form-' +
+      encodeURIComponent(JSON.stringify([p.node, p.actionId, query.path, p.recordId ?? 'new']))
+    : '';
+  const [stored] = React.useState(() => {
+    let raw: string | null = null;
+    try {
+      raw = draftKey ? localStorage.getItem(draftKey) : null;
+      return { draft: readRecordDraft(raw, action.fields), raw, error: '' };
+    } catch (e) {
+      return { draft: null, raw, error: (e as Error).message };
+    }
+  });
+  const [recoveryBlocked, setRecoveryBlocked] = React.useState(!!stored.error);
+
+  const identity = React.useRef(p.recordId ?? stored.draft?.id ?? crypto.randomUUID());
+  const [values, setValues] = React.useState<Record<string, FormulaValue>>(
+      () => stored.draft?.values ?? defaults(),
+    ),
+    [dirty, setDirty] = React.useState(!!stored.draft),
+    [error, setError] = React.useState(stored.error),
+    [base, setBase] = React.useState(
+      stored.draft?.base ?? { app: p.revision, data: p.dataRevision },
+    );
+  const attempted = React.useRef(stored.draft?.attempted ?? false),
+    completion = React.useRef(p.completion);
+  React.useEffect(() => {
+    p.dirty(p.node, dirty);
+    return () => p.dirty(p.node, false);
+  }, [dirty]);
+  React.useEffect(() => {
+    if (!dirty) {
+      setBase({ app: p.revision, data: p.dataRevision });
+      setValues(defaults());
+    }
+  }, [p.revision, p.dataRevision, p.recordId]);
+  React.useEffect(() => {
+    if (!dirty || !draftKey) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          id: identity.current,
+          values,
+          base,
+          attempted: attempted.current,
+        } satisfies RecordDraft),
+      );
+    } catch {
+      setError('Draft recovery storage is unavailable. Download the draft or keep this page open.');
+    }
+  }, [values, dirty, base]);
+  const finish = () => {
+    attempted.current = false;
+    if (draftKey)
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        /* The visible draft remains downloadable. */
+      }
+    setRecoveryBlocked(false);
+    identity.current = p.recordId ?? crypto.randomUUID();
+    setDirty(false);
+    setError('');
+    setBase({ app: p.revision, data: p.dataRevision });
+    setValues(defaults());
+    p.done();
+  };
+  React.useEffect(() => {
+    if (completion.current !== p.completion) {
+      completion.current = p.completion;
+      if (
+        attempted.current &&
+        !p.pending &&
+        (p.status.startsWith('Saved') || p.status.startsWith('Save recovered'))
+      )
+        finish();
+    }
+  }, [p.completion, p.pending, p.status]);
+  const change = (key: string, value: FormulaValue) => {
+    setValues((v) => ({ ...v, [key]: value }));
+    setDirty(true);
+    setError('');
+  };
+  return h(
+    'section',
+    { className: 'node-card record-form', 'aria-label': p.recordId ? 'Edit record' : 'New record' },
+    h('h2', null, p.recordId ? 'Edit ' + p.label : 'New ' + p.label),
+    stored.draft && dirty && h('p', null, 'Recovered an unsaved form draft.'),
+    !p.recordId &&
+      db.rows.some((r) => r.id === identity.current) &&
+      h(
+        'p',
+        { role: 'alert' },
+        'This draft identity already exists. Recover the pending command or inspect the saved record before cancelling this draft.',
+      ),
+    dirty &&
+      (base.app !== p.revision || base.data !== p.dataRevision) &&
+      h(
+        'p',
+        { role: 'alert' },
+        'Source changed. Your inputs are retained. Cancel and reopen before saving.',
+      ),
+    p.recordId &&
+      !row &&
+      h('p', { role: 'alert' }, 'This record was removed. Cancel to start a new record.'),
+    error && h('p', { role: 'alert', className: 'component-error' }, error),
+    recoveryBlocked &&
+      stored.raw &&
+      h(
+        'button',
+        {
+          onClick: () =>
+            void exportFile(
+              new Blob([stored.raw!], { type: 'application/json' }),
+              'Saved form draft.json',
+            ).catch((e) => setError((e as Error).message)),
+        },
+        'Download saved draft',
+      ),
+    h(
+      'form',
+      {
+        onSubmit: async (e: React.FormEvent) => {
+          e.preventDefault();
+          try {
+            const parsed = Object.fromEntries(
+              action.fields.map((f) => {
+                const property = db.properties.find((p) => p.id === f.property)!;
+                const v = values[f.property];
+                return [f.property, property.type === 'number' ? (v === '' ? null : Number(v)) : v];
+              }),
+            );
+            recordValues(db.properties, action.fields, parsed);
+            attempted.current = true;
+            if (draftKey)
+              try {
+                localStorage.setItem(
+                  draftKey,
+                  JSON.stringify({
+                    id: identity.current,
+                    values,
+                    base,
+                    attempted: true,
+                  } satisfies RecordDraft),
+                );
+              } catch {
+                /* In-memory receipt retry remains available. */
+              }
+            await p.save(
+              {
+                action: p.actionId,
+                id: identity.current,
+                mode: p.recordId ? 'update' : 'create',
+                values: parsed,
+                state: p.state,
+              },
+              base.app,
+              base.data,
+            );
+            finish();
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        },
+      },
+      ...action.fields.map((f) => {
+        const property = db.properties.find((p) => p.id === f.property)!,
+          value = values[f.property];
+        const common = {
+          disabled: p.disabled || recoveryBlocked,
+          required: f.required || property.type === 'title',
+          name: f.property,
+          'aria-label': property.name,
+        };
+        let input: React.ReactNode;
+        if (property.type === 'checkbox')
+          input = h('input', {
+            ...common,
+            required: false,
+            type: 'checkbox',
+            checked: value === true,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+              change(f.property, e.target.checked),
+          });
+        else if (['select', 'status'].includes(property.type))
+          input = h(
+            'select',
+            {
+              ...common,
+              value: text(value),
+              onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                change(f.property, e.target.value),
+            },
+            h('option', { value: '' }, 'Choose…'),
+            ...(property.options ?? []).map((o) => h('option', { key: o, value: o }, o)),
+          );
+        else
+          input = h('input', {
+            ...common,
+            type:
+              property.type === 'number' ? 'number' : property.type === 'date' ? 'date' : 'text',
+            step: property.type === 'number' ? 'any' : undefined,
+            min: f.min,
+            max: f.max,
+            maxLength: property.type === 'number' || property.type === 'date' ? undefined : 10000,
+            value: property.type === 'date' ? text(value).slice(0, 10) : text(value),
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+              change(
+                f.property,
+                property.type === 'date' && text(value).includes('T') && e.target.value
+                  ? e.target.value + text(value).slice(10)
+                  : e.target.value,
+              ),
+          });
+        return h(
+          'label',
+          { key: f.property },
+          property.name + (f.required || property.type === 'title' ? ' *' : ''),
+          input,
+        );
+      }),
+      h(
+        'div',
+        { className: 'form-actions' },
+        h(
+          'button',
+          {
+            type: 'submit',
+            disabled:
+              p.disabled ||
+              recoveryBlocked ||
+              !dirty ||
+              (!!p.recordId && !row) ||
+              (!p.recordId && db.rows.some((r) => r.id === identity.current)),
+            className: 'primary',
+          },
+          'Save record',
+        ),
+        h('button', { type: 'button', disabled: p.pending, onClick: finish }, 'Cancel'),
+        dirty &&
+          h(
+            'button',
+            {
+              type: 'button',
+              onClick: () =>
+                void exportFile(
+                  new Blob(
+                    [
+                      JSON.stringify(
+                        { id: identity.current, values, base, attempted: attempted.current },
+                        null,
+                        2,
+                      ),
+                    ],
+                    { type: 'application/json' },
+                  ),
+                  'Form draft.json',
+                ).catch((e) => setError((e as Error).message)),
+            },
+            'Download form draft',
+          ),
+      ),
+    ),
+  );
+}
+function localDate() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+}
+export function RecordCollection(p: {
+  query: QueryResult;
+  table: boolean;
+  fields: string;
+  title: string;
+  empty: string;
+  disabled: boolean;
+  edit?: (id: string) => void;
+  remove?: (id: string) => void;
+}) {
+  const buttons = (id: string) =>
+    h(
+      'div',
+      { className: 'record-actions' },
+      p.edit &&
+        h(
+          'button',
+          { disabled: p.disabled, onClick: () => p.edit!(id), 'aria-label': 'Edit record ' + id },
+          'Edit',
+        ),
+      p.remove &&
+        h(
+          'button',
+          {
+            disabled: p.disabled,
+            onClick: () => p.remove!(id),
+            'aria-label': 'Delete record ' + id,
+          },
+          'Delete',
+        ),
+    );
+  if (!p.query.rows.length) return h('p', { className: 'empty' }, p.empty);
+  const fields = p.fields
+    ? p.fields.split(',').map((v) => v.trim())
+    : p.query.properties.slice(0, 10).map((f) => f.id);
+  if (p.table)
+    return h(
+      'div',
+      { className: 'record-table' },
+      h(
+        'table',
+        null,
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            ...fields.map((id) =>
+              h(
+                'th',
+                { key: id, scope: 'col' },
+                p.query.properties.find((f) => f.id === id)?.name ?? id,
+              ),
+            ),
+            (p.edit || p.remove) && h('th', null, 'Actions'),
+          ),
+        ),
+        h(
+          'tbody',
+          null,
+          ...p.query.rows.map((row) =>
+            h(
+              'tr',
+              { key: row.id },
+              ...fields.map((id) => h('td', { key: id }, text(row.values[id]))),
+              (p.edit || p.remove) && h('td', null, buttons(row.id)),
+            ),
+          ),
+        ),
+      ),
+    );
+  return h(
+    'ul',
+    { className: 'record-list' },
+    ...p.query.rows.map((row) =>
+      h(
+        'li',
+        { key: row.id },
+        h('strong', null, text(row.values[p.title || p.query.titleProperty]) || 'Untitled record'),
+        h(
+          'dl',
+          null,
+          ...p.query.properties
+            .filter((f) => f.id !== (p.title || p.query.titleProperty))
+            .slice(0, 10)
+            .map((f) =>
+              h('div', { key: f.id }, h('dt', null, f.name), h('dd', null, text(row.values[f.id]))),
+            ),
+        ),
+        buttons(row.id),
+      ),
+    ),
+  );
+}

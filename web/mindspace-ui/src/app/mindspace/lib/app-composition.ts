@@ -1,4 +1,4 @@
-import { parseDatabase, safeVaultPath, type Database } from './database';
+import { parseDatabase, safeVaultPath, databaseEvaluator, type Database } from './database';
 import { componentRegistry, type ComponentRelease } from './component-library';
 import { parseComponentTemplate, type TemplateNode } from './component-template';
 import { inspectFormula } from './formula';
@@ -24,9 +24,19 @@ export interface AppQuery {
   sum?: string;
   filters?: { property: string; state?: string; equals?: AppValue; skipWhenEmpty?: boolean }[];
   limit?: number;
+  sorts?: { property: string; direction: 'asc' | 'desc' }[];
+}
+export interface RecordField {
+  property: string;
+  required?: boolean;
+  min?: number;
+  max?: number;
 }
 export type AppAction =
-  { kind: 'navigate'; screen: string } | { kind: 'set-state'; state: string; value: AppValue };
+  | { kind: 'navigate'; screen: string }
+  | { kind: 'set-state'; state: string; value: AppValue }
+  | { kind: 'save-record'; query: string; fields: RecordField[] }
+  | { kind: 'delete-record'; query: string };
 export interface AppComposition {
   version: 2;
   kind: 'mindspace-app';
@@ -83,9 +93,51 @@ export const APP_COMPONENTS: Record<
     props: { label: { type: 'text', default: 'Filter' }, state: { type: 'text', default: '' } },
     slots: [],
   },
+  'ui.select': {
+    label: 'Shared select input',
+    props: {
+      label: { type: 'text', default: 'Filter' },
+      state: { type: 'text', default: '' },
+      options: { type: 'text', default: '' },
+    },
+    slots: [],
+  },
+  'ui.record-picker': {
+    label: 'Record picker',
+    props: {
+      query: { type: 'text', default: '' },
+      state: { type: 'text', default: '' },
+      label: { type: 'text', default: 'Choose a record' },
+    },
+    slots: [],
+  },
+  'ui.record-detail': {
+    label: 'Record detail',
+    props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
+    slots: [],
+  },
+  'ui.record-table': {
+    label: 'Record table',
+    props: {
+      query: { type: 'text', default: '' },
+      editForm: { type: 'text', default: '' },
+      deleteAction: { type: 'text', default: '' },
+      fields: { type: 'text', default: '' },
+      titleProperty: { type: 'text', default: '' },
+      empty: { type: 'text', default: 'No records yet.' },
+    },
+    slots: [],
+  },
+  'ui.record-form': {
+    label: 'Record form',
+    props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
+    slots: [],
+  },
   'ui.records': {
     label: 'Record list',
     props: {
+      editForm: { type: 'text', default: '' },
+      deleteAction: { type: 'text', default: '' },
       query: { type: 'text', default: '' },
       titleProperty: { type: 'text', default: '' },
       empty: { type: 'text', default: 'No records yet.' },
@@ -145,6 +197,16 @@ export function parseAppComposition(source: string): AppComposition {
   )
     throw Error('Choose a supported accent token.');
   for (const q of Object.values(a.queries)) {
+    if (!object(q)) throw Error('Invalid app query.');
+    if (
+      q.sorts !== undefined &&
+      (!Array.isArray(q.sorts) ||
+        q.sorts.length > 3 ||
+        q.sorts.some(
+          (s) => !object(s) || !safe(s.property) || !['asc', 'desc'].includes(s.direction),
+        ))
+    )
+      throw Error('Invalid query sort.');
     if (
       !object(q) ||
       typeof q.path !== 'string' ||
@@ -264,9 +326,32 @@ export function parseAppComposition(source: string): AppComposition {
         (!Object.hasOwn(a.state, action.state) ||
           !scalar(action.value) ||
           typeof action.value !== typeof a.state[action.state])) ||
-      !['navigate', 'set-state'].includes(action.kind)
+      !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
+    if (action.kind === 'save-record' || action.kind === 'delete-record') {
+      if (!Object.hasOwn(a.queries, action.query)) throw Error('Unknown record action query.');
+      if (action.kind === 'save-record') {
+        if (!Array.isArray(action.fields) || !action.fields.length || action.fields.length > 30)
+          throw Error('A form needs 1–30 declared fields.');
+        const ids = new Set<string>();
+        for (const f of action.fields) {
+          if (
+            !object(f) ||
+            !safe(f.property) ||
+            ids.has(f.property) ||
+            (f.required !== undefined && typeof f.required !== 'boolean') ||
+            (f.min !== undefined && !scalar(f.min)) ||
+            (f.max !== undefined && !scalar(f.max)) ||
+            (f.min !== undefined && typeof f.min !== 'number') ||
+            (f.max !== undefined && typeof f.max !== 'number') ||
+            (f.min !== undefined && f.max !== undefined && f.min > f.max)
+          )
+            throw Error('Invalid form field schema.');
+          ids.add(f.property);
+        }
+      }
+    }
   }
   return a;
 }
@@ -281,49 +366,88 @@ export function appQueries(
   app: AppComposition,
   files: Record<string, string>,
   state: Record<string, AppValue>,
+  record?: { query: string; id: string },
 ): Record<string, QueryResult> {
   let bytes = 0;
-  const cache = new Map<string, Database>();
+  const cache = new Map<string, Database>(),
+    allowed = new Set(Object.values(app.queries).map((q) => q.path));
+  const get = (path: string): Database | null => {
+    if (!allowed.has(path)) return null;
+    if (cache.has(path)) return cache.get(path)!;
+    const source = files[path];
+    if (typeof source !== 'string') throw Error('Query database unavailable: ' + path);
+    bytes += source.length;
+    if (source.length > 2000000 || bytes > 4000000)
+      throw Error('App query source exceeds its size limit.');
+    const db = parseDatabase(source);
+    if (db.rows.length > 10000) throw Error('App query supports at most 10,000 records.');
+    cache.set(path, db);
+    return db;
+  };
+  const evaluate = databaseEvaluator(get);
   return Object.fromEntries(
     Object.entries(app.queries).map(([id, q]) => {
-      let db = cache.get(q.path);
-      if (!db) {
-        const source = files[q.path];
-        if (typeof source !== 'string') throw Error('Query database unavailable: ' + q.path);
-        bytes += source.length;
-        if (source.length > 2000000 || bytes > 4000000)
-          throw Error('App query source exceeds its size limit.');
-        db = parseDatabase(source);
-        if (db.rows.length > 10000) throw Error('App query supports at most 10,000 records.');
-        cache.set(q.path, db);
-      }
-      for (const f of q.filters ?? [])
+      const db = get(q.path)!;
+      for (const f of [...(q.filters ?? []), ...(q.sorts ?? [])])
         if (!db.properties.some((p) => p.id === f.property))
-          throw Error('Unknown filter property: ' + f.property);
-      if (q.sum && !db.properties.some((p) => p.id === q.sum && p.type === 'number'))
-        throw Error('Sum requires a native number property.');
-      const rows = db.rows.filter((r) =>
+          throw Error('Unknown query property: ' + f.property);
+      if (
+        q.sum &&
+        !db.properties.some(
+          (p) => p.id === q.sum && ['number', 'formula', 'rollup'].includes(p.type),
+        )
+      )
+        throw Error('Sum requires a native number or calculated property.');
+      const cell = (row: Database['rows'][number], key: string) => {
+        const c = evaluate(q.path, db, row, key);
+        if (c.error) throw Error(c.error);
+        return c.value;
+      };
+      let rows = db.rows.filter((row) =>
         (q.filters ?? []).every(
           (f) =>
             (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
-            r.values[f.property] === (f.state !== undefined ? state[f.state] : f.equals),
+            cell(row, f.property) === (f.state !== undefined ? state[f.state] : f.equals),
         ),
       );
       let sum = 0;
       for (const row of rows) {
-        const v = q.sum ? row.values[q.sum] : 0;
+        const v = q.sum ? cell(row, q.sum) : 0;
         if (v !== null && v !== undefined && typeof v !== 'number')
           throw Error('Sum values must be numeric.');
         sum += typeof v === 'number' ? v : 0;
       }
       if (!Number.isFinite(sum) || Math.abs(sum) > 1e15)
         throw Error('Aggregate exceeds supported bounds.');
+      rows = [...rows].sort((a, b) => {
+        for (const s of q.sorts ?? []) {
+          const av = cell(a, s.property),
+            bv = cell(b, s.property);
+          const n =
+            typeof av === 'number' && typeof bv === 'number'
+              ? av - bv
+              : String(av ?? '').localeCompare(String(bv ?? ''));
+          if (n) return s.direction === 'desc' ? -n : n;
+        }
+        return 0;
+      });
       return [
         id,
         {
           count: rows.length,
           sum,
-          rows: rows.slice(0, q.limit ?? 25).map((r) => ({ id: r.id, values: r.values })),
+          rows: (record?.query === id
+            ? rows.filter((row) => row.id === record.id)
+            : rows.slice(0, q.limit ?? 25)
+          ).map((row) => ({
+            id: row.id,
+            values: Object.fromEntries(
+              db.properties.map((p) => {
+                const c = evaluate(q.path, db, row, p.id);
+                return [p.id, c.error ? '#ERROR: ' + c.error : c.value];
+              }),
+            ),
+          })),
           properties: db.properties,
           titleProperty: db.properties.find((p) => p.type === 'title')!.id,
         },
@@ -331,6 +455,7 @@ export function appQueries(
     }),
   );
 }
+
 export interface ResolvedAppNode {
   type: string;
   props: Record<string, AppValue>;
@@ -419,14 +544,14 @@ export function resolveAppNode(
   if (type === 'ui.heading' && ![1, 2, 3].includes(Number(values['level'])))
     throw Error('Heading level must be 1–3.');
   if (
-    type === 'ui.input' &&
+    ['ui.input', 'ui.select'].includes(type) &&
     !(definitionOnly && values['state'] === '') &&
     (!Object.hasOwn(app.state, String(values['state'])) ||
       typeof app.state[String(values['state'])] !== 'string')
   )
     throw Error('Input must bind a declared text state.');
   if (
-    type === 'ui.records' &&
+    ['ui.records', 'ui.record-table'].includes(type) &&
     !(definitionOnly && values['query'] === '') &&
     !Object.hasOwn(app.queries, String(values['query']))
   )
@@ -438,12 +563,67 @@ export function resolveAppNode(
   )
     throw Error('Button action is unavailable.');
   if (
-    type === 'ui.records' &&
+    ['ui.records', 'ui.record-table'].includes(type) &&
     !(definitionOnly && values['query'] === '') &&
     values['titleProperty'] &&
     !queries[String(values['query'])]?.properties.some((p) => p.id === values['titleProperty'])
   )
     throw Error('Record title property is unavailable.');
+  if (type === 'ui.record-form' && !(definitionOnly && values['action'] === '')) {
+    const a = app.actions[String(values['action'])];
+    if (!a || a.kind !== 'save-record') throw Error('Record form needs a save-record action.');
+  }
+  if (['ui.records', 'ui.record-table'].includes(type) && values['deleteAction']) {
+    const a = app.actions[String(values['deleteAction'])];
+    if (!a || a.kind !== 'delete-record' || a.query !== values['query'])
+      throw Error('Delete action must use the record list query.');
+  }
+  if (['ui.records', 'ui.record-table'].includes(type) && values['editForm']) {
+    let form: AppNode | undefined;
+    const find = (n: AppNode) => {
+      if (n.id === values['editForm']) form = n;
+      Object.values(n.slots ?? {})
+        .flat()
+        .forEach(find);
+    };
+    app.screens.forEach((s) => find(s.root));
+    if (!form) throw Error('Edit form is unavailable.');
+    const resolved = resolveAppNode(app, form, files, state, queries, getRegistry);
+    const a = app.actions[String(resolved.props['action'])];
+    if (
+      resolved.type !== 'ui.record-form' ||
+      !a ||
+      a.kind !== 'save-record' ||
+      a.query !== values['query']
+    )
+      throw Error('Edit form must use the record list query.');
+  }
+  if (['ui.record-picker', 'ui.record-detail'].includes(type) && !definitionOnly) {
+    if (
+      !Object.hasOwn(app.queries, String(values['query'])) ||
+      typeof app.state[String(values['state'])] !== 'string'
+    )
+      throw Error('Record selection needs a declared query and text state.');
+  }
+  if (
+    type === 'ui.select' &&
+    !(definitionOnly && values['options'] === '') &&
+    (!String(values['options'])
+      .split(',')
+      .filter((v) => v.trim()).length ||
+      String(values['options']).split(',').length > 100)
+  )
+    throw Error('Select needs 1–100 options.');
+  if (type === 'ui.record-table' && values['fields']) {
+    const ids = String(values['fields'])
+      .split(',')
+      .map((s) => s.trim());
+    if (
+      ids.length > 30 ||
+      ids.some((id) => !queries[String(values['query'])]?.properties.some((p) => p.id === id))
+    )
+      throw Error('Table columns must reference native query properties.');
+  }
   for (const key of Object.keys(node.slots ?? {}))
     if (!APP_COMPONENTS[type]?.slots.includes(key))
       throw Error('Unsupported component slot: ' + key);
@@ -497,6 +677,22 @@ export function createAppResolver(
 export function validateAppComposition(source: string, files: Record<string, string> = {}) {
   const app = parseAppComposition(source),
     queries = appQueries(app, files, app.state);
+  for (const a of Object.values(app.actions))
+    if (a.kind === 'save-record') {
+      const q = queries[a.query];
+      if (!a.fields.some((f) => f.property === q.titleProperty))
+        throw Error('A save action must include the title property.');
+      for (const f of a.fields) {
+        const p = q.properties.find((p) => p.id === f.property);
+        if (
+          !p ||
+          !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status'].includes(p.type)
+        )
+          throw Error('Field needs its specialized native editor.');
+        if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
+          throw Error('Numeric bounds require a number property.');
+      }
+    }
   const resolve = createAppResolver(app, files, app.state, queries);
   const walk = (n: AppNode) => {
     resolve(n);

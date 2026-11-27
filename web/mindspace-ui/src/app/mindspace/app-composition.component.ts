@@ -236,6 +236,16 @@ export class AppCompositionComponent {
           key: context + ':' + account,
           source,
           revision: this.vault.revision('Mindspace.app.json'),
+          revisions: Object.fromEntries(
+            this.vault
+              .filePaths()
+              .filter((p) => p.endsWith('.database.json'))
+              .map((path) => [path, this.vault.revision(path)]),
+          ),
+          mutate: async (change, appRevision, dataRevision) => {
+            if (!current()) throw Error('Account or vault changed.');
+            await this.service.mutate(change, appRevision, dataRevision);
+          },
           files: Object.fromEntries(
             this.vault
               .filePaths()
@@ -249,6 +259,7 @@ export class AppCompositionComponent {
           busy: this.commands.busy() || this.service.preparing(),
           pending: !!this.commands.pending(),
           completion: this.commands.completion(),
+          draftScope: this.commands.storageScope(),
           error: this.commands.error(),
           status: this.commands.status(),
           canUndo: !!this.commands.undoKey(),
