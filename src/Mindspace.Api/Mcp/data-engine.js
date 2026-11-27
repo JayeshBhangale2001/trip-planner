@@ -1263,7 +1263,7 @@ function prepareAppRecord(source, files, revision, change, now) {
     if (change.mode !== 'create' && !old)
         throw Error('Record no longer exists.');
     if (old) {
-        const eligible = (0, app_composition_1.appQueries)(app, files, state, true)[action.query].rows.some((r) => r.id === old.id);
+        const eligible = (0, app_composition_1.appQueries)(app, files, state, { query: action.query, id: old.id })[action.query].rows.some((r) => r.id === old.id);
         if (!eligible)
             throw Error('The record is outside this action query.');
     }
@@ -1285,7 +1285,7 @@ function prepareAppRecord(source, files, revision, change, now) {
         if (db.rows.length > 10000)
             throw Error('Record database exceeds 10,000 rows.');
         const nextFiles = { ...files, [q.path]: (0, database_1.serializeDatabase)(db) };
-        if (!(0, app_composition_1.appQueries)(app, nextFiles, state, true)[action.query].rows.some((r) => r.id === row.id))
+        if (!(0, app_composition_1.appQueries)(app, nextFiles, state, { query: action.query, id: row.id })[action.query].rows.some((r) => r.id === row.id))
             throw Error('Saved values must match the action query.');
     }
     const text = (0, database_1.serializeDatabase)(db);
@@ -1807,7 +1807,7 @@ function parseAppComposition(source) {
     }
     return a;
 }
-function appQueries(app, files, state, unbounded = false) {
+function appQueries(app, files, state, record) {
     let bytes = 0;
     const cache = new Map(), allowed = new Set(Object.values(app.queries).map((q) => q.path));
     const get = (path) => {
@@ -1869,7 +1869,9 @@ function appQueries(app, files, state, unbounded = false) {
             {
                 count: rows.length,
                 sum,
-                rows: rows.slice(0, unbounded ? 10000 : (q.limit ?? 25)).map((row) => ({
+                rows: (record?.query === id
+                    ? rows.filter((row) => row.id === record.id)
+                    : rows.slice(0, q.limit ?? 25)).map((row) => ({
                     id: row.id,
                     values: Object.fromEntries(db.properties.map((p) => {
                         const c = evaluate(q.path, db, row, p.id);

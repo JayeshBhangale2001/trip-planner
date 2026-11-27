@@ -366,7 +366,7 @@ export function appQueries(
   app: AppComposition,
   files: Record<string, string>,
   state: Record<string, AppValue>,
-  unbounded = false,
+  record?: { query: string; id: string },
 ): Record<string, QueryResult> {
   let bytes = 0;
   const cache = new Map<string, Database>(),
@@ -436,7 +436,10 @@ export function appQueries(
         {
           count: rows.length,
           sum,
-          rows: rows.slice(0, unbounded ? 10000 : (q.limit ?? 25)).map((row) => ({
+          rows: (record?.query === id
+            ? rows.filter((row) => row.id === record.id)
+            : rows.slice(0, q.limit ?? 25)
+          ).map((row) => ({
             id: row.id,
             values: Object.fromEntries(
               db.properties.map((p) => {

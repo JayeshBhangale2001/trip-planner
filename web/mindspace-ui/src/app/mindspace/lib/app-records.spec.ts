@@ -145,6 +145,13 @@ describe('generic record applications', () => {
     }));
     s.data[s.path] = JSON.stringify(db);
     expect(appQueries(s.app, s.data, s.app.state).transactions.rows).toHaveLength(50);
+    const app = {
+      ...s.app,
+      queries: { ...s.app.queries, secondary: { ...s.app.queries.transactions, limit: 1 } },
+    };
+    const scoped = appQueries(app, s.data, s.app.state, { query: 'transactions', id: 'row-74' });
+    expect(scoped.transactions.rows.map((row) => row.id)).toEqual(['row-74']);
+    expect(scoped.secondary.rows).toHaveLength(1);
     const op = prepareAppRecord(
       s.source,
       s.data,

@@ -136,9 +136,9 @@ export function prepareAppRecord(
   if (change.mode === 'create' && old) throw Error('Record identity already exists.');
   if (change.mode !== 'create' && !old) throw Error('Record no longer exists.');
   if (old) {
-    const eligible = appQueries(app, files, state, true)[action.query].rows.some(
-      (r) => r.id === old.id,
-    );
+    const eligible = appQueries(app, files, state, { query: action.query, id: old.id })[
+      action.query
+    ].rows.some((r) => r.id === old.id);
     if (!eligible) throw Error('The record is outside this action query.');
   }
   if (change.mode === 'delete') {
@@ -157,7 +157,11 @@ export function prepareAppRecord(
     db.rows = old ? db.rows.map((r) => (r.id === old.id ? row : r)) : [...db.rows, row];
     if (db.rows.length > 10000) throw Error('Record database exceeds 10,000 rows.');
     const nextFiles = { ...files, [q.path]: serializeDatabase(db) };
-    if (!appQueries(app, nextFiles, state, true)[action.query].rows.some((r) => r.id === row.id))
+    if (
+      !appQueries(app, nextFiles, state, { query: action.query, id: row.id })[
+        action.query
+      ].rows.some((r) => r.id === row.id)
+    )
       throw Error('Saved values must match the action query.');
   }
   const text = serializeDatabase(db);
