@@ -30,6 +30,7 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
 builder.Services.AddScoped<DatabaseBulkService>();
 builder.Services.AddScoped<ComponentLibraryService>();
+builder.Services.AddScoped<AppCompositionService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
@@ -142,6 +143,7 @@ app.MapConnectorEndpoints();
 app.MapContentEndpoints();
 app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));
 app.MapGet("/api/components", (string? vault, ComponentLibraryService s, CancellationToken ct) => s.List(vault, ct));
+app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
@@ -191,3 +193,5 @@ public partial class Program;
 public sealed record ComponentWriteRequest(string Path,string Source,long? ExpectedRevision,string? Vault);
 
 public sealed record ComponentActionRequest(string Path,string ActionId,long ExpectedRevision,string IdempotencyKey,string InputsJson,long? TargetExpectedRevision,string? Vault);
+
+public sealed record AppCompositionRequest(string Source,long ExpectedRevision,string? Vault);

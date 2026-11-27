@@ -1,0 +1,650 @@
+import { parseDatabase, safeVaultPath, type Database } from './database';
+import { componentRegistry, type ComponentRelease } from './component-library';
+import { parseComponentTemplate, type TemplateNode } from './component-template';
+import { inspectFormula } from './formula';
+export type AppValue = string | number | boolean;
+export type AppBinding = { state: string } | { query: string; field: 'count' | 'sum' };
+export interface AppNode {
+  id: string;
+  component: string;
+  props?: Record<string, AppValue>;
+  bindings?: Record<string, AppBinding>;
+  slots?: Record<string, AppNode[]>;
+  presentation?: string;
+  release?: number;
+}
+export interface AppVariant {
+  base: string;
+  props?: Record<string, AppValue>;
+  presentation?: string;
+  release?: number;
+}
+export interface AppQuery {
+  path: string;
+  sum?: string;
+  filters?: { property: string; state?: string; equals?: AppValue; skipWhenEmpty?: boolean }[];
+  limit?: number;
+}
+export type AppAction =
+  { kind: 'navigate'; screen: string } | { kind: 'set-state'; state: string; value: AppValue };
+export interface AppComposition {
+  version: 2;
+  kind: 'mindspace-app';
+  title: string;
+  startScreen: string;
+  state: Record<string, AppValue>;
+  queries: Record<string, AppQuery>;
+  variants: Record<string, AppVariant>;
+  actions: Record<string, AppAction>;
+  screens: { id: string; title: string; root: AppNode }[];
+  theme?: { accent?: 'teal' | 'blue' | 'purple' };
+}
+interface Prop {
+  type: 'text' | 'number' | 'checkbox' | 'value';
+  default: AppValue;
+}
+export const APP_COMPONENTS: Record<
+  string,
+  { label: string; props: Record<string, Prop>; slots: string[] }
+> = {
+  'ui.stack': {
+    label: 'Stack',
+    props: { gap: { type: 'number', default: 16 } },
+    slots: ['content'],
+  },
+  'ui.grid': {
+    label: 'Responsive grid',
+    props: { columns: { type: 'number', default: 2 } },
+    slots: ['content'],
+  },
+  'ui.card': { label: 'Card', props: {}, slots: ['content'] },
+  'ui.heading': {
+    label: 'Heading',
+    props: { text: { type: 'text', default: 'Heading' }, level: { type: 'number', default: 2 } },
+    slots: [],
+  },
+  'ui.text': { label: 'Text', props: { text: { type: 'text', default: '' } }, slots: [] },
+  'ui.metric': {
+    label: 'Metric',
+    props: {
+      label: { type: 'text', default: 'Total' },
+      value: { type: 'value', default: 0 },
+      unit: { type: 'text', default: '' },
+    },
+    slots: [],
+  },
+  'ui.button': {
+    label: 'Action button',
+    props: { label: { type: 'text', default: 'Continue' }, action: { type: 'text', default: '' } },
+    slots: [],
+  },
+  'ui.input': {
+    label: 'Shared text input',
+    props: { label: { type: 'text', default: 'Filter' }, state: { type: 'text', default: '' } },
+    slots: [],
+  },
+  'ui.records': {
+    label: 'Record list',
+    props: {
+      query: { type: 'text', default: '' },
+      titleProperty: { type: 'text', default: '' },
+      empty: { type: 'text', default: 'No records yet.' },
+    },
+    slots: [],
+  },
+  'ui.divider': { label: 'Divider', props: {}, slots: [] },
+};
+const object = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const safe = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(v) &&
+  !['__proto__', 'constructor', 'prototype'].includes(v);
+const scalar = (v: unknown): v is AppValue =>
+  typeof v === 'boolean' ||
+  (typeof v === 'string' && v.length <= 10000) ||
+  (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e12);
+function dictionary(v: unknown, max = 100): asserts v is Record<string, unknown> {
+  if (!object(v) || Object.keys(v).length > max || Object.keys(v).some((k) => !safe(k)))
+    throw Error('Use a bounded dictionary with safe identities.');
+}
+function props(v: unknown) {
+  if (v === undefined) return;
+  dictionary(v, 50);
+  if (Object.values(v).some((v) => !scalar(v)))
+    throw Error('Properties must be text, finite numbers or checkboxes.');
+}
+export function isCompositionSource(source: string): boolean {
+  try {
+    return JSON.parse(source)?.version === 2;
+  } catch {
+    return false;
+  }
+}
+export function parseAppComposition(source: string): AppComposition {
+  if (source.length > 500000) throw Error('App composition exceeds 500,000 characters.');
+  const a = JSON.parse(source) as AppComposition;
+  if (
+    !object(a) ||
+    a.version !== 2 ||
+    a.kind !== 'mindspace-app' ||
+    typeof a.title !== 'string' ||
+    !a.title.trim() ||
+    a.title.length > 100 ||
+    !safe(a.startScreen)
+  )
+    throw Error('Invalid version-2 app composition.');
+  for (const d of [a.state, a.queries, a.variants, a.actions]) dictionary(d);
+  props(a.state);
+  if (!Array.isArray(a.screens) || !a.screens.length || a.screens.length > 12)
+    throw Error('An app needs 1–12 screens.');
+  if (
+    a.theme &&
+    (!object(a.theme) ||
+      (a.theme.accent !== undefined && !['teal', 'blue', 'purple'].includes(a.theme.accent)))
+  )
+    throw Error('Choose a supported accent token.');
+  for (const q of Object.values(a.queries)) {
+    if (
+      !object(q) ||
+      typeof q.path !== 'string' ||
+      !safeVaultPath(q.path) ||
+      !q.path.endsWith('.database.json') ||
+      (q.sum !== undefined && !safe(q.sum)) ||
+      (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100))
+    )
+      throw Error('Invalid bounded native database query.');
+    if (q.filters !== undefined && (!Array.isArray(q.filters) || q.filters.length > 10))
+      throw Error('Use at most 10 query filters.');
+    for (const f of q.filters ?? []) {
+      if (
+        f.skipWhenEmpty !== undefined &&
+        (typeof f.skipWhenEmpty !== 'boolean' || f.state === undefined)
+      )
+        throw Error('Optional filters need an explicit state binding.');
+      if (
+        !object(f) ||
+        !safe(f.property) ||
+        (f.state === undefined) === (f.equals === undefined) ||
+        (f.state !== undefined && (!safe(f.state) || !Object.hasOwn(a.state, f.state))) ||
+        (f.equals !== undefined && !scalar(f.equals))
+      )
+        throw Error('Invalid query filter/state binding.');
+    }
+  }
+  const reference = (id: string) => {
+    if (
+      typeof id !== 'string' ||
+      !(
+        Object.hasOwn(APP_COMPONENTS, id) ||
+        Object.hasOwn(a.variants, id) ||
+        (id.startsWith('library:') && safe(id.slice(8)))
+      )
+    )
+      throw Error('Unknown component: ' + id);
+  };
+  for (const [id, v] of Object.entries(a.variants)) {
+    if (id.startsWith('ui.') || id.startsWith('library:') || !object(v))
+      throw Error('Invalid variant identity.');
+    reference(v.base);
+    props(v.props);
+    if (v.presentation !== undefined) parseComponentTemplate(v.presentation);
+    if (v.release !== undefined && (!Number.isInteger(v.release) || v.release < 1))
+      throw Error('Invalid component release.');
+  }
+  for (const id of Object.keys(a.variants)) {
+    const seen = new Set<string>();
+    let next = id;
+    while (Object.hasOwn(a.variants, next)) {
+      if (seen.has(next) || seen.size >= 8)
+        throw Error('Component inheritance cycle or depth exceeds eight.');
+      seen.add(next);
+      next = a.variants[next].base;
+    }
+  }
+  const screenIds = new Set<string>(),
+    nodeIds = new Set<string>();
+  let count = 0;
+  const walk = (n: AppNode, depth: number) => {
+    if (!object(n) || !safe(n.id) || nodeIds.has(n.id) || ++count > 300 || depth > 16)
+      throw Error('Invalid/duplicate app node or composition depth limit.');
+    nodeIds.add(n.id);
+    reference(n.component);
+    props(n.props);
+    if (n.release !== undefined && (!Number.isInteger(n.release) || n.release < 1))
+      throw Error('Invalid component release.');
+    if (n.presentation !== undefined) {
+      if (typeof n.presentation !== 'string') throw Error('JSX source must be text.');
+      parseComponentTemplate(n.presentation);
+    }
+    if (n.bindings !== undefined) {
+      dictionary(n.bindings, 50);
+      for (const b of Object.values(n.bindings)) {
+        if (!object(b) || ('state' in b && 'query' in b) || (!('state' in b) && !('query' in b)))
+          throw Error('Invalid property binding.');
+        if ('state' in b) {
+          if (typeof b.state !== 'string' || !Object.hasOwn(a.state, b.state))
+            throw Error('Unknown state binding.');
+        } else if (
+          typeof b.query !== 'string' ||
+          !Object.hasOwn(a.queries, b.query) ||
+          !['count', 'sum'].includes(String(b.field)) ||
+          (b.field === 'sum' && !a.queries[b.query].sum)
+        )
+          throw Error('Unknown query aggregate binding.');
+      }
+    }
+    if (n.slots !== undefined) {
+      dictionary(n.slots, 10);
+      for (const children of Object.values(n.slots)) {
+        if (!Array.isArray(children)) throw Error('A slot needs an array of nodes.');
+        for (const child of children) walk(child, depth + 1);
+      }
+    }
+  };
+  for (const s of a.screens) {
+    if (
+      !object(s) ||
+      !safe(s.id) ||
+      screenIds.has(s.id) ||
+      typeof s.title !== 'string' ||
+      !s.title.trim() ||
+      s.title.length > 100
+    )
+      throw Error('Invalid or duplicate screen.');
+    screenIds.add(s.id);
+    walk(s.root, 0);
+  }
+  if (!screenIds.has(a.startScreen)) throw Error('Start screen is unavailable.');
+  for (const action of Object.values(a.actions)) {
+    if (
+      !object(action) ||
+      (action.kind === 'navigate' && !screenIds.has(action.screen)) ||
+      (action.kind === 'set-state' &&
+        (!Object.hasOwn(a.state, action.state) ||
+          !scalar(action.value) ||
+          typeof action.value !== typeof a.state[action.state])) ||
+      !['navigate', 'set-state'].includes(action.kind)
+    )
+      throw Error('Invalid app action.');
+  }
+  return a;
+}
+export interface QueryResult {
+  properties: Database['properties'];
+  count: number;
+  sum: number;
+  rows: { id: string; values: Record<string, unknown> }[];
+  titleProperty: string;
+}
+export function appQueries(
+  app: AppComposition,
+  files: Record<string, string>,
+  state: Record<string, AppValue>,
+): Record<string, QueryResult> {
+  let bytes = 0;
+  const cache = new Map<string, Database>();
+  return Object.fromEntries(
+    Object.entries(app.queries).map(([id, q]) => {
+      let db = cache.get(q.path);
+      if (!db) {
+        const source = files[q.path];
+        if (typeof source !== 'string') throw Error('Query database unavailable: ' + q.path);
+        bytes += source.length;
+        if (source.length > 2000000 || bytes > 4000000)
+          throw Error('App query source exceeds its size limit.');
+        db = parseDatabase(source);
+        if (db.rows.length > 10000) throw Error('App query supports at most 10,000 records.');
+        cache.set(q.path, db);
+      }
+      for (const f of q.filters ?? [])
+        if (!db.properties.some((p) => p.id === f.property))
+          throw Error('Unknown filter property: ' + f.property);
+      if (q.sum && !db.properties.some((p) => p.id === q.sum && p.type === 'number'))
+        throw Error('Sum requires a native number property.');
+      const rows = db.rows.filter((r) =>
+        (q.filters ?? []).every(
+          (f) =>
+            (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
+            r.values[f.property] === (f.state !== undefined ? state[f.state] : f.equals),
+        ),
+      );
+      let sum = 0;
+      for (const row of rows) {
+        const v = q.sum ? row.values[q.sum] : 0;
+        if (v !== null && v !== undefined && typeof v !== 'number')
+          throw Error('Sum values must be numeric.');
+        sum += typeof v === 'number' ? v : 0;
+      }
+      if (!Number.isFinite(sum) || Math.abs(sum) > 1e15)
+        throw Error('Aggregate exceeds supported bounds.');
+      return [
+        id,
+        {
+          count: rows.length,
+          sum,
+          rows: rows.slice(0, q.limit ?? 25).map((r) => ({ id: r.id, values: r.values })),
+          properties: db.properties,
+          titleProperty: db.properties.find((p) => p.type === 'title')!.id,
+        },
+      ];
+    }),
+  );
+}
+export interface ResolvedAppNode {
+  type: string;
+  props: Record<string, AppValue>;
+  source?: string;
+  slots: Record<string, AppNode[]>;
+}
+export function resolveAppNode(
+  app: AppComposition,
+  node: AppNode,
+  files: Record<string, string>,
+  state: Record<string, AppValue>,
+  queries: Record<string, QueryResult>,
+  getRegistry?: () => ReturnType<typeof componentRegistry>,
+  definitionOnly = false,
+): ResolvedAppNode {
+  const chain: AppVariant[] = [];
+  let type = node.component;
+  while (Object.hasOwn(app.variants, type)) {
+    if (chain.length >= 8) throw Error('Inheritance depth exceeded.');
+    const v = app.variants[type];
+    chain.unshift(v);
+    type = v.base;
+  }
+  const overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
+  const presentation =
+    node.presentation ??
+    [...chain].reverse().find((v) => v.presentation !== undefined)?.presentation;
+  const release =
+    node.release ?? [...chain].reverse().find((v) => v.release !== undefined)?.release;
+  let schema: Record<string, Prop>, source: string | undefined;
+  if (type.startsWith('library:')) {
+    const id = type.slice(8),
+      registry = getRegistry?.() ?? componentRegistry(files),
+      entry = registry.definitions[id];
+    if (!entry) throw Error('Library definition is missing or has duplicate identity: ' + id);
+    const d = entry.definition;
+    const selected: ComponentRelease =
+      release === undefined || release === d.version
+        ? d
+        : (d.previous.find((v) => v.version === release) ??
+          (() => {
+            throw Error('Pinned library version is unavailable.');
+          })());
+    if (d.disabled) throw Error('Library component is disabled.');
+    schema = Object.fromEntries(
+      selected.properties.map((p) => [p.name, { type: p.type, default: p.default }]),
+    );
+    source = selected.source;
+  } else {
+    const catalog = APP_COMPONENTS[type];
+    if (!catalog) throw Error('Component unavailable: ' + type);
+    schema = catalog.props;
+    if (release !== undefined) throw Error('Release pins apply to library components only.');
+  }
+  const values: Record<string, AppValue> = Object.fromEntries(
+    Object.entries(schema).map(([k, p]) => [k, p.default]),
+  );
+  for (const [key, v] of Object.entries(overrides)) {
+    if (!Object.hasOwn(schema, key)) throw Error('Unknown component property: ' + key);
+    values[key] = v as AppValue;
+  }
+  for (const [key, b] of Object.entries(node.bindings ?? {})) {
+    if (!Object.hasOwn(schema, key)) throw Error('Unknown bound property: ' + key);
+    const v = 'state' in b ? state[b.state] : queries[b.query]?.[b.field];
+    if (v === undefined) throw Error('Binding value is unavailable.');
+    values[key] = v;
+  }
+  for (const [key, p] of Object.entries(schema)) {
+    const v = values[key];
+    if (
+      !scalar(v) ||
+      (p.type !== 'value' &&
+        typeof v !== ({ text: 'string', number: 'number', checkbox: 'boolean' } as const)[p.type])
+    )
+      throw Error('Property type mismatch: ' + key);
+  }
+  if (
+    type === 'ui.grid' &&
+    (!Number.isInteger(values['columns']) ||
+      Number(values['columns']) < 1 ||
+      Number(values['columns']) > 4)
+  )
+    throw Error('Grid supports 1–4 columns.');
+  if (type === 'ui.stack' && (Number(values['gap']) < 0 || Number(values['gap']) > 64))
+    throw Error('Stack gap must be 0–64.');
+  if (type === 'ui.heading' && ![1, 2, 3].includes(Number(values['level'])))
+    throw Error('Heading level must be 1–3.');
+  if (
+    type === 'ui.input' &&
+    !(definitionOnly && values['state'] === '') &&
+    (!Object.hasOwn(app.state, String(values['state'])) ||
+      typeof app.state[String(values['state'])] !== 'string')
+  )
+    throw Error('Input must bind a declared text state.');
+  if (
+    type === 'ui.records' &&
+    !(definitionOnly && values['query'] === '') &&
+    !Object.hasOwn(app.queries, String(values['query']))
+  )
+    throw Error('Record list needs a declared query.');
+  if (
+    type === 'ui.button' &&
+    values['action'] &&
+    !Object.hasOwn(app.actions, String(values['action']))
+  )
+    throw Error('Button action is unavailable.');
+  if (
+    type === 'ui.records' &&
+    !(definitionOnly && values['query'] === '') &&
+    values['titleProperty'] &&
+    !queries[String(values['query'])]?.properties.some((p) => p.id === values['titleProperty'])
+  )
+    throw Error('Record title property is unavailable.');
+  for (const key of Object.keys(node.slots ?? {}))
+    if (!APP_COMPONENTS[type]?.slots.includes(key))
+      throw Error('Unsupported component slot: ' + key);
+  if (presentation !== undefined) source = presentation;
+  if (source !== undefined) {
+    const walk = (nodes: TemplateNode[]) => {
+      for (const n of nodes) {
+        if (n.expression) {
+          const r = inspectFormula(n.expression);
+          if (
+            r.error ||
+            r.unknownFunctions.length ||
+            r.dependencies.some((d) => !Object.hasOwn(values, d.name))
+          )
+            throw Error(
+              'JSX expression references an unsupported function or undeclared property.',
+            );
+        }
+        if (n.tag === 'Value' && !Object.hasOwn(values, n.attrs?.['property'] ?? ''))
+          throw Error('JSX references an undeclared property.');
+        if (n.tag === 'Button' && !Object.hasOwn(app.actions, n.attrs?.['action'] ?? ''))
+          throw Error('JSX action is unavailable.');
+        walk(n.children ?? []);
+      }
+    };
+    walk(parseComponentTemplate(source));
+  }
+  return { type, props: values, source, slots: node.slots ?? {} };
+}
+export function createAppResolver(
+  app: AppComposition,
+  files: Record<string, string>,
+  state: Record<string, AppValue>,
+  queries: Record<string, QueryResult>,
+) {
+  let registry: ReturnType<typeof componentRegistry> | undefined;
+  return (node: AppNode, definitionOnly = false) =>
+    resolveAppNode(
+      app,
+      node,
+      files,
+      state,
+      queries,
+      () => {
+        if (!registry) registry = componentRegistry(files);
+        return registry;
+      },
+      definitionOnly,
+    );
+}
+export function validateAppComposition(source: string, files: Record<string, string> = {}) {
+  const app = parseAppComposition(source),
+    queries = appQueries(app, files, app.state);
+  const resolve = createAppResolver(app, files, app.state, queries);
+  const walk = (n: AppNode) => {
+    resolve(n);
+    for (const children of Object.values(n.slots ?? {})) for (const child of children) walk(child);
+  };
+  for (const screen of app.screens) walk(screen.root);
+  for (const id of Object.keys(app.variants))
+    resolve({ id: 'validate-variant', component: id }, true);
+  return app;
+}
+export function updateAppNode(
+  app: AppComposition,
+  id: string,
+  edit: (node: AppNode) => void,
+): AppComposition {
+  const next = JSON.parse(JSON.stringify(app)) as AppComposition;
+  let found = false;
+  const walk = (n: AppNode) => {
+    if (n.id === id) {
+      edit(n);
+      found = true;
+    }
+    for (const children of Object.values(n.slots ?? {})) children.forEach(walk);
+  };
+  next.screens.forEach((s) => walk(s.root));
+  if (!found) throw Error('Node no longer exists.');
+  return next;
+}
+export function compositionStarter() {
+  const database: Database = {
+    version: 1,
+    name: 'Records',
+    properties: [
+      { id: 'name', name: 'Name', type: 'title' },
+      { id: 'category', name: 'Category', type: 'text' },
+      { id: 'amount', name: 'Amount', type: 'number' },
+    ],
+    rows: [],
+    views: [
+      { id: 'all', name: 'All records', type: 'table', filters: [], filterMode: 'and', sorts: [] },
+    ],
+    templates: [],
+  };
+  const app: AppComposition = {
+    version: 2,
+    kind: 'mindspace-app',
+    title: 'Personal hub',
+    startScreen: 'overview',
+    state: { category: '' },
+    queries: {
+      all: { path: 'App/Records.database.json', sum: 'amount' },
+      filtered: {
+        path: 'App/Records.database.json',
+        sum: 'amount',
+        filters: [{ property: 'category', state: 'category', skipWhenEmpty: true }],
+      },
+    },
+    variants: { 'summary-card': { base: 'ui.metric', props: { unit: 'records' } } },
+    actions: {
+      'show-records': { kind: 'navigate', screen: 'records' },
+      clear: { kind: 'set-state', state: 'category', value: '' },
+    },
+    screens: [
+      {
+        id: 'overview',
+        title: 'Overview',
+        root: {
+          id: 'overview-root',
+          component: 'ui.stack',
+          slots: {
+            content: [
+              {
+                id: 'welcome',
+                component: 'ui.heading',
+                props: { text: 'Your personal hub', level: 1 },
+              },
+              {
+                id: 'intro',
+                component: 'ui.text',
+                props: { text: 'One composition. Shared components. Your data.' },
+              },
+              {
+                id: 'metrics',
+                component: 'ui.grid',
+                slots: {
+                  content: [
+                    {
+                      id: 'count',
+                      component: 'summary-card',
+                      props: { label: 'Records' },
+                      bindings: { value: { query: 'all', field: 'count' } },
+                    },
+                    {
+                      id: 'total',
+                      component: 'ui.metric',
+                      props: { label: 'Total amount' },
+                      bindings: { value: { query: 'all', field: 'sum' } },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 'open-records',
+                component: 'ui.button',
+                props: { label: 'Browse records', action: 'show-records' },
+              },
+            ],
+          },
+        },
+      },
+      {
+        id: 'records',
+        title: 'Records',
+        root: {
+          id: 'records-root',
+          component: 'ui.stack',
+          slots: {
+            content: [
+              { id: 'records-heading', component: 'ui.heading', props: { text: 'Your records' } },
+              {
+                id: 'filter',
+                component: 'ui.input',
+                props: { label: 'Category (exact match)', state: 'category' },
+              },
+              {
+                id: 'clear',
+                component: 'ui.button',
+                props: { label: 'Clear category', action: 'clear' },
+              },
+              {
+                id: 'filtered-count',
+                component: 'summary-card',
+                props: { label: 'Category matches' },
+                bindings: { value: { query: 'filtered', field: 'count' } },
+              },
+              { id: 'records-list', component: 'ui.records', props: { query: 'filtered' } },
+            ],
+          },
+        },
+      },
+    ],
+    theme: { accent: 'teal' },
+  };
+  return {
+    app,
+    files: [
+      { path: 'App/Records.database.json', text: JSON.stringify(database, null, 2) },
+      { path: 'Mindspace.app.json', text: JSON.stringify(app, null, 2) },
+    ],
+  };
+}

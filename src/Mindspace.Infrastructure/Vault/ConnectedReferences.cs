@@ -5,12 +5,16 @@ public static class ConnectedReferences
 {
     public static string Rewrite(string path, string source, string from, string to)
     {
-        if (!path.EndsWith(".mindpage.json", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".database.json", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".component-instance.json", StringComparison.OrdinalIgnoreCase)) return source;
+        if (!path.EndsWith(".mindpage.json", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".database.json", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".component-instance.json", StringComparison.OrdinalIgnoreCase) && !path.Equals("Mindspace.app.json",StringComparison.OrdinalIgnoreCase)) return source;
         var root = JsonNode.Parse(source)?.AsObject(); if (root is null) return source; var changed = false;
         string Next(string value) => value == from ? to : value.StartsWith(from + "/", StringComparison.Ordinal) ? to + value[from.Length..] : value;
         void Field(JsonObject obj, string key) { if (obj[key] is JsonValue value && value.TryGetValue<string>(out var old)) { var next = Next(old); if (next != old) { obj[key] = next; changed = true; } } }
         void Blocks(JsonArray? blocks) { if (blocks is null) return; foreach (var b in blocks.OfType<JsonObject>()) { if (b["type"]?.GetValue<string>() is "image" or "link") Field(b, "url"); if(b["type"]?.GetValue<string>()=="component") Field(b,"instancePath"); Blocks(b["children"] as JsonArray); } }
-        if (path.EndsWith(".mindpage.json", StringComparison.OrdinalIgnoreCase))
+        if(path.Equals("Mindspace.app.json",StringComparison.OrdinalIgnoreCase)&&root["kind"]?.GetValue<string>()=="mindspace-app") {
+            if(root["version"]?.GetValue<int>()==1){Field(root,"entries");Field(root,"goals");}
+            if(root["version"]?.GetValue<int>()==2&&root["queries"] is JsonObject queries)foreach(var q in queries.Select(p=>p.Value).OfType<JsonObject>())Field(q,"path");
+        }
+        else if (path.EndsWith(".mindpage.json", StringComparison.OrdinalIgnoreCase))
         {
             if (root["bindings"] is JsonObject bindings) foreach (var key in bindings.Select(x => x.Key).ToArray()) Field(bindings, key);
             if (root["actions"] is JsonArray actions) foreach (var action in actions.OfType<JsonObject>()) Field(action, "target");

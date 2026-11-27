@@ -1,0 +1,89 @@
+# Mindspace application platform
+
+Status: implementation started · 26 November 2026
+
+## Product contract
+
+Mindspace is a daily workspace for writing, studying, organizing data and using personal applications. Apps are stored compositions of shared components, queries, state and actions. Gym, expenses, trips and tasks are templates, not special cases embedded in the platform renderer. Existing Markdown, canvas, databases and native documents remain supported.
+
+A visual builder and MCP edit the same versioned app documents. Everyday use remains separate from authoring. Shared design tokens, accessibility and interaction conventions give every application a recognizable Mindspace experience.
+
+## Architecture
+
+1. **Content and data:** native pages, Markdown, attachments, databases, relations and formulas. Application records remain native data rather than hidden JSON inside a screen component.
+2. **Component registry:** reusable layouts, text, controls, records, forms and visualizations, each with typed properties, slots, events and capabilities. Existing vault-local `.component.json` definitions remain reusable React-rendered JSX content.
+3. **Inheritance:** platform component → reusable variant → instance. Resolve defaults, variant overrides, instance properties and explicit data/state bindings in that order. A local JSX override affects only that instance. Reset reveals inherited configuration. Reuse requires an explicit promotion/publish action.
+4. **Composition:** `Mindspace.app.json` version 2 stores screens, navigation, component trees/slots, variant definitions, query plans, state defaults and named actions. Version 1 fitness recipes remain supported during incremental adoption; there is no automatic vault rewrite.
+5. **Data SDK:** bounded typed queries and aggregations, then transactional record mutations and validated forms. Components receive explicit values and capabilities, not account tokens or unrestricted vault access.
+6. **State and events:** shared selected date/current record/filters; predictable action dispatch. Rendering, validation, preview and publication never execute writes.
+7. **Runtime:** one trusted React renderer for first-party composition nodes and the existing declarative JSX renderer for customized presentation. Full JavaScript/hooks/imports require a later isolated, terminable runtime and capability bridge.
+8. **MCP:** discover component/schema contracts; read, validate, edit and publish app definitions; query data; prepare/execute the same commands used by the UI. Permissions, revisions, receipt replay and undo must agree across clients.
+
+## Stored contracts
+
+- App documents have stable screen/node/variant/query/action IDs. Unknown components, invalid bindings and cycles are recoverable errors, not silent fallbacks to a different meaning.
+- Layouts use named slots. Container components can nest children; leaf components reject unsupported slots.
+- Properties are typed. Bindings are explicit structured objects, initially literal state and query aggregate references; no arbitrary expression evaluation or code execution.
+- Existing library definitions resolve by stable identity and optional release pin. App-local variants can override defaults or JSX without changing the shared library file.
+- Data sources are safe vault-relative native database paths. Query limits and source bounds are enforced in the shared parser used by UI and MCP.
+- UI overrides use design tokens and supported variants first. JSX is an advanced presentation option using the supported declarative vocabulary; arbitrary JavaScript is not implied.
+
+## Ordered implementation
+
+### AP1 — composition foundation (current slice)
+
+- [x] Version-2 app schema, component catalog and structural/typed validation.
+- [x] Variant inheritance, cycle detection, independent instance overrides and explicit reset semantics.
+- [x] Structured state/query bindings and bounded native database aggregation.
+- [x] Generic React tree renderer, screen navigation and shared design tokens.
+- [x] Builder entry with component-tree selection, property editing, local JSX override/reset, source preview and explicit revision-checked publication.
+- [x] Shared UI/MCP read, validate and write contracts; existing command receipts handle publish/retry/undo.
+- [x] Generic starter composition demonstrating data-driven summaries and records; keep the live v1 Gym application intact.
+- [x] Unit, backend/MCP and desktop/360×800 production-browser tests and screenshots. Android CI is a release gate recorded on the PR; physical-device checks remain AP5.
+
+AP1 is a working composition/authoring foundation. It does not claim the complete form/action SDK or an automatic conversion of Gym into generic blocks.
+
+### AP2 — reusable record applications
+
+- Generic record list/detail/table/form/record-picker components with explicit schemas and slots.
+- Query filters bound to state, sorting, pagination, relations and calculated values.
+- Field validation, dirty-form lifecycle, conflict recovery, durable draft design and transactional create/update/delete with receipt replay and undo.
+- Form events invoke named actions; custom presentation cannot bypass authorization or validation.
+- Build the expense tracker through the same builder/MCP contracts to test domain independence.
+
+### AP3 — reusable definition authoring
+
+- Promote a variant/instance customization into a separate reusable definition; version dependencies and schema evolution.
+- Visual component/slot insertion, arrangement and responsive layout controls; keyboard alternatives to drag/drop.
+- Style-token overrides, configurable presets, dependency inspection and publish previews.
+- Multiple app launchers per vault and embedded app compositions.
+- Full JSX runtime only after capability isolation, execution limits, failure recovery and account/vault boundary tests are satisfied.
+
+### AP4 — compose the real applications
+
+- Rebuild Gym screens from the shared components while preserving its food/goal databases and logs.
+- Add workout template/session/set records, resumable logging and persisted rest timers.
+- Add measurements and progress charts; do not fabricate history or user goals.
+- Build a study workspace with notes, linked questions/review records and progress.
+- Validate expense, trip and task templates against the same registry. Add a component only for a real unsupported capability, rather than inventing speculative abstractions.
+
+### AP5 — production hardening and integrations
+
+- Indexed large-history queries, subscriptions, offline queues/drafts and cross-device conflict behavior.
+- Physical Android keyboard/back/background/timer checks, accessibility, performance and exports/restores.
+- Optional nutrition/barcode/map/health integrations after providers and credentials are configured.
+- MCP parity audit, schema/version upgrade tests and safe template import/export.
+
+## Acceptance gates
+
+A component can be reused on two screens with independent settings; changing an instance does not change the definition or its siblings. Reset restores inherited settings. Queries and state update all bound nodes consistently. Invalid JSX/bindings/cycles show actionable hints. Publication is explicit and stale writes cannot overwrite newer app source. Existing app versions, notes, canvas and component embeds keep working. The generic renderer contains no gym/expense/travel/task-specific branches.
+
+Two independent experiences must eventually be authored through the same contracts before the platform is considered proven: Gym plus expenses or study. Track delivered evidence below rather than equating a schema with a complete builder.
+
+## Delivery ledger
+
+- Plan saved; repository review found v1 fitness screens are a hardcoded React recipe, while reusable component definitions and command receipts already exist. AP1 will reuse those foundations rather than introduce another custom-code runtime.
+
+- AP1 source implemented: 10 built-ins, app-local variants, existing library IDs/pins, independent overrides, structured queries/state, inspector/source preview and explicit publication. Command client extracted for both Gym and compositions. See `docs/connected-documents/APP-COMPOSITIONS.md` for exact contracts and remaining limits.
+
+- Local evidence: 543 frontend tests, 142 backend tests, production build and diagram converter passed. The full 132-scenario production-browser suite passed after recovery guards; all 14 composition scenarios passed again after final partial-variant validation. Recovery scenarios also passed three consecutive desktop/mobile runs. Android workflow results are recorded in the PR.

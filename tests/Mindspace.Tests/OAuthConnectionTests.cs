@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(106, tools.Length);
+        Assert.Equal(110, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -226,6 +226,25 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         using var bobExchange=await Exchange(await Code("bob"));
         var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
         Assert.True(Error(await Mcp(bobToken,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
+    }
+
+    [Fact]
+    public async Task Composition_mcp_discovery_publish_and_vault_permissions_share_the_native_contract()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());
+        var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var starterReply=await Mcp(token,"get_app_composition_starter");Assert.False(Error(starterReply));
+        var starter=starterReply.GetProperty("result").GetProperty("structuredContent");if(starter.TryGetProperty("result",out var inner))starter=inner;
+        var operations=starter.GetProperty("files").EnumerateArray().Select(f=>new {kind="create",path=f.GetProperty("path").GetString(),text=f.GetProperty("text").GetString()}).ToArray();
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="composition-mcp-install",operations_json=JsonSerializer.Serialize(operations)})));
+        var read=await Mcp(token,"read_app_composition",new{vault=owner.name});Assert.False(Error(read));
+        var document=read.GetProperty("result").GetProperty("structuredContent");if(document.TryGetProperty("result",out inner))document=inner;
+        Assert.False(Error(await Mcp(token,"prepare_app_composition",new{vault=owner.name,source=document.GetProperty("source").GetString(),expected_revision=document.GetProperty("revision").GetInt64()})));
+        using var readExchange=await Exchange(await Code("alice","vault:read"));var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(readToken,"read_app_composition",new{vault=owner.name})));
+        Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="composition-read-denied",operations_json=JsonSerializer.Serialize(operations)})));
+        using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.True(Error(await Mcp(bobToken,"read_app_composition",new{vault=owner.name})));
     }
 
     [Fact]
