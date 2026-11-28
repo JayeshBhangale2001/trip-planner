@@ -13,6 +13,7 @@ public static class ConnectedReferences
         if(path.Equals("Mindspace.app.json",StringComparison.OrdinalIgnoreCase)&&root["kind"]?.GetValue<string>()=="mindspace-app") {
             if(root["version"]?.GetValue<int>()==1){Field(root,"entries");Field(root,"goals");}
             if(root["version"]?.GetValue<int>()==2&&root["queries"] is JsonObject queries)foreach(var q in queries.Select(p=>p.Value).OfType<JsonObject>())Field(q,"path");
+            if(root["version"]?.GetValue<int>()==2 && root["actions"] is JsonObject appActions)foreach(var action in appActions.Select(a=>a.Value).OfType<JsonObject>())if(action["kind"]?.GetValue<string>()=="save-record" && action["fields"] is JsonArray fields)foreach(var f in fields.OfType<JsonObject>())Field(f,"folder");
         }
         else if (path.EndsWith(".mindpage.json", StringComparison.OrdinalIgnoreCase))
         {
@@ -23,8 +24,8 @@ public static class ConnectedReferences
         else if(path.EndsWith(".component-instance.json",StringComparison.OrdinalIgnoreCase)) Field(root,"context");
         else
         {
-            var documentIds = new List<string>(); if (root["properties"] is JsonArray properties) foreach (var p in properties.OfType<JsonObject>()) { Field(p, "database"); if (p["action"] is JsonObject a) Field(a, "page"); if (p["type"]?.GetValue<string>() == "document" && p["id"] is JsonValue id && id.TryGetValue<string>(out var key)) documentIds.Add(key); }
-            foreach (var collection in new[] { "rows", "trashedRows" }) if (root[collection] is JsonArray rows) foreach (var row in rows.OfType<JsonObject>()) { Field(row, "page"); if (row["values"] is JsonObject values) foreach (var key in documentIds) Field(values, key); }
+            var documentIds = new List<string>();var fileIds=new List<string>(); if (root["properties"] is JsonArray properties) foreach (var p in properties.OfType<JsonObject>()) { Field(p, "database"); if (p["action"] is JsonObject a) Field(a, "page"); if (p["type"]?.GetValue<string>() == "document" && p["id"] is JsonValue id && id.TryGetValue<string>(out var key)) documentIds.Add(key); if(p["type"]?.GetValue<string>()=="files" && p["id"] is JsonValue fileId && fileId.TryGetValue<string>(out var fileKey))fileIds.Add(fileKey); }
+            foreach (var collection in new[] { "rows", "trashedRows" }) if (root[collection] is JsonArray rows) foreach (var row in rows.OfType<JsonObject>()) { Field(row, "page"); if (row["values"] is JsonObject values) {foreach (var key in documentIds) Field(values, key);foreach(var key in fileIds)if(values[key] is JsonArray links)for(var i=0;i<links.Count;i++)if(links[i] is JsonValue link && link.TryGetValue<string>(out var old)){var next=Next(old);if(next!=old){links[i]=next;changed=true;}}} }
         }
         return changed ? root.ToJsonString() : source;
     }

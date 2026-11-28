@@ -246,6 +246,18 @@ export class AppCompositionComponent {
             if (!current()) throw Error('Account or vault changed.');
             await this.service.mutate(change, appRevision, dataRevision);
           },
+          assets: this.vault
+            .files()
+            .filter((f) => f.kind === 'file')
+            .map((f) => ({ path: f.path, size: f.size })),
+          uploadFile: async (action, property, revision, file) => {
+            if (!current()) throw Error('Account or vault changed.');
+            return this.service.uploadFile(action, property, revision, file);
+          },
+          downloadFile: async (path) => {
+            if (!current()) throw Error('Account or vault changed.');
+            await this.service.downloadFile(path);
+          },
           files: Object.fromEntries(
             this.vault
               .filePaths()

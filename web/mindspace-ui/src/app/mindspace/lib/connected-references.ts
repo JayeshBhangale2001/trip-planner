@@ -39,6 +39,10 @@ export function rewriteConnectedReferences(
       if (d.version === 2 && d.queries && typeof d.queries === 'object')
         for (const q of Object.values(d.queries))
           if (q && typeof q === 'object') field(q as Record<string, unknown>, 'path');
+      if (d.version === 2 && d.actions && typeof d.actions === 'object')
+        for (const action of Object.values(d.actions) as any[])
+          if (action?.kind === 'save-record' && Array.isArray(action.fields))
+            for (const f of action.fields) if (f && typeof f === 'object') field(f, 'folder');
     } else if (path.toLowerCase().endsWith('.mindpage.json')) {
       if (d.bindings) for (const key of Object.keys(d.bindings)) field(d.bindings, key);
       for (const a of d.actions ?? []) field(a, 'target');
@@ -47,15 +51,27 @@ export function rewriteConnectedReferences(
     } else if (path.toLowerCase().endsWith('.component-instance.json')) {
       field(d, 'context');
     } else {
-      const ids: string[] = [];
+      const ids: string[] = [],
+        fileIds: string[] = [];
       for (const p of d.properties ?? []) {
         field(p, 'database');
         if (p.action) field(p.action, 'page');
         if (p.type === 'document') ids.push(p.id);
+        if (p.type === 'files') fileIds.push(p.id);
       }
       for (const row of [...(d.rows ?? []), ...(d.trashedRows ?? [])]) {
         field(row, 'page');
-        if (row.values) for (const id of ids) field(row.values, id);
+        if (row.values) {
+          for (const id of ids) field(row.values, id);
+          for (const id of fileIds)
+            if (Array.isArray(row.values[id]))
+              row.values[id] = row.values[id].map((path: unknown) => {
+                if (typeof path !== 'string') return path;
+                const rewritten = next(path);
+                if (rewritten !== path) changed = true;
+                return rewritten;
+              });
+        }
       }
     }
     return changed ? JSON.stringify(d, null, 2) + '\n' : source;

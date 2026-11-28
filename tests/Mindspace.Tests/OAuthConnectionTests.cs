@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(113, tools.Length);
+        Assert.Equal(115, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -291,6 +291,18 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var prepared=await Mcp(readToken,"prepare_app_record_action",new{vault=owner.name,change_json=AppRelationFixture.Change().GetRawText(),app_revision=1,data_revision=1});Assert.False(Error(prepared));var operation=prepared.GetProperty("result").GetProperty("structuredContent");if(!operation.TryGetProperty("kind",out _) && operation.TryGetProperty("result",out inner))operation=inner;
         Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="relation-reader-denied",operations_json=JsonSerializer.Serialize(new[]{operation})})));
         using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"get_app_relation_options",new{vault=owner.name,action="save",property="people"})));
+    }
+
+    [Fact]
+    public async Task App_file_tools_and_HTTP_enforce_writer_scope_even_for_upload_replay()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="app-files-auth-install",operations_json=JsonSerializer.Serialize(AppFileFixture.Operations(),Mindspace.Api.Mcp.McpJson.Serializer)})));
+        var upload=await Mcp(token,"upload_app_file",new{vault=owner.name,action="save",property="receipts",app_revision=1,name="receipt.pdf",base64="AQID"});Assert.False(Error(upload));var data=upload.GetProperty("result").GetProperty("structuredContent");if(!data.TryGetProperty("path",out _)&&data.TryGetProperty("result",out var inner))data=inner;
+        using var readExchange=await Exchange(await Code("alice","vault:read"));var reader=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.False(Error(await Mcp(reader,"get_app_file_options",new{vault=owner.name,action="save",property="receipts"})));
+        Assert.True(Error(await Mcp(reader,"upload_app_file",new{vault=owner.name,action="save",property="receipts",app_revision=1,name="receipt.pdf",base64="AQID"})));
+        User("alice");using var response=await client.PostAsJsonAsync("/api/apps/files/upload",new{vault=owner.name,action="save",property="receipts",appRevision=1,name="receipt.pdf",base64="AQID"});response.EnsureSuccessStatusCode();var replay=await response.Content.ReadFromJsonAsync<JsonElement>();Assert.True(replay.GetProperty("replayed").GetBoolean());Assert.Equal(data.GetProperty("path").GetString(),replay.GetProperty("path").GetString());
+        using var bobExchange=await Exchange(await Code("bob"));var bob=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bob,"get_app_file_options",new{vault=owner.name,action="save",property="receipts"})));
     }
 
     [Fact]

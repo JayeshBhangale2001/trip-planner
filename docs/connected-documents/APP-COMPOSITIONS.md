@@ -72,11 +72,13 @@ Typed vault moves rewrite query database paths (and v1 diary data paths); titles
 
 ## MCP and publication
 
-Catalog contains 113 tools after the relation-field slice.
+Catalog contains 115 tools after the file-field slice.
 
 - `get_app_component_catalog`: discover typed built-ins, defaults and slots.
 - `get_app_composition_starter`: `template="hub"` (default) or `template="expenses"`; get app/database files without writing; install using create-only command operations.
 - `prepare_app_record_action`: validate a declared data action and prepare a native database operation without writing; use current app/data revisions, then submit via `submit_vault_command`.
+- `get_app_file_options`: search/page the metadata of eligible vault files without loading their contents.
+- `upload_app_file`: explicitly upload one file under the field policy; return a native path to attach in a separate record command.
 - `get_app_relation_options`: search/page a declared relation field's eligible native target records without writing.
 - `query_app_records`: read a declared app query with transient typed state overrides and optional selected-record projection; returns matching count/sum, page metadata and captured app/data revisions.
 - `read_app_composition`: read validated source and current revision from the approved vault.
@@ -86,7 +88,7 @@ The UI prepare endpoint and MCP use the same service and bundled pure validator.
 
 ## Explicit follow-ups
 
-Remaining AP2 work includes file/rich editors, data-component slots and broader action composition. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
+Remaining AP2 work includes rich editors, data-component slots and broader action composition. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
 
 ## Typed forms and record actions (AP2 first slice)
 
@@ -103,7 +105,7 @@ A save action declares its query and editable native property IDs:
 
 A delete action is `{"kind":"delete-record","query":"transactions"}`. Lists/tables name an `editForm` node using a save action on the same query and/or a `deleteAction` on that query. Edit opens that form, including navigation to its screen. Deletion requires confirmation. One form can be dirty at a time; screen/state/builder/vault controls guard unsaved inputs. Columns display native names and calculated values; the table scrolls horizontally within its card on narrow screens. This table is a lightweight app surface, not a replacement for the full database grid.
 
-Editable types: title, text, finite number, checkbox, ISO date, select, status and configured native relations. All declared values are supplied explicitly; required values, number bounds and schema options are validated on both UI and server. Computed, file and rich fields still use their specialized native editors. Other row values/metadata, linked page paths and database schema/views are preserved. Existing and resulting records must match the named action query. Query scope is an application validation contract, not a new row-level authorization policy.
+Editable types: title, text, finite number, checkbox, ISO date, select, status, configured native relations and native files. All declared values are supplied explicitly; required values, number bounds and schema options are validated on both UI and server. Computed and rich fields still use their specialized native editors. Other row values/metadata, linked page paths and database schema/views are preserved. Existing and resulting records must match the named action query. Query scope is an application validation contract, not a new row-level authorization policy.
 
 `prepare_app_record_action` receives `change_json` with `{action,id,mode:"create"|"update"|"delete",values:{propertyId:value},state:{stateId:value}}`, plus `app_revision`, `data_revision` and optional approved `vault`. The UI uses the same validator through `POST /api/apps/records/prepare`. Preparation checks the root app revision, schema, values and query scope, returning one update operation. Commit atomically checks the target database revision through the shared command service. It does not lock the app configuration or other query dependencies across preparation and commit. Read-only callers may prepare but cannot submit. Receipt replay and revision-checked undo use the existing command tools.
 
@@ -142,3 +144,27 @@ Native lists, tables and detail views display relation titles for explicitly dec
 For writes, use the existing `prepare_app_record_action` with relation ID arrays in `values`, followed by the exact prepared command/key. The server rechecks target membership at preparation; the native source database revision is guarded at commit. This is not an atomic foreign-key constraint across files: concurrent deletion after preparation may leave an unavailable relation, and no target data, backlink or cascade is written. UI validation detects missing/excluded targets on the next save while preserving inputs. Rollups keep using the native relation arrays through the existing evaluator.
 
 Relation arrays persist in the same account/vault/form-scoped draft mechanism. Schema-compatible arrays survive reload and editing; malformed arrays or arrays in scalar fields block recovery and remain downloadable until explicit cancel. No new credentials or background write capability is passed to custom JSX.
+
+## Native file fields
+
+Add a native `files` property to a database and configure a save action field:
+
+```json
+{"property":"receipts","folder":"Assets/Receipts","extensions":[".pdf",".png",".txt"],"maxBytes":1000000,"maxItems":2,"required":true}
+```
+
+`folder` is required, vault-relative and canonical: no protocols, absolute/backslash paths, empty/dot/traversal segments or internal `.git`/`.trash`/`.obsidian` areas. `extensions` is optional (1–20 unique lowercase suffixes such as `.pdf`); matching is case-insensitive by filename, not a content inspection service. `maxBytes` is optional (1–4,000,000; default 4,000,000). `maxItems` is 1–100 (default 100). Required selections must contain a path; optional clearing writes `[]`. Single selection still stores a native path array.
+
+The picker searches current file names/paths, pages 25 options at a time, and only shows existing files within the exact configured folder boundary and extension/size limits. It reads metadata rather than attachment bytes. Selected files remain while searching/paging; unknown/deleted files are shown without removing their stored links. Save rechecks current file existence and policy, rejecting missing/out-of-policy paths while retaining inputs. Lists/tables/details offer authenticated downloads, including for readers. New writes are bounded to 100 files/field; unusually large legacy values are retained with only 100 displayed links.
+
+**Upload a file** is an explicit immediate file write, separate from saving a database record. It requires writer permissions and the captured app revision. The server derives a SHA-256 content prefix plus a sanitized original filename under the field folder. The same bytes/name reuse that file without a new revision; a different existing payload at that derived path causes a conflict. Names are capped at 120 characters without separators/control characters, normalized and sanitized; extensionless names receive `.bin`. Native limits apply: binary at most 4 MB and strict UTF-8 text at most 1.5 MB, further lowered by maxBytes. Type comes from the native filename handling.
+
+Record save, replay and undo only modify the source database. Cancelling the form, losing a response or undoing the record does not delete an uploaded file. Unattached uploads stay in the vault for intentional cleanup through existing file tools. Uploading disables save/cancel/navigation until its response is handled; failed upload retries reuse the same file bytes/name. Form drafts store paths only, never base64/File data. After process loss, reselecting the same file reuses the deterministic path; there is no general offline binary upload queue.
+
+`get_app_file_options(action, property, search="", page=0, vault?)` and `POST /api/apps/files/options` return `{appRevision,result}`. Result includes folder/selection rules, count/page/pageCount/offset/limit and metadata options with native path, name, size and file revision. Search is a case-insensitive substring up to 200 characters; page is 0–9999; browsing supports up to 10,000 vault files. No contents or credentials are returned in option results.
+
+`upload_app_file(action, property, app_revision, name, base64, vault?)` and `POST /api/apps/files/upload` return `{path,revision,size,contentType,replayed}`. This is a write capability; even a content-identical retry requires writer scope. Attach the returned path with the existing `prepare_app_record_action` and exact `submit_vault_command` flow. UI/MCP share field validation. Source database revision checks remain atomic at commit; referenced files are checked at preparation rather than locked across files. Subsequent file deletion or moves can still change availability under the existing native semantics.
+
+Web downloads use the normal download flow; Capacitor uses the existing native export/share sheet. Context checks prevent an account/vault switch from exporting a stale response or attaching an upload to another form. These controls apply to trusted native components; custom JSX does not receive upload bytes or unrestricted file callbacks. No production data or existing app version is migrated.
+
+Typed moves rewrite configured file folders and native files arrays in current and recoverable database rows, preserving unrelated literal content. Individual files moved outside the configured folder can still require an intentional field-policy update before another form save.

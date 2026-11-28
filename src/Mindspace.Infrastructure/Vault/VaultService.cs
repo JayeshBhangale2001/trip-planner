@@ -64,7 +64,7 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
         return vault;
     }
 
-    private async Task<Data.Vault> RequireWriterAsync(string? name, CancellationToken ct)
+    public async Task<Data.Vault> RequireWriterAsync(string? name, CancellationToken ct)
     {
         access?.RequireScope("vault:write");
         var vault = await OpenAsync(name, ct);
@@ -254,8 +254,8 @@ public sealed class VaultService(AppDbContext db, VaultAccessContext? access = n
     public async Task<IReadOnlyList<VaultFileInfo>> TreeAsync(string? vaultName, CancellationToken ct)
     {
         var vault = await OpenAsync(vaultName, ct);
-        var files = await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).OrderBy(file => file.Path).ToListAsync(ct);
-        return files.Select(file => new VaultFileInfo(file.Path, file.IsFolder ? "folder" : "file", file.Revision, file.UpdatedAt, file.Size, file.ContentType, null, null)).ToList();
+        return await db.VaultFiles.AsNoTracking().Where(file => file.VaultId == vault.Id).OrderBy(file => file.Path)
+            .Select(file => new VaultFileInfo(file.Path, file.IsFolder ? "folder" : "file", file.Revision, file.UpdatedAt, file.Size, file.ContentType, null, null, false)).ToListAsync(ct);
     }
 
     public async Task<VaultFile> WriteTextAsync(string? vaultName, string path, string content, string? frontmatterJson, long? expectedRevision, bool createOnly, CancellationToken ct)

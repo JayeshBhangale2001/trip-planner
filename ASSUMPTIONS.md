@@ -422,3 +422,14 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Labels only read database paths explicitly declared by app queries. Display may name an existing related row outside an action's selection filter; query filters constrain selection, not vault authorization. Missing targets retain their IDs and show an unavailable label until explicitly repaired or removed.
 - Selected IDs are rechecked against current target data and scope during preparation. Commit still guards the source database revision only; there is no atomic cross-file foreign-key lock, cascade or target mutation. A target changed after preparation can become unavailable later, matching native loose relation semantics.
 - Scoped durable drafts support relation arrays; malformed drafts remain recoverable through download/cancel. Existing production vaults and templates are not rewritten or seeded.
+
+
+## AP2 native file fields (2026-11-28)
+
+- PR #49 is merged. Add native file selection/upload/download now; rich text fields, configurable layouts and multi-step actions remain separate follow-ups.
+- Files fields declare a canonical vault folder, optional lowercase extension suffixes/maxBytes, and maxItems (1–100). Values remain unique native path arrays. Existing files are rechecked against current metadata during preparation; there is no atomic cross-file lock or cascading delete.
+- Explicit uploads write immediately to a content-hash plus sanitized-name path under the configured folder. Identical bytes/name reuse that file; different bytes at an existing derived path cause conflict rather than overwrite. Record save/retry/undo operates independently and never silently deletes uploads.
+- Reuse native 4 MB binary and 1.5 MB UTF-8 text limits; a field may lower its byte limit. Metadata-only file browsing supports up to 10,000 vault files with 25 options/page and bounded search.
+- Drafts store file paths, not upload bytes. An interrupted upload may be retried while its File object remains in memory, or reselected after reload to reuse the derived path. Cancelled/unattached uploads remain available in the vault for explicit cleanup.
+- Downloads use authenticated vault reads and the existing web/native export flow, preserving account/vault context. Read-only users can download saved links, but upload requires writer scope even for an identical existing file.
+- No production vault, existing app or template is rewritten or seeded. File contents are not passed to declarative JSX.

@@ -51,7 +51,8 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Named actions and shared UI/MCP contracts; custom presentation cannot bypass validation or authorization.
 - [x] Empty expense tracker template through the same generic contracts.
 - [x] Relation-aware form controls with scoped search, native IDs and readable labels.
-- [ ] Specialized file/rich field editors.
+- [x] Native file fields: scoped selection, explicit upload/download and path-array drafts.
+- [ ] Rich-field editor support.
 - [ ] Configurable data-row/field slots and layouts.
 - [ ] Broader multi-step action composition.
 
@@ -110,3 +111,9 @@ Two independent experiences must eventually be authored through the same contrac
 - Next: specialized file/rich editors, configurable row/field layouts, then multi-step action composition. AP3–AP5 remain planned.
 
 - Relation slice local verification: 598 frontend tests, 153 backend tests, all 162 desktop/360×800 production-browser scenarios, production build, shared-engine synchronization and diagram converter passed. Coverage includes scoped options, native IDs, labels, required/single/multiple selection, array drafts, stale targets, MCP/HTTP parity, reader/account permissions, replay and undo. All eight relation scenarios also passed against the final build. Android CI results are recorded on the relation PR.
+
+- PR #49 merged (`8683a6d`) after relation fields and Android CI passed.
+- File field slice: bounded folder/type/size selection, explicit content-derived uploads, authenticated web/APK downloads, native path arrays, missing-file recovery and separate upload versus record undo lifecycles. File metadata listings now project metadata at the database query. MCP options/upload use the same field rules and native writer checks.
+- Next: rich-field editing, configurable row/field layouts, then multi-step actions. AP3–AP5 remain planned.
+
+- File slice local verification: 621 frontend tests, 159 backend tests, all 170 desktop/360×800 production-browser scenarios, production build/shared-engine check and diagram converter passed. Coverage includes scoped metadata, native path arrays, upload replay/collision, exact text bytes, cancellation guards, drafts/missing files, reader downloads, OAuth/HTTP parity, source-only undo and typed folder moves. All eight file scenarios passed again against the final build. Android CI is recorded on the file-fields PR.

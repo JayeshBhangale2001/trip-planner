@@ -1,3 +1,4 @@
+import { appFileName } from './app-file-policy';
 import {
   appQueries,
   appState,
@@ -92,6 +93,13 @@ export function appRecordFormatter(app: AppComposition, files: Record<string, st
     label,
     value: (q: QueryResult, key: string, v: unknown) => {
       const p = q.properties.find((p) => p.id === key);
+      if (p?.type === 'files' && Array.isArray(v))
+        return (
+          v
+            .slice(0, 100)
+            .map((path) => appFileName(String(path)))
+            .join(', ') + (v.length > 100 ? ` (+${v.length - 100} more)` : '')
+        );
       if (p?.type === 'relation' && Array.isArray(v))
         return (
           v
