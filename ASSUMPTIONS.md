@@ -412,3 +412,13 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Selection is independent of the displayed page but still constrained by the query's filters. A selected record remains in the picker and detail view while paging, and becomes unavailable when removed or excluded by filters.
 - Reuse the bounded native query engine and source-size/record limits. This is client/shared-engine paging over already-loaded native files, not an indexed server query service. Indexed large-history work remains AP5.
 - MCP `query_app_records` is read-only, takes transient declared state overrides and returns app/data revisions plus effective pagination metadata. Record projection does not confer write permission or bypass query scope.
+
+
+## AP2 relation fields (2026-11-28)
+
+- PR #48 is merged. Implement native relation fields now; file/rich editors, configurable layouts and multi-step actions remain follow-ups.
+- A relation form field declares a `query` targeting exactly its native relation property's `database`. It stores a unique ID array, supports `maxItems` (1–100, default 100), and requires a nonempty array when required. `maxItems:1` is a single-record selector, still using native array storage.
+- Picker search is a case-insensitive substring of the native title, capped at 200 characters; options use the target query's filters/sort and bounded page size. Picker paging/search is local and does not change app state or discard selected IDs on other pages.
+- Labels only read database paths explicitly declared by app queries. Display may name an existing related row outside an action's selection filter; query filters constrain selection, not vault authorization. Missing targets retain their IDs and show an unavailable label until explicitly repaired or removed.
+- Selected IDs are rechecked against current target data and scope during preparation. Commit still guards the source database revision only; there is no atomic cross-file foreign-key lock, cascade or target mutation. A target changed after preparation can become unavailable later, matching native loose relation semantics.
+- Scoped durable drafts support relation arrays; malformed drafts remain recoverable through download/cancel. Existing production vaults and templates are not rewritten or seeded.

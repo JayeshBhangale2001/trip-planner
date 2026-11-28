@@ -29,6 +29,8 @@ export interface AppQuery {
 }
 export interface RecordField {
   property: string;
+  query?: string;
+  maxItems?: number;
   required?: boolean;
   min?: number;
   max?: number;
@@ -359,6 +361,9 @@ export function parseAppComposition(source: string): AppComposition {
             !object(f) ||
             !safe(f.property) ||
             ids.has(f.property) ||
+            (f.query !== undefined && (!safe(f.query) || !Object.hasOwn(a.queries, f.query))) ||
+            (f.maxItems !== undefined &&
+              (!Number.isInteger(f.maxItems) || f.maxItems < 1 || f.maxItems > 100)) ||
             (f.required !== undefined && typeof f.required !== 'boolean') ||
             (f.min !== undefined && !scalar(f.min)) ||
             (f.max !== undefined && !scalar(f.max)) ||
@@ -446,9 +451,17 @@ export function appQueries(
   app: AppComposition,
   files: Record<string, string>,
   state: Record<string, AppValue>,
-  record?: { query: string; id: string },
+  record?: { query: string; id?: string; ids?: string[]; search?: string; page?: number },
 ): Record<string, QueryResult> {
   state = appState(app, state);
+  if (
+    record &&
+    ((record.page !== undefined && !pageIndex(record.page)) ||
+      (record.search !== undefined &&
+        (typeof record.search !== 'string' || record.search.length > 200)) ||
+      (record.ids !== undefined && (!Array.isArray(record.ids) || record.ids.length > 100)))
+  )
+    throw Error('Invalid query window.');
   let bytes = 0;
   const cache = new Map<string, Database>(),
     allowed = new Set(Object.values(app.queries).map((q) => q.path));
@@ -491,6 +504,15 @@ export function appQueries(
             cell(row, f.property) === (f.state !== undefined ? state[f.state] : f.equals),
         ),
       );
+      if (record?.query === id && record.search) {
+        const title = db.properties.find((p) => p.type === 'title')!.id,
+          search = record.search.toLowerCase();
+        rows = rows.filter((row) =>
+          String(row.values[title] ?? '')
+            .toLowerCase()
+            .includes(search),
+        );
+      }
       let sum = 0;
       for (const row of rows) {
         const v = q.sum ? cell(row, q.sum) : 0;
@@ -514,7 +536,13 @@ export function appQueries(
       });
       const limit = q.limit ?? 25,
         pageCount = Math.max(1, Math.ceil(rows.length / limit));
-      const page = q.pageState ? Math.min(Number(state[q.pageState]), pageCount - 1) : 0,
+      const requested =
+        record?.query === id && record.page !== undefined
+          ? record.page
+          : q.pageState
+            ? Number(state[q.pageState])
+            : 0;
+      const page = Math.min(requested, pageCount - 1),
         offset = page * limit;
       return [
         id,
@@ -525,9 +553,11 @@ export function appQueries(
           pageCount,
           offset,
           limit,
-          ...(record?.query === id ? { recordId: record.id } : {}),
-          rows: (record?.query === id
-            ? rows.filter((row) => row.id === record.id)
+          ...(record?.query === id && record.id !== undefined ? { recordId: record.id } : {}),
+          rows: (record?.query === id && (record.id !== undefined || record.ids !== undefined)
+            ? rows.filter((row) =>
+                record.id !== undefined ? row.id === record.id : record.ids!.includes(row.id),
+              )
             : rows.slice(offset, offset + limit)
           ).map((row) => ({
             id: row.id,
@@ -780,9 +810,16 @@ export function validateAppComposition(source: string, files: Record<string, str
         const p = q.properties.find((p) => p.id === f.property);
         if (
           !p ||
-          !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status'].includes(p.type)
+          !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status', 'relation'].includes(
+            p.type,
+          )
         )
           throw Error('Field needs its specialized native editor.');
+        if (p.type === 'relation') {
+          if (!f.query || !p.database || app.queries[f.query]?.path !== p.database)
+            throw Error('Relation field needs a declared query for its target database.');
+        } else if (f.query !== undefined || f.maxItems !== undefined)
+          throw Error('Relation options require a relation property.');
         if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
           throw Error('Numeric bounds require a number property.');
       }

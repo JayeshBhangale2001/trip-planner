@@ -1,6 +1,5 @@
 import { parseDatabase, serializeDatabase, type DbProperty, type DbRow } from './database';
 import {
-  parseAppComposition,
   validateAppComposition,
   appQueries,
   appState,
@@ -24,11 +23,13 @@ export const editableRecordTypes = [
   'date',
   'select',
   'status',
+  'relation',
 ];
 export function recordValues(
   properties: DbProperty[],
   fields: RecordField[],
   input: Record<string, FormulaValue>,
+  context?: { app: AppComposition; files: Record<string, string>; state: Record<string, AppValue> },
 ): Record<string, FormulaValue> {
   if (
     !input ||
@@ -44,7 +45,25 @@ export function recordValues(
       throw Error('This field needs its specialized native editor: ' + f.property);
     let v = input[p.id];
     if (v === undefined) throw Error('Missing field: ' + p.name);
-    if (p.type === 'number') {
+    if (p.type === 'relation') {
+      if (
+        !Array.isArray(v) ||
+        v.length > (f.maxItems ?? 100) ||
+        v.some((id) => typeof id !== 'string' || !id || id.length > 200) ||
+        new Set(v).size !== v.length
+      )
+        throw Error(p.name + ': choose up to ' + (f.maxItems ?? 100) + ' distinct records.');
+      if (!context || !f.query || context.app.queries[f.query]?.path !== p.database)
+        throw Error(p.name + ': relation query unavailable.');
+      if (v.length) {
+        const available = appQueries(context.app, context.files, context.state, {
+          query: f.query,
+          ids: v as string[],
+        })[f.query].rows;
+        if (v.some((id) => !available.some((row) => row.id === id)))
+          throw Error(p.name + ': a selected record is unavailable or outside the relation query.');
+      }
+    } else if (p.type === 'number') {
       if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e12))
         throw Error(p.name + ': enter a finite number.');
       if (
@@ -74,7 +93,10 @@ export function recordValues(
           throw Error(p.name + ': enter a valid ISO date.');
       }
     }
-    if ((f.required || p.type === 'title') && (v === null || (typeof v === 'string' && !v.trim())))
+    if (
+      (f.required || p.type === 'title') &&
+      (v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length))
+    )
       throw Error(p.name + ' is required.');
     values[p.id] = v;
   }
@@ -133,7 +155,7 @@ export function prepareAppRecord(
     db.rows = db.rows.filter((r) => r.id !== change.id);
   } else {
     if (action.kind !== 'save-record') throw Error('Save action required.');
-    const values = recordValues(db.properties, action.fields, change.values),
+    const values = recordValues(db.properties, action.fields, change.values, { app, files, state }),
       row: DbRow = {
         ...(old ?? {}),
         id: change.id,
@@ -385,15 +407,21 @@ export function readRecordDraft(raw: string | null, fields: RecordField[]): Reco
     Array.isArray(d.values) ||
     Object.keys(d.values).length !== fields.length ||
     fields.some((f) => !Object.hasOwn(d.values, f.property)) ||
-    Object.values(d.values).some(
-      (v) =>
-        !(
-          v === null ||
-          typeof v === 'boolean' ||
-          (typeof v === 'number' && Number.isFinite(v)) ||
-          (typeof v === 'string' && v.length <= 10000)
-        ),
-    )
+    Object.entries(d.values).some(([key, v]) => {
+      if (fields.find((f) => f.property === key)?.query !== undefined)
+        return !(
+          Array.isArray(v) &&
+          v.length <= 100 &&
+          new Set(v).size === v.length &&
+          v.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 200)
+        );
+      return !(
+        v === null ||
+        typeof v === 'boolean' ||
+        (typeof v === 'number' && Number.isFinite(v)) ||
+        (typeof v === 'string' && v.length <= 10000)
+      );
+    })
   )
     throw Error('Saved draft no longer matches the form schema. Download it before discarding.');
   return d;

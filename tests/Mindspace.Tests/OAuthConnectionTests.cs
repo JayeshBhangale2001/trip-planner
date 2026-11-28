@@ -170,7 +170,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(112, tools.Length);
+        Assert.Equal(113, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -277,6 +277,20 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         User("alice");using var http=await client.PostAsJsonAsync("/api/apps/query",new{vault=owner.name,query="transactions",state=new{page=9999}});http.EnsureSuccessStatusCode();var httpData=await http.Content.ReadFromJsonAsync<JsonElement>();Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(data.GetProperty("result").GetRawText()),System.Text.Json.Nodes.JsonNode.Parse(httpData.GetProperty("result").GetRawText())));
         Assert.True(Error(await Mcp(readToken,"query_app_records",new{vault=owner.name,query="transactions",state_json="{\"page\":-1}"})));
         using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"query_app_records",new{vault=owner.name,query="transactions"})));
+    }
+
+    [Fact]
+    public async Task Relation_option_tools_and_HTTP_share_query_scope_and_account_permissions()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="relations-auth-install",operations_json=JsonSerializer.Serialize(AppRelationFixture.Operations(),Mindspace.Api.Mcp.McpJson.Serializer)})));
+        using var readExchange=await Exchange(await Code("alice","vault:read"));var readToken=(await readExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var reply=await Mcp(readToken,"get_app_relation_options",new{vault=owner.name,action="save",property="people",search="chl"});Assert.False(Error(reply));var data=reply.GetProperty("result").GetProperty("structuredContent");if(!data.TryGetProperty("path",out _)&&data.TryGetProperty("result",out var inner))data=inner;
+        Assert.Equal("person-2",data.GetProperty("result").GetProperty("options")[0].GetProperty("id").GetString());
+        User("alice");using var response=await client.PostAsJsonAsync("/api/apps/relations/options",new{vault=owner.name,action="save",property="people",search="chl",page=0});response.EnsureSuccessStatusCode();var http=await response.Content.ReadFromJsonAsync<JsonElement>();Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(data.GetProperty("result").GetRawText()),System.Text.Json.Nodes.JsonNode.Parse(http.GetProperty("result").GetRawText())));
+        var prepared=await Mcp(readToken,"prepare_app_record_action",new{vault=owner.name,change_json=AppRelationFixture.Change().GetRawText(),app_revision=1,data_revision=1});Assert.False(Error(prepared));var operation=prepared.GetProperty("result").GetProperty("structuredContent");if(!operation.TryGetProperty("kind",out _) && operation.TryGetProperty("result",out inner))operation=inner;
+        Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="relation-reader-denied",operations_json=JsonSerializer.Serialize(new[]{operation})})));
+        using var bobExchange=await Exchange(await Code("bob"));var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"get_app_relation_options",new{vault=owner.name,action="save",property="people"})));
     }
 
     [Fact]

@@ -143,6 +143,7 @@ app.MapConnectorEndpoints();
 app.MapContentEndpoints();
 app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));
 app.MapGet("/api/components", (string? vault, ComponentLibraryService s, CancellationToken ct) => s.List(vault, ct));
+app.MapPost("/api/apps/relations/options", (AppRelationOptionsRequest r, AppCompositionService s, CancellationToken ct) => s.RelationOptions(r.Action,r.Property,r.State?.GetRawText()??"{}",r.Search??"",r.Page,r.Vault,ct));
 app.MapPost("/api/apps/query", (AppCompositionQueryRequest r, AppCompositionService s, CancellationToken ct) => s.Query(r.Query,r.State?.GetRawText()??"{}",r.RecordId,r.Vault,ct));
 app.MapPost("/api/apps/records/prepare", (AppRecordRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareRecord(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
@@ -201,3 +202,5 @@ public sealed record AppCompositionRequest(string Source,long ExpectedRevision,s
 public sealed record AppRecordRequest(System.Text.Json.JsonElement Change,long AppRevision,long DataRevision,string? Vault);
 
 public sealed record AppCompositionQueryRequest(string Query,System.Text.Json.JsonElement? State,string? RecordId,string? Vault);
+
+public sealed record AppRelationOptionsRequest(string Action,string Property,System.Text.Json.JsonElement? State,string? Search,int Page,string? Vault);

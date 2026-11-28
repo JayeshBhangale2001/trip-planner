@@ -11,7 +11,7 @@ export async function setup(
   viewer = false,
   installed = true,
   template = 'hub',
-  configure?: (app: AppComposition, database: any) => void,
+  configure?: (app: AppComposition, database: any) => void | { path: string; text: string }[],
 ) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const c = template === 'expenses' ? expenseStarter() : compositionStarter();
@@ -35,7 +35,8 @@ export async function setup(
         values: { name: 'Ticket', category: 'Travel', amount: 30 },
       },
     ];
-  configure?.(c.app, db);
+  const extra = configure?.(c.app, db);
+  if (extra) starter.operations.push(...extra);
   starter.operations[1].text = JSON.stringify(c.app);
   starter.operations[0].text = JSON.stringify(db);
   const files = new Map<string, string>([

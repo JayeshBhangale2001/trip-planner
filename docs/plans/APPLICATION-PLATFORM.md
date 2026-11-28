@@ -50,7 +50,8 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Field validation, dirty-form guards, conflict recovery, scoped durable drafts and transactional create/update/delete with receipt replay and undo.
 - [x] Named actions and shared UI/MCP contracts; custom presentation cannot bypass validation or authorization.
 - [x] Empty expense tracker template through the same generic contracts.
-- [ ] Relation-aware form controls and specialized file/rich field editors.
+- [x] Relation-aware form controls with scoped search, native IDs and readable labels.
+- [ ] Specialized file/rich field editors.
 - [ ] Configurable data-row/field slots and layouts.
 - [ ] Broader multi-step action composition.
 
@@ -103,3 +104,9 @@ Two independent experiences must eventually be authored through the same contrac
 - After pagination: relation-aware forms and specialized file/rich editors, then configurable row slots and broader action composition. AP3–AP5 remain planned. Paging uses bounded file snapshots; indexed/offline large-history behavior is not complete.
 
 - Pagination local verification: 579 frontend tests, 149 backend tests, the full 154-scenario desktop/360×800 production-browser suite, production build, shared-engine synchronization and diagram converter passed. Focused coverage includes complete formula totals, shared page state, empty/clamped pages, filter resets, off-page selection, editing/deletion/undo, dirty-form controls and read-only access. All eight pagination scenarios passed again against the final build. Android CI is recorded on the pagination PR.
+
+- PR #48 merged (`f072759`) after pagination and Android CI passed.
+- Relation field slice: native relation selectors with explicit target queries, required/single/multiple selection, bounded search/paging, stable ID drafts and readable collection/detail labels. UI and MCP share options and save validation; no production vault content is changed. Commit preserves the existing source-revision command/replay/undo contract rather than adding foreign-key locks or cascades.
+- Next: specialized file/rich editors, configurable row/field layouts, then multi-step action composition. AP3–AP5 remain planned.
+
+- Relation slice local verification: 598 frontend tests, 153 backend tests, all 162 desktop/360×800 production-browser scenarios, production build, shared-engine synchronization and diagram converter passed. Coverage includes scoped options, native IDs, labels, required/single/multiple selection, array drafts, stale targets, MCP/HTTP parity, reader/account permissions, replay and undo. All eight relation scenarios also passed against the final build. Android CI results are recorded on the relation PR.
