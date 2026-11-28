@@ -3,6 +3,7 @@ import {
   parseAppComposition,
   validateAppComposition,
   appQueries,
+  appState,
   type AppValue,
   type AppComposition,
   type RecordField,
@@ -92,20 +93,7 @@ export function recordActionContext(
     throw Error('Record action unavailable.');
   const q = app.queries[action.query];
   if (!q) throw Error('Record query unavailable.');
-  const context = { ...app.state };
-  for (const [key, v] of Object.entries(state ?? {})) {
-    if (
-      !Object.hasOwn(context, key) ||
-      typeof v !== typeof context[key] ||
-      !(
-        typeof v === 'boolean' ||
-        (typeof v === 'string' && v.length <= 10000) ||
-        (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e12)
-      )
-    )
-      throw Error('Invalid action state.');
-    context[key] = v;
-  }
+  const context = appState(app, state);
   const db = parseDatabase(files[q.path]);
   if (db.rows.length > 10000) throw Error('Record database exceeds 10,000 rows.');
   return { action, q, db, state: context };
@@ -207,10 +195,11 @@ export function expenseStarter() {
     kind: 'mindspace-app',
     title: 'Expenses',
     startScreen: 'overview',
-    state: { currency: 'INR', selected: '' },
+    state: { currency: 'INR', selected: '', page: 0 },
     queries: {
       transactions: {
         path,
+        pageState: 'page',
         sum: 'total',
         filters: [{ property: 'currency', state: 'currency' }],
         sorts: [{ property: 'date', direction: 'desc' }],
@@ -290,6 +279,11 @@ export function expenseStarter() {
                 component: 'ui.records',
                 props: { query: 'transactions', empty: 'No transactions in this currency yet.' },
               },
+              {
+                id: 'overview-pages',
+                component: 'ui.pagination',
+                props: { query: 'transactions', label: 'Transactions' },
+              },
             ],
           },
         },
@@ -308,6 +302,11 @@ export function expenseStarter() {
                 props: { text: 'Transactions', level: 1 },
               },
               { id: 'currency-records', component: 'currency-filter' },
+              {
+                id: 'record-pages',
+                component: 'ui.pagination',
+                props: { query: 'transactions', label: 'Transactions' },
+              },
               { id: 'entry-form', component: 'ui.record-form', props: { action: 'save' } },
               {
                 id: 'entries',
@@ -331,6 +330,11 @@ export function expenseStarter() {
           component: 'ui.stack',
           slots: {
             content: [
+              {
+                id: 'detail-pages',
+                component: 'ui.pagination',
+                props: { query: 'transactions', label: 'Transactions' },
+              },
               {
                 id: 'pick-record',
                 component: 'ui.record-picker',

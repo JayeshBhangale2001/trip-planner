@@ -402,3 +402,13 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Reuse native schema, formula evaluator and command receipts. Forms initially edit title/text/number/date/checkbox/select/status; specialized relation/file/rich editing and paginated data slots are follow-ups.
 - Data actions operate through trusted schema-driven form/row controls. Custom declarative JSX presentation does not execute arbitrary write handlers.
 - Durable form inputs are scoped to the account/vault and retain captured revisions. Stable record IDs prevent repeated creates when command-session recovery is lost; full offline synchronization and durable cross-device receipts remain future work.
+
+
+## AP2 pagination (2026-11-27)
+
+- PR #47 is merged. This slice adds query pagination and MCP parity before relation/file/rich editors and configurable row layouts.
+- Pagination uses a declared zero-based numeric `pageState` with a fixed bounded query `limit` (1–100). Existing queries without `pageState` retain their first bounded slice. No existing app document or production vault is rewritten.
+- Count and sum always describe the full filtered result. Paging slices after sorting; ordinal text comparisons and stable record IDs resolve sort ties consistently across browser and backend runtimes. Filter changes reset affected page state; shrinking results clamp to a valid page. Pagination is live, with no snapshot lock across requests.
+- Selection is independent of the displayed page but still constrained by the query's filters. A selected record remains in the picker and detail view while paging, and becomes unavailable when removed or excluded by filters.
+- Reuse the bounded native query engine and source-size/record limits. This is client/shared-engine paging over already-loaded native files, not an indexed server query service. Indexed large-history work remains AP5.
+- MCP `query_app_records` is read-only, takes transient declared state overrides and returns app/data revisions plus effective pagination metadata. Record projection does not confer write permission or bypass query scope.

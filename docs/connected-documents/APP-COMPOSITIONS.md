@@ -26,6 +26,7 @@ The current entrypoint is one root app per vault, with up to 12 screens. Multipl
 | `ui.select` | `label`, text `state`, comma-separated `options` | — |
 | `ui.record-form` | named save-record `action`, `label` | — |
 | `ui.record-table` | `query`, comma-separated property-ID `fields`, `editForm`, `deleteAction`, `empty` | — |
+| `ui.pagination` | `query`, `label` | — |
 | `ui.record-picker` | `query`, text `state`, `label` | — |
 | `ui.record-detail` | `query`, text `state` | — |
 | `ui.divider` | — | — |
@@ -63,7 +64,7 @@ Malformed version-2 compositions offer source recovery and the vault route. Gene
 
 Queries reference safe native database paths. Filters are strict equality on native evaluated values and can reference a literal or declared state. `skipWhenEmpty: true` explicitly makes a text-state filter optional while blank. The starter uses that contract for category filtering.
 
-Results supply total `count`, optional native-number `sum`, and bounded rows. Metrics bind to `{query, field:"count"|"sum"}`; properties can also bind to `{state}`. Record lists use the same query results, including native property names. Totals include all matching rows; the displayed list is capped by the query limit. Native formulas/rollups are evaluated without materializing values; relation dependencies must be explicitly declared by app query paths. Up to three `{property,direction:"asc"|"desc"}` sorts apply before the displayed limit. Formula errors in filters, sorts or sums are shown as query errors. Pagination remains a follow-up.
+Results supply total `count`, optional native-number `sum`, and bounded rows. Metrics bind to `{query, field:"count"|"sum"}`; properties can also bind to `{state}`. Record lists use the same query results, including native property names. Totals include all matching rows; the displayed list is capped by the query limit. Native formulas/rollups are evaluated without materializing values; relation dependencies must be explicitly declared by app query paths. Up to three `{property,direction:"asc"|"desc"}` sorts apply before the displayed limit. Formula errors in filters, sorts or sums are shown as query errors. Queries may declare a numeric zero-based `pageState` and reuse `ui.pagination` controls; see Pagination below.
 
 Bounds: 500,000 app source characters, 300 nodes, nesting 16, 12 screens, 100 entries per configuration dictionary (50 properties/state), 10 filters/query, 1–100 displayed rows/query, 10,000 source records/database, 2 MB source/database and 4 MB combined query sources. Backend dependency loading also caps combined data/library bytes at 4 MB and definitions at 100. Sums are finite and bounded. Invalid references/types/slots/JSX show hints, not silent reinterpretation.
 
@@ -71,11 +72,12 @@ Typed vault moves rewrite query database paths (and v1 diary data paths); titles
 
 ## MCP and publication
 
-Catalog contains 111 tools after this record-action slice.
+Catalog contains 112 tools after the pagination slice.
 
 - `get_app_component_catalog`: discover typed built-ins, defaults and slots.
 - `get_app_composition_starter`: `template="hub"` (default) or `template="expenses"`; get app/database files without writing; install using create-only command operations.
 - `prepare_app_record_action`: validate a declared data action and prepare a native database operation without writing; use current app/data revisions, then submit via `submit_vault_command`.
+- `query_app_records`: read a declared app query with transient typed state overrides and optional selected-record projection; returns matching count/sum, page metadata and captured app/data revisions.
 - `read_app_composition`: read validated source and current revision from the approved vault.
 - `prepare_app_composition`: validate new source and prepare one update operation without writing. Submit through `submit_vault_command`; retry the same payload/key; undo through `undo_vault_command`.
 
@@ -83,7 +85,7 @@ The UI prepare endpoint and MCP use the same service and bundled pure validator.
 
 ## Explicit follow-ups
 
-Remaining AP2 work includes pagination, richer relation/file editors and data-component slots. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
+Remaining AP2 work includes richer relation/file editors, data-component slots and broader action composition. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
 
 ## Typed forms and record actions (AP2 first slice)
 
@@ -107,3 +109,15 @@ Editable types in this slice: title, text, finite number, checkbox, ISO date, se
 Dirty record inputs persist in browser/device local storage scoped by hashed server/account/vault identity, form/action/data path and edited record ID. Drafts retain captured app/data revisions; remote edits preserve inputs and require cancel/reopen before saving. **Download form draft** exports inputs for recovery. Schema-incompatible drafts remain downloadable until explicit cancel. Changing account/vault never adopts another scope's inputs. Editing drafts are restored when that record is reopened; app navigation/state and inspector source drafts are not persisted by this mechanism.
 
 Before submission, a stable record identity and attempted marker are persisted. Pending command payloads/receipts still recover from session storage using the exact key and operation; **Retry save** never prepares a fresh write. If a browser process loses that receipt but the stable created identity already exists, another create is blocked: inspect the saved data and explicitly cancel the draft. This is duplicate protection, not a general offline synchronization queue. Local storage may be unavailable; the form offers download and keeps in-memory inputs. No credentials are written into the draft key or payload.
+
+## Pagination
+
+A query can declare `"pageState":"transactionsPage"` alongside its fixed `"limit":25`; declare `"transactionsPage":0` in app state. Add `{"id":"pager","component":"ui.pagination","props":{"query":"transactions","label":"Transactions"}}`. All lists/tables/pickers using that query share the page. The new empty expense template includes pagers on its three screens; existing stored templates are not rewritten.
+
+The pager exposes First/Previous/Next/Last, a range and page count, works for viewers and wraps on phones. It is disabled while designing, saving, confirming deletion or holding a dirty form. Changing a query's filter state resets its page to zero; unrelated state remains unchanged. Page indexes must be integers 0–9999. The effective page clamps to the available last page after deletions or filters shrink results. Empty results have page 0, pageCount 1 and range 0–0. Counts and sums cover all filtered rows, independently of the visible page. Sorting runs first; text comparisons use ordinal ordering and ties use stable row identity when sorts are declared, so UI and MCP page boundaries agree. Queries without `pageState` keep the first bounded slice.
+
+Selection persists across pages: picker/detail components project the selected record through the same query filters rather than searching only the displayed rows. A selected option is retained in the picker when it is outside the current page. Removed or newly excluded selections show the existing unavailable-record hint. Record actions validate query membership independently of pagination, and receipt replay/undo still operate on the native database revision.
+
+MCP `query_app_records(query, state_json="{}", record_id?, vault?)` and `POST /api/apps/query` share the pure query engine. For example, `state_json="{\"transactionsPage\":1}"` requests the second page. Responses include `path`, `appRevision`, `dataRevision` and `result`; result includes `count`, `sum`, `rows`, `properties`, `titleProperty`, `page`, `pageCount`, `offset`, `limit`. Optional `record_id` projects only that record if it still matches the query and adds `result.recordId`; page metadata still describes the ordinary collection. This projection is not an unfiltered file lookup. State overrides must name declared states and match their scalar types/bounds. Invalid pages, queries and state return hints/errors without writing.
+
+These are live bounded file queries, with existing limits of 10,000 source rows/database, 2 MB/database and 4 MB combined sources. Clients may observe inserts/deletes between requests; there is no pinned historical snapshot or indexed pagination service. Returned revisions identify the root and target database read for that response, while relation sources are independent current reads. Future indexed and cross-device/offline work remains AP5.

@@ -361,7 +361,7 @@ export function RecordCollection(p: {
   if (p.table)
     return h(
       'div',
-      { className: 'record-table' },
+      { className: 'record-table', tabIndex: 0, 'aria-label': 'Records table' },
       h(
         'table',
         null,
@@ -414,6 +414,64 @@ export function RecordCollection(p: {
             ),
         ),
         buttons(row.id),
+      ),
+    ),
+  );
+}
+
+/** A read-only pager shared by every collection bound to the same query. */
+export function RecordPager(p: {
+  query: QueryResult;
+  label: string;
+  disabled: boolean;
+  change: (page: number) => void;
+}) {
+  const q = p.query,
+    start = q.count ? q.offset + 1 : 0,
+    end = Math.min(q.offset + q.limit, q.count);
+  return h(
+    'section',
+    { className: 'node-card record-pager', 'aria-label': p.label + ' pagination' },
+    h('p', { 'aria-live': 'polite' }, `${p.label} ${start}–${end} of ${q.count}`),
+    h(
+      'div',
+      { className: 'pager-controls' },
+      h(
+        'button',
+        {
+          disabled: p.disabled || q.page === 0,
+          onClick: () => p.change(0),
+          'aria-label': 'First page',
+        },
+        'First',
+      ),
+      h(
+        'button',
+        {
+          disabled: p.disabled || q.page === 0,
+          onClick: () => p.change(q.page - 1),
+          'aria-label': 'Previous page',
+        },
+        'Previous',
+      ),
+      h('span', null, `Page ${q.page + 1} of ${q.pageCount}`),
+      h(
+        'button',
+        {
+          disabled: p.disabled || q.page >= q.pageCount - 1,
+          onClick: () => p.change(q.page + 1),
+          'aria-label': 'Next page',
+        },
+        'Next',
+      ),
+      h(
+        'button',
+        {
+          disabled: p.disabled || q.page >= q.pageCount - 1,
+          onClick: () => p.change(q.pageCount - 1),
+          'aria-label': 'Last page',
+        },
+        'Last',
       ),
     ),
   );

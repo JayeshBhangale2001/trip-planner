@@ -43,13 +43,16 @@ A visual builder and MCP edit the same versioned app documents. Everyday use rem
 
 AP1 is a working composition/authoring foundation. It does not claim the complete form/action SDK or an automatic conversion of Gym into generic blocks.
 
-### AP2 — reusable record applications (first slice implemented)
+### AP2 — reusable record applications (forms/actions and pagination)
 
-- Generic record list/detail/table/form/record-picker components with explicit schemas and slots.
-- Query filters bound to state, sorting, pagination, relations and calculated values.
-- Field validation, dirty-form lifecycle, conflict recovery, durable draft design and transactional create/update/delete with receipt replay and undo.
-- Form events invoke named actions; custom presentation cannot bypass authorization or validation.
-- Build the expense tracker through the same builder/MCP contracts to test domain independence.
+- [x] Generic record list/detail/table/form/record-picker components with native schemas.
+- [x] State-bound query filters, sorting, pagination and native calculated values.
+- [x] Field validation, dirty-form guards, conflict recovery, scoped durable drafts and transactional create/update/delete with receipt replay and undo.
+- [x] Named actions and shared UI/MCP contracts; custom presentation cannot bypass validation or authorization.
+- [x] Empty expense tracker template through the same generic contracts.
+- [ ] Relation-aware form controls and specialized file/rich field editors.
+- [ ] Configurable data-row/field slots and layouts.
+- [ ] Broader multi-step action composition.
 
 ### AP3 — reusable definition authoring
 
@@ -94,3 +97,9 @@ Two independent experiences must eventually be authored through the same contrac
 - AP2 follow-ups remain: pagination/large-history queries, specialized relation/file/rich editors, configurable data-row slots and broader action composition. Next implement pagination with consistent counts/totals, then relation-aware field controls before expanding templates. AP3–AP5 remain planned.
 
 - AP2 local verification: 561 frontend tests, 145 backend tests, the full 146-scenario production-browser suite at desktop/360×800, production build, shared-engine check and diagram converter passed. Browser coverage includes create/edit/delete/undo, formula totals, currency isolation, read-only permissions, stale revisions, durable drafts, schema recovery, lost-response replay and duplicate-create prevention. The 28 composition/record browser scenarios also passed against the final build. Android CI is recorded on the implementation PR.
+
+- PR #47 merged (`de351cc`) after all checks and Android APK CI passed.
+- AP2 pagination source implemented: shared zero-based query page state and a reusable pager; full matching counts/calculated totals; filter reset, deterministic sort ties, live-page clamping and off-page selection. A read-only MCP query tool shares the engine with the UI. Existing unpaged compositions remain compatible.
+- After pagination: relation-aware forms and specialized file/rich editors, then configurable row slots and broader action composition. AP3–AP5 remain planned. Paging uses bounded file snapshots; indexed/offline large-history behavior is not complete.
+
+- Pagination local verification: 579 frontend tests, 149 backend tests, the full 154-scenario desktop/360×800 production-browser suite, production build, shared-engine synchronization and diagram converter passed. Focused coverage includes complete formula totals, shared page state, empty/clamped pages, filter resets, off-page selection, editing/deletion/undo, dirty-form controls and read-only access. All eight pagination scenarios passed again against the final build. Android CI is recorded on the pagination PR.
