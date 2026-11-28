@@ -433,3 +433,12 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Drafts store file paths, not upload bytes. An interrupted upload may be retried while its File object remains in memory, or reselected after reload to reuse the derived path. Cancelled/unattached uploads remain available in the vault for explicit cleanup.
 - Downloads use authenticated vault reads and the existing web/native export flow, preserving account/vault context. Read-only users can download saved links, but upload requires writer scope even for an identical existing file.
 - No production vault, existing app or template is rewritten or seeded. File contents are not passed to declarative JSX.
+
+## AP2 rich fields (2026-11-28)
+
+- PR #50 is merged. Rich fields opt in through a native text property's `contentFormat: "markdown"`; legacy text remains plain and no data migration runs.
+- Stored values remain exact Markdown strings. Opening, previewing and switching modes does not write; an actual visual edit may normalize basic Markdown. Advanced HTML/wiki/image/math/table/reference/indented syntax stays in Source. Preview is an inert subset: HTML is literal text, images are alt text, checkboxes are display glyphs, diagrams/formulas/components do not execute.
+- Rich app forms reuse the existing draft, required/10,000-character, revision, retry, permissions and undo contracts. Native database grid cells continue using the existing string editor; rich visual editing is provided in composable app forms.
+- Native property settings expose Plain text/Markdown. MCP can write that metadata with existing native database tools, query it with `query_app_records`, and pass Markdown to `prepare_app_record_action`. No extra write endpoint or tool is needed.
+- Saved app list/table/detail values render safe rich previews. External links use explicit user gestures and opener isolation; available vault-relative links use the trusted host navigation guard. Editor preview never leaves the dirty form. Heading-only links are not enabled in this first rich-property slice.
+- No production vaults, root app templates or existing note/canvas formats are rewritten. Next AP2 items are configurable row/field layouts and multi-step actions; AP3–AP5 remain planned.

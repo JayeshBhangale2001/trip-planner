@@ -52,7 +52,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Empty expense tracker template through the same generic contracts.
 - [x] Relation-aware form controls with scoped search, native IDs and readable labels.
 - [x] Native file fields: scoped selection, explicit upload/download and path-array drafts.
-- [ ] Rich-field editor support.
+- [x] Rich-field editor support: opt-in Markdown text, reusable React editor, inert saved previews and MCP parity.
 - [ ] Configurable data-row/field slots and layouts.
 - [ ] Broader multi-step action composition.
 
@@ -117,3 +117,9 @@ Two independent experiences must eventually be authored through the same contrac
 - Next: rich-field editing, configurable row/field layouts, then multi-step actions. AP3–AP5 remain planned.
 
 - File slice local verification: 621 frontend tests, 159 backend tests, all 170 desktop/360×800 production-browser scenarios, production build/shared-engine check and diagram converter passed. Coverage includes scoped metadata, native path arrays, upload replay/collision, exact text bytes, cancellation guards, drafts/missing files, reader downloads, OAuth/HTTP parity, source-only undo and typed folder moves. All eight file scenarios passed again against the final build. Android CI is recorded on the file-fields PR.
+
+
+- PR #50 merged (`9091e3e`) after native file fields and Android CI passed.
+- Rich field slice: optional native `contentFormat: "markdown"` text metadata; shared React visual/source/preview field; exact source strings and advanced-syntax fallback; inert rich collection/detail rendering. Existing native query/record/MCP commands, permissions, drafts, revision checks and undo remain the storage path.
+- Next: configurable data-row/field slots and layouts, followed by broader multi-step action composition. AP3–AP5 remain planned; this does not claim a full visual application builder or full JSX runtime.
+- Rich slice local verification: 663 frontend tests, 160 backend tests, the full 178-scenario production-browser suite, and all 10 final rich-field scenarios against the final production build at desktop/360×800 passed. Shared-engine synchronization, production build and diagram converter also passed. Coverage includes exact Markdown/source round trips, required/length validation, inert preview/media suppression, rich collections/details, native replay/undo, scoped draft recovery/stale revisions, reader controls, MCP/HTTP parity and vault-relative links. Android CI is recorded on the rich-fields PR.

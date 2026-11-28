@@ -2,7 +2,7 @@
 import ts from 'typescript';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const names = ['app-file-policy','app-files','app-records','app-relations','app-composition','diary-app','component-library','database-bulk-edit','formula','database','frontmatter','inline-fields','paths','content-map','connected-document','component-template','formula-diagnostics','markdown-promotion','wiki-tables','wikilinks','note-navigation','portable-document'];
+const names = ['app-rich-text','app-file-policy','app-files','app-records','app-relations','app-composition','diary-app','component-library','database-bulk-edit','formula','database','frontmatter','inline-fields','paths','content-map','connected-document','component-template','formula-diagnostics','markdown-promotion','wiki-tables','wikilinks','note-navigation','portable-document'];
 const root = new URL('../src/app/mindspace/lib/', import.meta.url);
 const markedSource=readFileSync(new URL('../node_modules/marked/lib/marked.esm.js',import.meta.url),'utf8');
 const markedModule='"marked":function(exports,require){\n'+ts.transpileModule(markedSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText+'\n}';

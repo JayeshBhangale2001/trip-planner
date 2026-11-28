@@ -1,3 +1,4 @@
+import { RichValue } from './rich-field.react';
 import { FileLinks } from './file-field.react';
 import type { AppFileInfo } from './lib/app-file-policy';
 import { appRecordFormatter } from './lib/app-relations';
@@ -401,7 +402,14 @@ export function CompositionApp(p: CompositionProps) {
                                 value: row.values[property.id],
                                 download: p.downloadFile,
                               })
-                            : formatter.value(q, property.id, row.values[property.id]),
+                            : property.contentFormat === 'markdown'
+                              ? h(RichValue, {
+                                  value: row.values[property.id],
+                                  open: p.open,
+                                  files: p.assets.map((f) => f.path),
+                                  sourcePath: draft.queries[String(v['query'])].path,
+                                })
+                              : formatter.value(q, property.id, row.values[property.id]),
                         ),
                       ),
                     ),
@@ -417,6 +425,9 @@ export function CompositionApp(p: CompositionProps) {
             content = h(RecordCollection, {
               query: q,
               download: p.downloadFile,
+              open: p.open,
+              paths: p.assets.map((f) => f.path),
+              sourcePath: draft.queries[String(v['query'])].path,
               format: (key: string, value: unknown) => formatter.value(q, key, value),
               table: r.type === 'ui.record-table',
               fields: String(v['fields'] ?? ''),
