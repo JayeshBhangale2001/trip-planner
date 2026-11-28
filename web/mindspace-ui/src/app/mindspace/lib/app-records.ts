@@ -1,3 +1,4 @@
+import { fileAllowed, appFilePath, type AppFileInfo } from './app-file-policy';
 import { parseDatabase, serializeDatabase, type DbProperty, type DbRow } from './database';
 import {
   validateAppComposition,
@@ -24,12 +25,18 @@ export const editableRecordTypes = [
   'select',
   'status',
   'relation',
+  'files',
 ];
 export function recordValues(
   properties: DbProperty[],
   fields: RecordField[],
   input: Record<string, FormulaValue>,
-  context?: { app: AppComposition; files: Record<string, string>; state: Record<string, AppValue> },
+  context?: {
+    app: AppComposition;
+    files: Record<string, string>;
+    state: Record<string, AppValue>;
+    assets?: AppFileInfo[];
+  },
 ): Record<string, FormulaValue> {
   if (
     !input ||
@@ -45,7 +52,20 @@ export function recordValues(
       throw Error('This field needs its specialized native editor: ' + f.property);
     let v = input[p.id];
     if (v === undefined) throw Error('Missing field: ' + p.name);
-    if (p.type === 'relation') {
+    if (p.type === 'files') {
+      if (
+        !Array.isArray(v) ||
+        v.length > (f.maxItems ?? 100) ||
+        v.some((path) => !appFilePath(path)) ||
+        new Set(v).size !== v.length
+      )
+        throw Error(p.name + ': choose up to ' + (f.maxItems ?? 100) + ' distinct vault files.');
+      const assets = context?.assets ?? [];
+      if (v.some((path) => !assets.some((file) => file.path === path && fileAllowed(f, file))))
+        throw Error(
+          p.name + ': a file is unavailable or outside the configured folder/type/size limits.',
+        );
+    } else if (p.type === 'relation') {
       if (
         !Array.isArray(v) ||
         v.length > (f.maxItems ?? 100) ||
@@ -126,6 +146,7 @@ export function prepareAppRecord(
   revision: number,
   change: AppRecordChange,
   now: string,
+  assets: AppFileInfo[] = [],
 ) {
   const app = validateAppComposition(source, files),
     { action, q, db, state } = recordActionContext(app, change.action, files, change.state);
@@ -155,7 +176,12 @@ export function prepareAppRecord(
     db.rows = db.rows.filter((r) => r.id !== change.id);
   } else {
     if (action.kind !== 'save-record') throw Error('Save action required.');
-    const values = recordValues(db.properties, action.fields, change.values, { app, files, state }),
+    const values = recordValues(db.properties, action.fields, change.values, {
+        app,
+        files,
+        state,
+        assets,
+      }),
       row: DbRow = {
         ...(old ?? {}),
         id: change.id,
@@ -408,6 +434,13 @@ export function readRecordDraft(raw: string | null, fields: RecordField[]): Reco
     Object.keys(d.values).length !== fields.length ||
     fields.some((f) => !Object.hasOwn(d.values, f.property)) ||
     Object.entries(d.values).some(([key, v]) => {
+      if (fields.find((f) => f.property === key)?.folder !== undefined)
+        return !(
+          Array.isArray(v) &&
+          v.length <= 100 &&
+          new Set(v).size === v.length &&
+          v.every(appFilePath)
+        );
       if (fields.find((f) => f.property === key)?.query !== undefined)
         return !(
           Array.isArray(v) &&

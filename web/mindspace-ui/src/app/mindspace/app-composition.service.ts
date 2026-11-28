@@ -1,3 +1,5 @@
+import { exportFile } from './lib/file-export';
+import { appFileName, type AppFileInfo } from './lib/app-file-policy';
 import { expenseStarter, type AppRecordChange } from './lib/app-records';
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -26,6 +28,56 @@ export class AppCompositionService {
       this.commands.error.set((e as Error).message);
       throw e;
     }
+  }
+  async uploadFile(
+    action: string,
+    property: string,
+    appRevision: number,
+    file: File,
+  ): Promise<AppFileInfo> {
+    if (!this.vault.writable() || this.vault.kind() !== 'server')
+      throw Error('File upload requires an editable server vault.');
+    if (this.preparing() || this.commands.busy() || this.commands.pending())
+      throw Error('Resolve the current save before uploading.');
+    this.preparing.set(true);
+    const context = this.vault.contextId(),
+      account = this.auth.contextId(),
+      vault = this.vault.name();
+    try {
+      if (file.size > 4_000_000) throw Error('Files are limited to 4 MB.');
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(Error('Could not read that file.'));
+        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.readAsDataURL(file);
+      });
+      if (context !== this.vault.contextId() || account !== this.auth.contextId())
+        throw Error('Account or vault changed.');
+      const result = await this.api.content<AppFileInfo>('apps/files/upload', {
+        action,
+        property,
+        appRevision,
+        name: file.name,
+        base64,
+        vault,
+      });
+      if (context !== this.vault.contextId() || account !== this.auth.contextId())
+        throw Error('Account or vault changed.');
+      await this.vault.reload();
+      return result;
+    } finally {
+      this.preparing.set(false);
+    }
+  }
+  async downloadFile(path: string) {
+    const context = this.vault.contextId(),
+      account = this.auth.contextId(),
+      file = await this.api.file(this.vault.name(), path);
+    if (context !== this.vault.contextId() || account !== this.auth.contextId())
+      throw Error('Account or vault changed.');
+    if (file.bytes.length > 4_000_000)
+      throw Error('File downloads here are limited to 4 MB. Use the vault for larger exports.');
+    await exportFile(new Blob([file.bytes as BlobPart], { type: file.type }), appFileName(path));
   }
   async mutate(change: AppRecordChange, appRevision: number, dataRevision: number) {
     if (this.preparing() || this.commands.busy()) throw Error('A save is already running.');

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/app-records';
 import { type Page } from '@playwright/test';
 import {
@@ -44,6 +45,9 @@ export async function setup(
       ...(installed ? starter.operations.map((o) => [o.path, o.text] as [string, string]) : []),
     ]),
     revisions = new Map([...files.keys()].map((p) => [p, 1]));
+  let uploadGate: Promise<void> | null = null,
+    loseUpload = false,
+    uploads = 0;
   let cursor = 1,
     pending: object[] = [],
     lose = false;
@@ -89,6 +93,40 @@ export async function setup(
           'X-Revision': String(revisions.get(u.searchParams.get('path')!) ?? 1),
         },
       });
+    if (p === '/api/apps/files/upload') {
+      uploads++;
+      if (uploadGate) await uploadGate;
+      const b = req.postDataJSON();
+      if (viewer) return route.fulfill({ status: 403, json: { title: 'Read-only' } });
+      if (b.appRevision !== revisions.get('Mindspace.app.json'))
+        return route.fulfill({ status: 409, json: { title: 'App changed' } });
+      const app = JSON.parse(files.get('Mindspace.app.json')!),
+        field = app.actions[b.action]?.fields.find((f: any) => f.property === b.property);
+      const bytes = Buffer.from(b.base64, 'base64'),
+        path = field.folder + '/' + createHash('sha256').update(bytes).digest('hex') + '-' + b.name;
+      if (
+        bytes.length > (field.maxBytes ?? 4000000) ||
+        (field.extensions && !field.extensions.some((e: string) => path.toLowerCase().endsWith(e)))
+      )
+        return route.fulfill({ status: 400, json: { title: 'File exceeds field limits' } });
+      const replayed = files.has(path);
+      if (replayed && files.get(path) !== bytes.toString('utf8'))
+        return route.fulfill({ status: 409, json: { title: 'File changed' } });
+      if (!replayed) save(path, bytes.toString('utf8'));
+      if (loseUpload) {
+        loseUpload = false;
+        return route.fulfill({ status: 503, json: { title: 'Upload response interrupted' } });
+      }
+      return route.fulfill({
+        json: {
+          path,
+          size: bytes.length,
+          revision: revisions.get(path),
+          contentType: 'application/octet-stream',
+          replayed,
+        },
+      });
+    }
     if (p === '/api/apps/records/prepare') {
       const b = req.postDataJSON(),
         app = files.get('Mindspace.app.json')!;
@@ -101,6 +139,7 @@ export async function setup(
           b.dataRevision,
           b.change,
           '2026-11-27T08:00:00Z',
+          [...files].map(([path, text]) => ({ path, size: text.length })),
         );
         if (revisions.get(change.path) !== b.dataRevision)
           throw Error('Database changed. Refresh before saving.');
@@ -192,6 +231,20 @@ export async function setup(
       .waitFor();
   return {
     files,
+    loseUpload: () => {
+      loseUpload = true;
+    },
+    uploads: () => uploads,
+    holdUpload: () => {
+      let release!: () => void;
+      uploadGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+        uploadGate = null;
+      };
+    },
     save,
     revisions,
     writes,

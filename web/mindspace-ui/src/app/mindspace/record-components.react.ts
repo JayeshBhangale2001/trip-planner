@@ -1,3 +1,5 @@
+import { FileField, FileLinks } from './file-field.react';
+import type { AppFileInfo } from './lib/app-file-policy';
 import { RelationField } from './relation-field.react';
 import { exportFile } from './lib/file-export';
 import * as React from 'react';
@@ -21,6 +23,9 @@ export interface RecordFormProps {
   app: AppComposition;
   state: Record<string, AppValue>;
   files: Record<string, string>;
+  assets: AppFileInfo[];
+  upload: (action: string, property: string, revision: number, file: File) => Promise<AppFileInfo>;
+  download: (path: string) => Promise<void>;
   recordId?: string;
   revision: number;
   dataRevision: number;
@@ -44,7 +49,7 @@ export function RecordForm(p: RecordFormProps) {
         const property = db.properties.find((p) => p.id === f.property)!;
         let value: FormulaValue =
           row?.values[f.property] ??
-          (property.type === 'relation'
+          (['relation', 'files'].includes(property.type)
             ? []
             : property.type === 'checkbox'
               ? false
@@ -73,6 +78,7 @@ export function RecordForm(p: RecordFormProps) {
       return { draft: null, raw, error: (e as Error).message };
     }
   });
+  const [fileBusy, setFileBusy] = React.useState(false);
   const [recoveryBlocked, setRecoveryBlocked] = React.useState(!!stored.error);
 
   const identity = React.useRef(p.recordId ?? stored.draft?.id ?? crypto.randomUUID());
@@ -197,6 +203,7 @@ export function RecordForm(p: RecordFormProps) {
               app: p.app,
               files: p.files,
               state: p.state,
+              assets: p.assets,
             });
             attempted.current = true;
             if (draftKey)
@@ -239,6 +246,30 @@ export function RecordForm(p: RecordFormProps) {
           name: f.property,
           'aria-label': property.name,
         };
+        if (property.type === 'files')
+          return h(FileField, {
+            key: JSON.stringify([f.property, identity.current]),
+            app: p.app,
+            files: p.files,
+            assets: p.assets,
+            action: p.actionId,
+            property: f.property,
+            label: property.name,
+            field: f,
+            value,
+            disabled: p.disabled || recoveryBlocked,
+            change: (v: FormulaValue) => change(f.property, v),
+            download: p.download,
+            upload: async (file: File) => {
+              setDirty(true);
+              setFileBusy(true);
+              try {
+                return await p.upload(p.actionId, f.property, base.app, file);
+              } finally {
+                setFileBusy(false);
+              }
+            },
+          });
         if (property.type === 'relation')
           return h(RelationField, {
             key: f.property,
@@ -316,7 +347,7 @@ export function RecordForm(p: RecordFormProps) {
           },
           'Save record',
         ),
-        h('button', { type: 'button', disabled: p.pending, onClick: finish }, 'Cancel'),
+        h('button', { type: 'button', disabled: p.pending || fileBusy, onClick: finish }, 'Cancel'),
         dirty &&
           h(
             'button',
@@ -355,9 +386,16 @@ export function RecordCollection(p: {
   empty: string;
   disabled: boolean;
   format?: (key: string, value: unknown) => string;
+  download?: (path: string) => Promise<void>;
   edit?: (id: string) => void;
   remove?: (id: string) => void;
 }) {
+  const value = (key: string, v: unknown): React.ReactNode =>
+    p.download && p.query.properties.find((f) => f.id === key)?.type === 'files'
+      ? h(FileLinks, { value: v, download: p.download })
+      : p.format
+        ? p.format(key, v)
+        : text(v);
   const buttons = (id: string) =>
     h(
       'div',
@@ -413,13 +451,7 @@ export function RecordCollection(p: {
             h(
               'tr',
               { key: row.id },
-              ...fields.map((id) =>
-                h(
-                  'td',
-                  { key: id },
-                  p.format ? p.format(id, row.values[id]) : text(row.values[id]),
-                ),
-              ),
+              ...fields.map((id) => h('td', { key: id }, value(id, row.values[id]))),
               (p.edit || p.remove) && h('td', null, buttons(row.id)),
             ),
           ),
@@ -445,7 +477,7 @@ export function RecordCollection(p: {
                 'div',
                 { key: f.id },
                 h('dt', null, f.name),
-                h('dd', null, p.format ? p.format(f.id, row.values[f.id]) : text(row.values[f.id])),
+                h('dd', null, value(f.id, row.values[f.id])),
               ),
             ),
         ),

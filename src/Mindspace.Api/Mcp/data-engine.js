@@ -1154,6 +1154,112 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-file-policy":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.APP_FILE_MAX_BYTES = void 0;
+exports.appFilePath = appFilePath;
+exports.fileRule = fileRule;
+exports.fileAllowed = fileAllowed;
+exports.appFileName = appFileName;
+exports.APP_FILE_MAX_BYTES = 4_000_000;
+function appFilePath(path) {
+    return (typeof path === 'string' &&
+        path.length > 0 &&
+        path.length <= 500 &&
+        !/^[\\/]|^[a-z][a-z0-9+.-]*:|[\\\x00-\x1f]/i.test(path) &&
+        path
+            .split('/')
+            .every((part) => part.length > 0 &&
+            part.trim() === part &&
+            part !== '.' &&
+            part !== '..' &&
+            !['.trash', '.obsidian', '.git'].includes(part)));
+}
+function fileRule(rule) {
+    return (appFilePath(rule.folder) &&
+        rule.folder.length <= 300 &&
+        (rule.extensions === undefined ||
+            (Array.isArray(rule.extensions) &&
+                rule.extensions.length > 0 &&
+                rule.extensions.length <= 20 &&
+                new Set(rule.extensions).size === rule.extensions.length &&
+                rule.extensions.every((e) => typeof e === 'string' && /^\.[a-z0-9]{1,12}$/.test(e)))) &&
+        (rule.maxBytes === undefined ||
+            (Number.isInteger(rule.maxBytes) &&
+                rule.maxBytes >= 1 &&
+                rule.maxBytes <= exports.APP_FILE_MAX_BYTES)));
+}
+function fileAllowed(rule, file) {
+    return (fileRule(rule) &&
+        appFilePath(file.path) &&
+        file.path.startsWith(rule.folder + '/') &&
+        Number.isInteger(file.size) &&
+        file.size >= 0 &&
+        file.size <= (rule.maxBytes ?? exports.APP_FILE_MAX_BYTES) &&
+        (!rule.extensions || rule.extensions.some((ext) => file.path.toLowerCase().endsWith(ext))));
+}
+function appFileName(path) {
+    return (path.split('/').at(-1) ?? path).replace(/^[a-f0-9]{64}-/, '');
+}
+
+},
+"./app-files":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.appFileField = appFileField;
+exports.fileOptions = fileOptions;
+exports.queryFileOptions = queryFileOptions;
+const database_1 = require("./database");
+const app_composition_1 = require("./app-composition");
+const app_file_policy_1 = require("./app-file-policy");
+function appFileField(app, files, action, property) {
+    const a = app.actions[action];
+    if (!a || a.kind !== 'save-record')
+        throw Error('Choose a save-record action.');
+    const f = a.fields.find((f) => f.property === property), db = (0, database_1.parseDatabase)(files[app.queries[a.query].path]);
+    if (!f?.folder || db.properties.find((p) => p.id === property)?.type !== 'files')
+        throw Error('Choose a configured files field.');
+    return f;
+}
+function fileOptions(app, files, assets, action, property, search = '', page = 0) {
+    const field = appFileField(app, files, action, property);
+    if (!Array.isArray(assets) || assets.length > 10000)
+        throw Error('File selection supports up to 10,000 vault files.');
+    if (typeof search !== 'string' ||
+        search.length > 200 ||
+        !Number.isInteger(page) ||
+        page < 0 ||
+        page > 9999)
+        throw Error('Invalid file search or page.');
+    const needle = search.toLowerCase(), all = assets
+        .filter((f) => (0, app_file_policy_1.fileAllowed)(field, f) &&
+        ((0, app_file_policy_1.appFileName)(f.path).toLowerCase().includes(needle) ||
+            f.path.toLowerCase().includes(needle)))
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const limit = 25, pageCount = Math.max(1, Math.ceil(all.length / limit)), effective = Math.min(page, pageCount - 1);
+    return {
+        property,
+        folder: field.folder,
+        maxItems: field.maxItems ?? 100,
+        maxBytes: field.maxBytes ?? 4_000_000,
+        extensions: field.extensions ?? [],
+        required: field.required ?? false,
+        count: all.length,
+        page: effective,
+        pageCount,
+        limit,
+        offset: effective * limit,
+        options: all
+            .slice(effective * limit, effective * limit + limit)
+            .map((f) => ({ ...f, name: (0, app_file_policy_1.appFileName)(f.path) })),
+    };
+}
+function queryFileOptions(source, files, assets, action, property, search = '', page = 0) {
+    return fileOptions((0, app_composition_1.validateAppComposition)(source, files), files, assets, action, property, search, page);
+}
+
+},
 "./app-records":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -1163,6 +1269,7 @@ exports.recordActionContext = recordActionContext;
 exports.prepareAppRecord = prepareAppRecord;
 exports.expenseStarter = expenseStarter;
 exports.readRecordDraft = readRecordDraft;
+const app_file_policy_1 = require("./app-file-policy");
 const database_1 = require("./database");
 const app_composition_1 = require("./app-composition");
 exports.editableRecordTypes = [
@@ -1174,6 +1281,7 @@ exports.editableRecordTypes = [
     'select',
     'status',
     'relation',
+    'files',
 ];
 function recordValues(properties, fields, input, context) {
     if (!input ||
@@ -1189,7 +1297,17 @@ function recordValues(properties, fields, input, context) {
         let v = input[p.id];
         if (v === undefined)
             throw Error('Missing field: ' + p.name);
-        if (p.type === 'relation') {
+        if (p.type === 'files') {
+            if (!Array.isArray(v) ||
+                v.length > (f.maxItems ?? 100) ||
+                v.some((path) => !(0, app_file_policy_1.appFilePath)(path)) ||
+                new Set(v).size !== v.length)
+                throw Error(p.name + ': choose up to ' + (f.maxItems ?? 100) + ' distinct vault files.');
+            const assets = context?.assets ?? [];
+            if (v.some((path) => !assets.some((file) => file.path === path && (0, app_file_policy_1.fileAllowed)(f, file))))
+                throw Error(p.name + ': a file is unavailable or outside the configured folder/type/size limits.');
+        }
+        else if (p.type === 'relation') {
             if (!Array.isArray(v) ||
                 v.length > (f.maxItems ?? 100) ||
                 v.some((id) => typeof id !== 'string' || !id || id.length > 200) ||
@@ -1256,7 +1374,7 @@ function recordActionContext(app, actionId, files, state) {
         throw Error('Record database exceeds 10,000 rows.');
     return { action, q, db, state: context };
 }
-function prepareAppRecord(source, files, revision, change, now) {
+function prepareAppRecord(source, files, revision, change, now, assets = []) {
     const app = (0, app_composition_1.validateAppComposition)(source, files), { action, q, db, state } = recordActionContext(app, change.action, files, change.state);
     if (!Number.isInteger(revision) || revision < 1 || !Number.isFinite(Date.parse(now)))
         throw Error('Read the current revision before saving.');
@@ -1283,7 +1401,12 @@ function prepareAppRecord(source, files, revision, change, now) {
     else {
         if (action.kind !== 'save-record')
             throw Error('Save action required.');
-        const values = recordValues(db.properties, action.fields, change.values, { app, files, state }), row = {
+        const values = recordValues(db.properties, action.fields, change.values, {
+            app,
+            files,
+            state,
+            assets,
+        }), row = {
             ...(old ?? {}),
             id: change.id,
             values: { ...(old?.values ?? {}), ...values },
@@ -1528,6 +1651,11 @@ function readRecordDraft(raw, fields) {
         Object.keys(d.values).length !== fields.length ||
         fields.some((f) => !Object.hasOwn(d.values, f.property)) ||
         Object.entries(d.values).some(([key, v]) => {
+            if (fields.find((f) => f.property === key)?.folder !== undefined)
+                return !(Array.isArray(v) &&
+                    v.length <= 100 &&
+                    new Set(v).size === v.length &&
+                    v.every(app_file_policy_1.appFilePath));
             if (fields.find((f) => f.property === key)?.query !== undefined)
                 return !(Array.isArray(v) &&
                     v.length <= 100 &&
@@ -1549,6 +1677,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.relationOptions = relationOptions;
 exports.queryRelationOptions = queryRelationOptions;
 exports.appRecordFormatter = appRecordFormatter;
+const app_file_policy_1 = require("./app-file-policy");
 const app_composition_1 = require("./app-composition");
 const database_1 = require("./database");
 function relationOptions(app, files, state, actionId, property, search = '', page = 0) {
@@ -1610,6 +1739,11 @@ function appRecordFormatter(app, files) {
         label,
         value: (q, key, v) => {
             const p = q.properties.find((p) => p.id === key);
+            if (p?.type === 'files' && Array.isArray(v))
+                return (v
+                    .slice(0, 100)
+                    .map((path) => (0, app_file_policy_1.appFileName)(String(path)))
+                    .join(', ') + (v.length > 100 ? ` (+${v.length - 100} more)` : ''));
             if (p?.type === 'relation' && Array.isArray(v))
                 return (v
                     .slice(0, 100)
@@ -1640,6 +1774,7 @@ exports.createAppResolver = createAppResolver;
 exports.validateAppComposition = validateAppComposition;
 exports.updateAppNode = updateAppNode;
 exports.compositionStarter = compositionStarter;
+const app_file_policy_1 = require("./app-file-policy");
 const database_1 = require("./database");
 const component_library_1 = require("./component-library");
 const component_template_1 = require("./component-template");
@@ -1925,6 +2060,8 @@ function parseAppComposition(source) {
                     if (!object(f) ||
                         !safe(f.property) ||
                         ids.has(f.property) ||
+                        (f.folder !== undefined && !(0, app_file_policy_1.fileRule)(f)) ||
+                        (f.folder === undefined && (f.extensions !== undefined || f.maxBytes !== undefined)) ||
                         (f.query !== undefined && (!safe(f.query) || !Object.hasOwn(a.queries, f.query))) ||
                         (f.maxItems !== undefined &&
                             (!Number.isInteger(f.maxItems) || f.maxItems < 1 || f.maxItems > 100)) ||
@@ -2266,13 +2403,29 @@ function validateAppComposition(source, files = {}) {
             for (const f of a.fields) {
                 const p = q.properties.find((p) => p.id === f.property);
                 if (!p ||
-                    !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status', 'relation'].includes(p.type))
+                    ![
+                        'title',
+                        'text',
+                        'number',
+                        'checkbox',
+                        'date',
+                        'select',
+                        'status',
+                        'relation',
+                        'files',
+                    ].includes(p.type))
                     throw Error('Field needs its specialized native editor.');
+                if (p.type !== 'files' && f.folder !== undefined)
+                    throw Error('File options require a files property.');
                 if (p.type === 'relation') {
                     if (!f.query || !p.database || app.queries[f.query]?.path !== p.database)
                         throw Error('Relation field needs a declared query for its target database.');
                 }
-                else if (f.query !== undefined || f.maxItems !== undefined)
+                else if (p.type === 'files') {
+                    if (!(0, app_file_policy_1.fileRule)(f) || f.query !== undefined)
+                        throw Error('File fields need a configured vault folder.');
+                }
+                else if (f.query !== undefined || f.maxItems !== undefined || f.folder !== undefined)
                     throw Error('Relation options require a relation property.');
                 if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
                     throw Error('Numeric bounds require a number property.');
@@ -7435,4 +7588,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

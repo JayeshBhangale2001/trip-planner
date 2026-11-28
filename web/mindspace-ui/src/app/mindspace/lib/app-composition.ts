@@ -1,3 +1,4 @@
+import { fileRule } from './app-file-policy';
 import { parseDatabase, safeVaultPath, databaseEvaluator, type Database } from './database';
 import { componentRegistry, type ComponentRelease } from './component-library';
 import { parseComponentTemplate, type TemplateNode } from './component-template';
@@ -30,6 +31,9 @@ export interface AppQuery {
 export interface RecordField {
   property: string;
   query?: string;
+  folder?: string;
+  extensions?: string[];
+  maxBytes?: number;
   maxItems?: number;
   required?: boolean;
   min?: number;
@@ -361,6 +365,8 @@ export function parseAppComposition(source: string): AppComposition {
             !object(f) ||
             !safe(f.property) ||
             ids.has(f.property) ||
+            (f.folder !== undefined && !fileRule(f)) ||
+            (f.folder === undefined && (f.extensions !== undefined || f.maxBytes !== undefined)) ||
             (f.query !== undefined && (!safe(f.query) || !Object.hasOwn(a.queries, f.query))) ||
             (f.maxItems !== undefined &&
               (!Number.isInteger(f.maxItems) || f.maxItems < 1 || f.maxItems > 100)) ||
@@ -810,15 +816,28 @@ export function validateAppComposition(source: string, files: Record<string, str
         const p = q.properties.find((p) => p.id === f.property);
         if (
           !p ||
-          !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status', 'relation'].includes(
-            p.type,
-          )
+          ![
+            'title',
+            'text',
+            'number',
+            'checkbox',
+            'date',
+            'select',
+            'status',
+            'relation',
+            'files',
+          ].includes(p.type)
         )
           throw Error('Field needs its specialized native editor.');
+        if (p.type !== 'files' && f.folder !== undefined)
+          throw Error('File options require a files property.');
         if (p.type === 'relation') {
           if (!f.query || !p.database || app.queries[f.query]?.path !== p.database)
             throw Error('Relation field needs a declared query for its target database.');
-        } else if (f.query !== undefined || f.maxItems !== undefined)
+        } else if (p.type === 'files') {
+          if (!fileRule(f) || f.query !== undefined)
+            throw Error('File fields need a configured vault folder.');
+        } else if (f.query !== undefined || f.maxItems !== undefined || f.folder !== undefined)
           throw Error('Relation options require a relation property.');
         if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
           throw Error('Numeric bounds require a number property.');
