@@ -1200,7 +1200,7 @@ function richHasContent(source) {
 function safeRichLink(raw) {
     const s = raw.trim();
     return (!!s &&
-        !/[\x00-\x20\\]/.test(s) &&
+        !/[\x00-\x1f\x7f\\]/.test(s) &&
         !s.startsWith('//') &&
         (!/^[a-z][\w+.-]*:/i.test(s) || /^(https?:|mailto:|tel:)/i.test(s)));
 }

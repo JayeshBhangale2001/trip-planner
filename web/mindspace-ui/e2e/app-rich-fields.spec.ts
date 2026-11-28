@@ -134,10 +134,11 @@ for (const mobile of [false, true]) {
           values: {
             name: 'Links',
             currency: 'INR',
-            notes: '[Missing](missing.md) [Welcome](../../Welcome.md)',
+            notes: '[Missing](missing.md) [Welcome](<../../My Note.md>)',
           },
         },
       ];
+      return [{ path: 'My Note.md', text: '# A note with spaces' }];
     });
     await page.getByRole('button', { name: 'Details', exact: true }).click();
     await page.getByLabel('Transaction', { exact: true }).selectOption('linked');
@@ -148,6 +149,6 @@ for (const mobile of [false, true]) {
       }),
     ).toBeVisible();
     await page.getByRole('link', { name: 'Welcome', exact: true }).click();
-    await expect(page).toHaveURL(/\/Welcome\.md$/);
+    await expect(page).toHaveURL(/\/My%20Note\.md$/);
   });
 }

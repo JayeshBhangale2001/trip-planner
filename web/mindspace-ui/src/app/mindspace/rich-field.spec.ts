@@ -14,9 +14,12 @@ describe('inert rich field rendering', () => {
     expect(html).toContain('&lt;script&gt;');
   });
   it('links are explicit safe user gestures with opener protection', () => {
-    const html = richPreview('[safe](https://example.com) [bad](javascript:alert%281%29)');
+    const html = richPreview(
+      '[safe](https://example.com) [bad](javascript:alert%281%29) [Folder](<My Folder.md>)',
+    );
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).not.toContain('javascript:');
+    expect(html).toContain('href="My Folder.md"');
   });
   it('does not emit a write on editor creation or external synchronization', () => {
     let writes = 0;

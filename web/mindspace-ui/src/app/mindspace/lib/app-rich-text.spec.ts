@@ -44,6 +44,7 @@ describe('native Markdown fields', () => {
     'mailto:me@example.com',
     '../Notes/Test.md',
     'My%20Note.md',
+    'My Folder.md',
     '#Heading',
   ])('allows explicit supported destinations: %s', (value) =>
     expect(safeRichLink(value)).toBe(true),
