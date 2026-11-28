@@ -72,11 +72,12 @@ Typed vault moves rewrite query database paths (and v1 diary data paths); titles
 
 ## MCP and publication
 
-Catalog contains 112 tools after the pagination slice.
+Catalog contains 113 tools after the relation-field slice.
 
 - `get_app_component_catalog`: discover typed built-ins, defaults and slots.
 - `get_app_composition_starter`: `template="hub"` (default) or `template="expenses"`; get app/database files without writing; install using create-only command operations.
 - `prepare_app_record_action`: validate a declared data action and prepare a native database operation without writing; use current app/data revisions, then submit via `submit_vault_command`.
+- `get_app_relation_options`: search/page a declared relation field's eligible native target records without writing.
 - `query_app_records`: read a declared app query with transient typed state overrides and optional selected-record projection; returns matching count/sum, page metadata and captured app/data revisions.
 - `read_app_composition`: read validated source and current revision from the approved vault.
 - `prepare_app_composition`: validate new source and prepare one update operation without writing. Submit through `submit_vault_command`; retry the same payload/key; undo through `undo_vault_command`.
@@ -85,7 +86,7 @@ The UI prepare endpoint and MCP use the same service and bundled pure validator.
 
 ## Explicit follow-ups
 
-Remaining AP2 work includes richer relation/file editors, data-component slots and broader action composition. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
+Remaining AP2 work includes file/rich editors, data-component slots and broader action composition. AP3 adds visual composition, promotion/version evolution, multiple app launchers and advanced component authoring. AP4 composes Gym/study/expenses from those capabilities. Arbitrary JavaScript/hooks/imports remain behind a later isolated runtime; AP1 JSX uses the existing declarative tags and bounded formula expressions. No production vault content is seeded or converted by this PR.
 
 ## Typed forms and record actions (AP2 first slice)
 
@@ -102,7 +103,7 @@ A save action declares its query and editable native property IDs:
 
 A delete action is `{"kind":"delete-record","query":"transactions"}`. Lists/tables name an `editForm` node using a save action on the same query and/or a `deleteAction` on that query. Edit opens that form, including navigation to its screen. Deletion requires confirmation. One form can be dirty at a time; screen/state/builder/vault controls guard unsaved inputs. Columns display native names and calculated values; the table scrolls horizontally within its card on narrow screens. This table is a lightweight app surface, not a replacement for the full database grid.
 
-Editable types in this slice: title, text, finite number, checkbox, ISO date, select and status. All declared values are supplied explicitly; required values, number bounds and schema options are validated on both UI and server. Computed, relation, file and rich fields use their specialized native editors. Other row values/metadata, linked page paths and database schema/views are preserved. Existing and resulting records must match the named action query. Query scope is an application validation contract, not a new row-level authorization policy.
+Editable types: title, text, finite number, checkbox, ISO date, select, status and configured native relations. All declared values are supplied explicitly; required values, number bounds and schema options are validated on both UI and server. Computed, file and rich fields still use their specialized native editors. Other row values/metadata, linked page paths and database schema/views are preserved. Existing and resulting records must match the named action query. Query scope is an application validation contract, not a new row-level authorization policy.
 
 `prepare_app_record_action` receives `change_json` with `{action,id,mode:"create"|"update"|"delete",values:{propertyId:value},state:{stateId:value}}`, plus `app_revision`, `data_revision` and optional approved `vault`. The UI uses the same validator through `POST /api/apps/records/prepare`. Preparation checks the root app revision, schema, values and query scope, returning one update operation. Commit atomically checks the target database revision through the shared command service. It does not lock the app configuration or other query dependencies across preparation and commit. Read-only callers may prepare but cannot submit. Receipt replay and revision-checked undo use the existing command tools.
 
@@ -121,3 +122,23 @@ Selection persists across pages: picker/detail components project the selected r
 MCP `query_app_records(query, state_json="{}", record_id?, vault?)` and `POST /api/apps/query` share the pure query engine. For example, `state_json="{\"transactionsPage\":1}"` requests the second page. Responses include `path`, `appRevision`, `dataRevision` and `result`; result includes `count`, `sum`, `rows`, `properties`, `titleProperty`, `page`, `pageCount`, `offset`, `limit`. Optional `record_id` projects only that record if it still matches the query and adds `result.recordId`; page metadata still describes the ordinary collection. This projection is not an unfiltered file lookup. State overrides must name declared states and match their scalar types/bounds. Invalid pages, queries and state return hints/errors without writing.
 
 These are live bounded file queries, with existing limits of 10,000 source rows/database, 2 MB/database and 4 MB combined sources. Clients may observe inserts/deletes between requests; there is no pinned historical snapshot or indexed pagination service. Returned revisions identify the root and target database read for that response, while relation sources are independent current reads. Future indexed and cross-device/offline work remains AP5.
+
+## Relation-aware forms
+
+Add a native relation property (for example `{"id":"people","name":"People","type":"relation","database":"App/People.database.json"}`), declare a query for that target database, then add a field to a save action:
+
+```json
+{"property":"people","query":"active-people","required":true,"maxItems":2}
+```
+
+The field query must exist and target exactly the native relation database. Optional `maxItems` is 1–100 (default 100). `maxItems:1` replaces the previous selection; multiple selectors retain other selections across search and option pages. The stored value is always a unique string-ID array, including single selection; optional clearing stores `[]`, while required relations reject empty arrays. Selected IDs must currently match the configured target query. Scalars, nested arrays, duplicate/unknown IDs, excluded records and over-limit selections are rejected without writing.
+
+The shared picker searches native titles case-insensitively (up to 200 characters), respects target filters and sorting, and pages using the target query's 1–100 row limit. Paging works even if that query has no pageState and is local to the picker. Search/paging alone does not dirty the form or mutate global state. Selected records appear as removable titled chips, including selections outside the visible option page. Missing references show `Unavailable record (id)` and remain intact until the user removes or repairs them. Saving unrelated fields still validates all declared relation selections; resolve an unavailable selection before saving.
+
+Native lists, tables and detail views display relation titles for explicitly declared database paths. Titles follow target renames while the stored IDs remain unchanged; undeclared/missing targets never trigger an implicit file lookup. Only the first 100 IDs in unusually large legacy values are displayed, with an overflow count; the form preserves those values and offers explicit clearing or repair in the database editor. New writes are capped at 100 selections per field. File/rich editing and custom relation-row layouts remain later work.
+
+`get_app_relation_options(action, property, state_json="{}", search="", page=0, vault?)` and `POST /api/apps/relations/options` share the same pure option query. The response wraps `path`, `appRevision`, `dataRevision` and `result`; result contains `query`, `property`, `required`, `maxItems`, `count`, `page`, `pageCount`, `limit`, `offset` and `options:[{id,title}]`. The revision is for the target source read for that response. Readers can inspect options but cannot submit record commands; account/vault permissions remain unchanged.
+
+For writes, use the existing `prepare_app_record_action` with relation ID arrays in `values`, followed by the exact prepared command/key. The server rechecks target membership at preparation; the native source database revision is guarded at commit. This is not an atomic foreign-key constraint across files: concurrent deletion after preparation may leave an unavailable relation, and no target data, backlink or cascade is written. UI validation detects missing/excluded targets on the next save while preserving inputs. Rollups keep using the native relation arrays through the existing evaluator.
+
+Relation arrays persist in the same account/vault/form-scoped draft mechanism. Schema-compatible arrays survive reload and editing; malformed arrays or arrays in scalar fields block recovery and remain downloadable until explicit cancel. No new credentials or background write capability is passed to custom JSX.

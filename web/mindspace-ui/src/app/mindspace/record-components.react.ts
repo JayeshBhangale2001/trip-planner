@@ -1,3 +1,4 @@
+import { RelationField } from './relation-field.react';
 import { exportFile } from './lib/file-export';
 import * as React from 'react';
 import {
@@ -43,7 +44,13 @@ export function RecordForm(p: RecordFormProps) {
         const property = db.properties.find((p) => p.id === f.property)!;
         let value: FormulaValue =
           row?.values[f.property] ??
-          (property.type === 'checkbox' ? false : property.type === 'date' ? localDate() : '');
+          (property.type === 'relation'
+            ? []
+            : property.type === 'checkbox'
+              ? false
+              : property.type === 'date'
+                ? localDate()
+                : '');
         for (const filter of query.filters ?? [])
           if (!row && filter.property === f.property) {
             const v = filter.state !== undefined ? p.state[filter.state] : filter.equals;
@@ -186,7 +193,11 @@ export function RecordForm(p: RecordFormProps) {
                 return [f.property, property.type === 'number' ? (v === '' ? null : Number(v)) : v];
               }),
             );
-            recordValues(db.properties, action.fields, parsed);
+            recordValues(db.properties, action.fields, parsed, {
+              app: p.app,
+              files: p.files,
+              state: p.state,
+            });
             attempted.current = true;
             if (draftKey)
               try {
@@ -228,6 +239,19 @@ export function RecordForm(p: RecordFormProps) {
           name: f.property,
           'aria-label': property.name,
         };
+        if (property.type === 'relation')
+          return h(RelationField, {
+            key: f.property,
+            app: p.app,
+            files: p.files,
+            state: p.state,
+            action: p.actionId,
+            field: f,
+            property,
+            value,
+            disabled: p.disabled || recoveryBlocked,
+            change: (v: FormulaValue) => change(f.property, v),
+          });
         let input: React.ReactNode;
         if (property.type === 'checkbox')
           input = h('input', {
@@ -330,6 +354,7 @@ export function RecordCollection(p: {
   title: string;
   empty: string;
   disabled: boolean;
+  format?: (key: string, value: unknown) => string;
   edit?: (id: string) => void;
   remove?: (id: string) => void;
 }) {
@@ -388,7 +413,13 @@ export function RecordCollection(p: {
             h(
               'tr',
               { key: row.id },
-              ...fields.map((id) => h('td', { key: id }, text(row.values[id]))),
+              ...fields.map((id) =>
+                h(
+                  'td',
+                  { key: id },
+                  p.format ? p.format(id, row.values[id]) : text(row.values[id]),
+                ),
+              ),
               (p.edit || p.remove) && h('td', null, buttons(row.id)),
             ),
           ),
@@ -410,7 +441,12 @@ export function RecordCollection(p: {
             .filter((f) => f.id !== (p.title || p.query.titleProperty))
             .slice(0, 10)
             .map((f) =>
-              h('div', { key: f.id }, h('dt', null, f.name), h('dd', null, text(row.values[f.id]))),
+              h(
+                'div',
+                { key: f.id },
+                h('dt', null, f.name),
+                h('dd', null, p.format ? p.format(f.id, row.values[f.id]) : text(row.values[f.id])),
+              ),
             ),
         ),
         buttons(row.id),

@@ -1173,8 +1173,9 @@ exports.editableRecordTypes = [
     'date',
     'select',
     'status',
+    'relation',
 ];
-function recordValues(properties, fields, input) {
+function recordValues(properties, fields, input, context) {
     if (!input ||
         typeof input !== 'object' ||
         Array.isArray(input) ||
@@ -1188,7 +1189,24 @@ function recordValues(properties, fields, input) {
         let v = input[p.id];
         if (v === undefined)
             throw Error('Missing field: ' + p.name);
-        if (p.type === 'number') {
+        if (p.type === 'relation') {
+            if (!Array.isArray(v) ||
+                v.length > (f.maxItems ?? 100) ||
+                v.some((id) => typeof id !== 'string' || !id || id.length > 200) ||
+                new Set(v).size !== v.length)
+                throw Error(p.name + ': choose up to ' + (f.maxItems ?? 100) + ' distinct records.');
+            if (!context || !f.query || context.app.queries[f.query]?.path !== p.database)
+                throw Error(p.name + ': relation query unavailable.');
+            if (v.length) {
+                const available = (0, app_composition_1.appQueries)(context.app, context.files, context.state, {
+                    query: f.query,
+                    ids: v,
+                })[f.query].rows;
+                if (v.some((id) => !available.some((row) => row.id === id)))
+                    throw Error(p.name + ': a selected record is unavailable or outside the relation query.');
+            }
+        }
+        else if (p.type === 'number') {
             if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e12))
                 throw Error(p.name + ': enter a finite number.');
             if (v !== null &&
@@ -1216,7 +1234,8 @@ function recordValues(properties, fields, input) {
                     throw Error(p.name + ': enter a valid ISO date.');
             }
         }
-        if ((f.required || p.type === 'title') && (v === null || (typeof v === 'string' && !v.trim())))
+        if ((f.required || p.type === 'title') &&
+            (v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length)))
             throw Error(p.name + ' is required.');
         values[p.id] = v;
     }
@@ -1264,7 +1283,7 @@ function prepareAppRecord(source, files, revision, change, now) {
     else {
         if (action.kind !== 'save-record')
             throw Error('Save action required.');
-        const values = recordValues(db.properties, action.fields, change.values), row = {
+        const values = recordValues(db.properties, action.fields, change.values, { app, files, state }), row = {
             ...(old ?? {}),
             id: change.id,
             values: { ...(old?.values ?? {}), ...values },
@@ -1508,12 +1527,101 @@ function readRecordDraft(raw, fields) {
         Array.isArray(d.values) ||
         Object.keys(d.values).length !== fields.length ||
         fields.some((f) => !Object.hasOwn(d.values, f.property)) ||
-        Object.values(d.values).some((v) => !(v === null ||
-            typeof v === 'boolean' ||
-            (typeof v === 'number' && Number.isFinite(v)) ||
-            (typeof v === 'string' && v.length <= 10000))))
+        Object.entries(d.values).some(([key, v]) => {
+            if (fields.find((f) => f.property === key)?.query !== undefined)
+                return !(Array.isArray(v) &&
+                    v.length <= 100 &&
+                    new Set(v).size === v.length &&
+                    v.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 200));
+            return !(v === null ||
+                typeof v === 'boolean' ||
+                (typeof v === 'number' && Number.isFinite(v)) ||
+                (typeof v === 'string' && v.length <= 10000));
+        }))
         throw Error('Saved draft no longer matches the form schema. Download it before discarding.');
     return d;
+}
+
+},
+"./app-relations":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.relationOptions = relationOptions;
+exports.queryRelationOptions = queryRelationOptions;
+exports.appRecordFormatter = appRecordFormatter;
+const app_composition_1 = require("./app-composition");
+const database_1 = require("./database");
+function relationOptions(app, files, state, actionId, property, search = '', page = 0) {
+    const action = app.actions[actionId];
+    if (!action || action.kind !== 'save-record')
+        throw Error('Choose a save-record action.');
+    const field = action.fields.find((f) => f.property === property), db = (0, database_1.parseDatabase)(files[app.queries[action.query].path]), p = db.properties.find((p) => p.id === property);
+    if (!field?.query || p?.type !== 'relation' || app.queries[field.query]?.path !== p.database)
+        throw Error('Choose a configured relation field.');
+    const result = (0, app_composition_1.appQueries)(app, files, (0, app_composition_1.appState)(app, state), { query: field.query, search, page })[field.query];
+    return {
+        query: field.query,
+        path: p.database,
+        property,
+        maxItems: field.maxItems ?? 100,
+        required: field.required ?? false,
+        count: result.count,
+        page: result.page,
+        pageCount: result.pageCount,
+        limit: result.limit,
+        offset: result.offset,
+        options: result.rows.map((row) => ({
+            id: row.id,
+            title: relationTitle(row.values[result.titleProperty], row.id),
+        })),
+    };
+}
+function queryRelationOptions(source, files, state, action, property, search = '', page = 0) {
+    return relationOptions((0, app_composition_1.validateAppComposition)(source, files), files, state, action, property, search, page);
+}
+function relationTitle(value, id) {
+    return (String(value ?? '').trim() || 'Untitled record (' + id + ')').slice(0, 180);
+}
+/** Labels only read databases explicitly declared by this app; IDs remain native values. */
+function appRecordFormatter(app, files) {
+    const allowed = new Set(Object.values(app.queries).map((q) => q.path));
+    const cache = new Map();
+    const target = (path) => {
+        if (!allowed.has(path) || typeof files[path] !== 'string')
+            return null;
+        if (!cache.has(path)) {
+            if (files[path].length > 2000000)
+                throw Error('Relation source exceeds app bounds.');
+            const db = (0, database_1.parseDatabase)(files[path]);
+            if (db.rows.length > 10000)
+                throw Error('Relation source exceeds app bounds.');
+            cache.set(path, {
+                title: db.properties.find((p) => p.type === 'title').id,
+                rows: new Map(db.rows.map((row) => [row.id, row.values])),
+            });
+        }
+        return cache.get(path);
+    };
+    const label = (p, id) => {
+        const db = p.database ? target(p.database) : null, row = db?.rows.get(id);
+        return row ? relationTitle(row[db.title], id) : 'Unavailable record (' + id + ')';
+    };
+    return {
+        label,
+        value: (q, key, v) => {
+            const p = q.properties.find((p) => p.id === key);
+            if (p?.type === 'relation' && Array.isArray(v))
+                return (v
+                    .slice(0, 100)
+                    .map((id) => label(p, String(id)))
+                    .join(', ') + (v.length > 100 ? ` (+${v.length - 100} more)` : ''));
+            return v === undefined || v === null
+                ? ''
+                : typeof v === 'object'
+                    ? JSON.stringify(v)
+                    : String(v);
+        },
+    };
 }
 
 },
@@ -1817,6 +1925,9 @@ function parseAppComposition(source) {
                     if (!object(f) ||
                         !safe(f.property) ||
                         ids.has(f.property) ||
+                        (f.query !== undefined && (!safe(f.query) || !Object.hasOwn(a.queries, f.query))) ||
+                        (f.maxItems !== undefined &&
+                            (!Number.isInteger(f.maxItems) || f.maxItems < 1 || f.maxItems > 100)) ||
                         (f.required !== undefined && typeof f.required !== 'boolean') ||
                         (f.min !== undefined && !scalar(f.min)) ||
                         (f.max !== undefined && !scalar(f.max)) ||
@@ -1869,6 +1980,12 @@ function queryAppRecords(source, files, query, input = {}, recordId) {
 }
 function appQueries(app, files, state, record) {
     state = appState(app, state);
+    if (record &&
+        ((record.page !== undefined && !pageIndex(record.page)) ||
+            (record.search !== undefined &&
+                (typeof record.search !== 'string' || record.search.length > 200)) ||
+            (record.ids !== undefined && (!Array.isArray(record.ids) || record.ids.length > 100))))
+        throw Error('Invalid query window.');
     let bytes = 0;
     const cache = new Map(), allowed = new Set(Object.values(app.queries).map((q) => q.path));
     const get = (path) => {
@@ -1905,6 +2022,12 @@ function appQueries(app, files, state, record) {
         };
         let rows = db.rows.filter((row) => (q.filters ?? []).every((f) => (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
             cell(row, f.property) === (f.state !== undefined ? state[f.state] : f.equals)));
+        if (record?.query === id && record.search) {
+            const title = db.properties.find((p) => p.type === 'title').id, search = record.search.toLowerCase();
+            rows = rows.filter((row) => String(row.values[title] ?? '')
+                .toLowerCase()
+                .includes(search));
+        }
         let sum = 0;
         for (const row of rows) {
             const v = q.sum ? cell(row, q.sum) : 0;
@@ -1926,7 +2049,12 @@ function appQueries(app, files, state, record) {
             return q.sorts?.length ? compareText(a.id, b.id) : 0;
         });
         const limit = q.limit ?? 25, pageCount = Math.max(1, Math.ceil(rows.length / limit));
-        const page = q.pageState ? Math.min(Number(state[q.pageState]), pageCount - 1) : 0, offset = page * limit;
+        const requested = record?.query === id && record.page !== undefined
+            ? record.page
+            : q.pageState
+                ? Number(state[q.pageState])
+                : 0;
+        const page = Math.min(requested, pageCount - 1), offset = page * limit;
         return [
             id,
             {
@@ -1936,9 +2064,9 @@ function appQueries(app, files, state, record) {
                 pageCount,
                 offset,
                 limit,
-                ...(record?.query === id ? { recordId: record.id } : {}),
-                rows: (record?.query === id
-                    ? rows.filter((row) => row.id === record.id)
+                ...(record?.query === id && record.id !== undefined ? { recordId: record.id } : {}),
+                rows: (record?.query === id && (record.id !== undefined || record.ids !== undefined)
+                    ? rows.filter((row) => record.id !== undefined ? row.id === record.id : record.ids.includes(row.id))
                     : rows.slice(offset, offset + limit)).map((row) => ({
                     id: row.id,
                     values: Object.fromEntries(db.properties.map((p) => {
@@ -2138,8 +2266,14 @@ function validateAppComposition(source, files = {}) {
             for (const f of a.fields) {
                 const p = q.properties.find((p) => p.id === f.property);
                 if (!p ||
-                    !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status'].includes(p.type))
+                    !['title', 'text', 'number', 'checkbox', 'date', 'select', 'status', 'relation'].includes(p.type))
                     throw Error('Field needs its specialized native editor.');
+                if (p.type === 'relation') {
+                    if (!f.query || !p.database || app.queries[f.query]?.path !== p.database)
+                        throw Error('Relation field needs a declared query for its target database.');
+                }
+                else if (f.query !== undefined || f.maxItems !== undefined)
+                    throw Error('Relation options require a relation property.');
                 if ((f.min !== undefined || f.max !== undefined) && p.type !== 'number')
                     throw Error('Numeric bounds require a number property.');
             }
@@ -7301,4 +7435,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
