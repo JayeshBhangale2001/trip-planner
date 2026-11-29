@@ -54,7 +54,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Native file fields: scoped selection, explicit upload/download and path-array drafts.
 - [x] Rich-field editor support: opt-in Markdown text, reusable React editor, inert saved previews and MCP parity.
 - [x] Configurable native row/field slots and layouts: sections, order, aliases/help, spans and responsive columns across forms/lists/tables/details.
-- [ ] Broader multi-step action composition.
+- [x] Bounded multi-step action composition: native companion saves in one atomic command, explicit bindings and post-commit UI sequences.
 
 ### AP3 — reusable definition authoring
 
@@ -130,3 +130,9 @@ Two independent experiences must eventually be authored through the same contrac
 - Native record layout slice: shared declarative sections/property slots, full-action form coverage, native value previews, grouped table headers and responsive columns/spans. Layouts inherit through variants with independent per-instance overrides and explicit inspector publication/reset. MCP discovers limits and uses the same read/prepare/command contracts. Existing layouts and native data remain supported.
 - Next AP2 item: broader multi-step action composition. AP3–AP5 remain planned; drag/drop and arbitrary repeated row component trees are not part of the native field-slot slice.
 - Layout slice local verification: 691 frontend tests, 164 backend tests, all 10 focused desktop/360×800 layout scenarios, production build/shared-engine check and diagram converter passed. Coverage includes strict metadata/source validation, inheritance and independent reset, required/native action coverage, grouped headers/calculated values/rich previews, relation/file controls, source-only publication/replay/undo, scoped draft recovery/stale data and MCP/HTTP/reader/account parity. Full production-browser and Android CI results are recorded on the layout PR.
+
+
+- PR #52 merged (`f409836`) after native record layouts, 691 frontend tests, 164 backend tests, all 190 browser scenarios and Android APK CI passed.
+- AP2 action sequence slice: bounded named UI sequences; primary save plus companion native records with stable namespaces and input/state/record/literal bindings; staged validation and one coalesced multi-file command; confirmed-commit UI effects, replay and whole-command undo. The shared MCP/HTTP planner exposes the same rules and permissions. No production app or history is rewritten.
+- AP2's bounded record-application foundation is implemented. Next is AP3 reusable definition authoring: promote reusable variants/instance customizations, then visual component/slot controls. Advanced scripting, external/persistent workflow scheduling, cascade policies and physical/offline hardening remain later work.
+- Sequence local verification: 715 frontend tests, 169 backend tests, all 10 focused desktop/360×800 sequence scenarios, production build/shared-engine check and diagram converter passed. Coverage includes graph/mapping validation, stable namespaced IDs, native parent relations, same-file staging, later-step failure, stale-file atomic rollback, update/upsert, receipt replay after reload, whole-command undo, cancel/post-success behavior and MCP/HTTP/reader/account parity. Full browser and Android CI results are recorded on the sequence PR.

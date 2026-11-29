@@ -148,6 +148,7 @@ app.MapPost("/api/apps/relations/options", (AppRelationOptionsRequest r, AppComp
 app.MapPost("/api/apps/files/options", (AppFileOptionsRequest r, AppFileService s, CancellationToken ct) => s.Options(r.Action,r.Property,r.Search??"",r.Page,r.Vault,ct));
 app.MapPost("/api/apps/files/upload", (AppFileUploadRequest r, AppFileService s, CancellationToken ct) => s.Upload(r.Action,r.Property,r.AppRevision,r.Name,r.Base64,r.Vault,ct));
 app.MapPost("/api/apps/query", (AppCompositionQueryRequest r, AppCompositionService s, CancellationToken ct) => s.Query(r.Query,r.State?.GetRawText()??"{}",r.RecordId,r.Vault,ct));
+app.MapPost("/api/apps/actions/prepare", (AppActionRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareSequence(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/records/prepare", (AppRecordRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareRecord(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
@@ -210,3 +211,5 @@ public sealed record AppRelationOptionsRequest(string Action,string Property,Sys
 
 public sealed record AppFileOptionsRequest(string Action,string Property,string? Search,int Page,string? Vault);
 public sealed record AppFileUploadRequest(string Action,string Property,long AppRevision,string Name,string Base64,string? Vault);
+
+public sealed record AppActionRequest(System.Text.Json.JsonElement Change,long AppRevision,long? DataRevision,string? Vault);

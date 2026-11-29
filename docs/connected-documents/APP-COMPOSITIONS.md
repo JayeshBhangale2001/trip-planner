@@ -207,3 +207,58 @@ Limits: 1–3 columns, 1–10 uniquely identified sections, and 1–30 distinct 
 An instance layout replaces the complete inherited layout. Clearing it reveals the nearest variant's layout. **Record layout (JSON)** in the inspector edits the local override; Apply validates, Publish commits explicitly, and **Reset properties and JSX** also removes the local layout. Variants must declare a native query/action when defining a layout so referenced property IDs can be validated. A replacing JSX presentation and a native layout cannot be combined on the same resolved node. Arbitrary repeated component trees and drag/drop layout authoring remain future builder work.
 
 MCP discovers the layout contract in `get_app_component_catalog`, reads it with `read_app_composition`, validates/prepares with `prepare_app_composition`, then publishes/retries/undoes through the normal command tools. These operations share the UI parser. Layout publication writes only `Mindspace.app.json`; record actions retain their independent native database commands, revisions, drafts and permissions. No migration or automatic template/vault rewrite runs.
+
+## Multi-step actions and companion records
+
+UI-only actions can compose named navigation/state actions:
+
+```json
+{
+  "clearSelection": { "kind": "set-state", "state": "selected", "value": "" },
+  "home": { "kind": "navigate", "screen": "overview" },
+  "finished": { "kind": "sequence", "actions": ["clearSelection", "home"] }
+}
+```
+
+The graph supports up to 12 expanded leaves and depth four, including leaves. Navigation may occur only once, last. Missing actions, cycles, oversized graphs and record writes in UI-only sequences fail validation. Planning computes a full next state before applying it, including native query-page resets when a filter changes. State and navigation remain client-local; they do not create writes or receipts.
+
+A native `save-record` action may add `steps` and `onSuccess`. For example, after declaring the `transactions` and `companions` queries and appropriate native columns:
+
+```json
+{
+  "save": {
+    "kind": "save-record",
+    "query": "transactions",
+    "fields": [{ "property": "name" }, { "property": "amount", "min": 0 }],
+    "steps": [{
+      "id": "ledger",
+      "action": "saveCompanion",
+      "values": {
+        "name": { "input": "name" },
+        "amount": { "input": "amount" },
+        "parent": { "record": "relation" }
+      }
+    }],
+    "onSuccess": "finished"
+  },
+  "saveCompanion": {
+    "kind": "save-record",
+    "query": "companions",
+    "fields": [
+      { "property": "name" },
+      { "property": "amount", "min": 0 },
+      { "property": "parent", "query": "transactions", "maxItems": 1, "required": true }
+    ]
+  }
+}
+```
+
+This is an app fragment, not an installer. The companion database's `parent` property must be a native relation targeting the primary database; its declared selection query validates the newly staged parent. Queries/required fields must agree with the real native schemas and filters. Map **every** target action field, including optional fields. Bindings are `{input: primaryFieldId}`, `{state: declaredStateId}`, `{record: "id"}` (string), `{record: "relation"}` (single-ID array), or `{value: literal}`. Literals support bounded native values/arrays, not executable expressions. Targets must be leaf save actions without steps or post-success effects.
+
+Up to eight companion steps run in order after primary validation. IDs have the format `<action-length>-<action>.<primary-ID-length>-<primary-ID>.<step-ID>` and must fit the native 100-character limit. Use the IDs returned by queries/prepared operations. The namespace prevents collisions between workflows and dotted IDs. A companion with that identity is updated; a missing one is created. `when: "create"` runs a step only for primary creation. Stable action/step IDs should be retained across definition edits. No history is automatically backfilled and there are no implicit cascades when deleting a parent.
+
+All steps reuse native type, required/range, relation/file and query-scope validation. Same-file changes are staged and coalesced into one revision-checked operation. Different databases receive one operation each, submitted together as **one command**, with a 1.5 MB aggregate UTF-8 text limit. A failed step returns no operations; a stale changed database rejects the entire commit. Retry the exact persisted operations/key; undo restores all changed databases together. Primary form revisions are retained; companion revisions are fetched during preparation. App/read-only relation/file dependencies are checked at preparation time without a cross-file read lock. Uploaded attachments have their existing separate lifecycle and remain after undo.
+
+`onSuccess` names a UI action/sequence. The form runs it after confirmed commit, including receipt recovery, once per completion. Cancel and failures do not run it. If the app definition changed, follow-up UI effects are skipped with a hint. Undo restores data rather than transient filters/navigation. Literal state changes and final navigation are supported here; this is not a persistent workflow scheduler or arbitrary script runtime.
+
+MCP uses **`prepare_app_record_sequence`** with the usual `change_json` (`action`, `id`, `mode`, `values`, `state`), current `app_revision` and primary `data_revision`. It returns `{operations, effects}` without writing. Submit **all** operations together through `submit_vault_command`; use the same payload/key for retry and `undo_vault_command` for undo. UI-only plans accept `{action,state}` and omit `data_revision`, returning an empty operations array. The browser uses `/api/apps/actions/prepare` through the same engine. `prepare_app_record_action` deliberately rejects companion workflows to prevent accidental partial saves. Read-only users may inspect/prepare plans; committing still requires writer scope in the approved vault.

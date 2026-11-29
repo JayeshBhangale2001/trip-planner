@@ -1,3 +1,4 @@
+import { prepareAppRecordSequence } from '../../src/app/mindspace/lib/app-action-sequence';
 import { createHash } from 'node:crypto';
 import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/app-records';
 import { type Page } from '@playwright/test';
@@ -126,6 +127,28 @@ export async function setup(
           replayed,
         },
       });
+    }
+    if (p === '/api/apps/actions/prepare') {
+      const b = req.postDataJSON();
+      try {
+        if (revisions.get('Mindspace.app.json') !== b.appRevision)
+          throw Error('App source changed. Reload before saving.');
+        const app = JSON.parse(files.get('Mindspace.app.json')!),
+          path = app.queries[app.actions[b.change.action].query].path;
+        if (revisions.get(path) !== b.dataRevision)
+          throw Error('Database changed. Refresh before saving.');
+        const plan = prepareAppRecordSequence(
+          files.get('Mindspace.app.json')!,
+          Object.fromEntries(files),
+          Object.fromEntries(revisions),
+          b.change,
+          '2026-11-29T08:00:00Z',
+          [...files].map(([path, text]) => ({ path, size: Buffer.byteLength(text) })),
+        );
+        return route.fulfill({ json: plan });
+      } catch (e) {
+        return route.fulfill({ status: 409, json: { title: (e as Error).message } });
+      }
     }
     if (p === '/api/apps/records/prepare') {
       const b = req.postDataJSON(),

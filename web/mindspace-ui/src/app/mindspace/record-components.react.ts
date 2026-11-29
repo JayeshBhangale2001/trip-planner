@@ -44,7 +44,7 @@ export interface RecordFormProps {
   status: string;
   save: (change: AppRecordChange, appRevision: number, dataRevision: number) => Promise<void>;
   dirty: (node: string, dirty: boolean) => void;
-  done: () => void;
+  done: (saved?: boolean, appRevision?: number) => void;
 }
 export function RecordForm(p: RecordFormProps) {
   const action = p.app.actions[p.actionId];
@@ -52,6 +52,8 @@ export function RecordForm(p: RecordFormProps) {
   const query = p.app.queries[action.query],
     db = parseDatabase(p.files[query.path]),
     row = p.recordId ? db.rows.find((r) => r.id === p.recordId) : undefined;
+  const companionCount =
+    action.steps?.filter((step) => !p.recordId || step.when !== 'create').length ?? 0;
   const defaults = () =>
     Object.fromEntries(
       action.fields.map((f) => {
@@ -127,7 +129,8 @@ export function RecordForm(p: RecordFormProps) {
       setError('Draft recovery storage is unavailable. Download the draft or keep this page open.');
     }
   }, [values, dirty, base]);
-  const finish = () => {
+  const finish = (saved = false) => {
+    if (saved && !attempted.current) return;
     attempted.current = false;
     if (draftKey)
       try {
@@ -141,7 +144,7 @@ export function RecordForm(p: RecordFormProps) {
     setError('');
     setBase({ app: p.revision, data: p.dataRevision });
     setValues(defaults());
-    p.done();
+    p.done(saved, base.app);
   };
   React.useEffect(() => {
     if (completion.current !== p.completion) {
@@ -151,7 +154,7 @@ export function RecordForm(p: RecordFormProps) {
         !p.pending &&
         (p.status.startsWith('Saved') || p.status.startsWith('Save recovered'))
       )
-        finish();
+        finish(true);
     }
   }, [p.completion, p.pending, p.status]);
   const change = (key: string, value: FormulaValue) => {
@@ -281,6 +284,12 @@ export function RecordForm(p: RecordFormProps) {
     p.recordId &&
       !row &&
       h('p', { role: 'alert' }, 'This record was removed. Cancel to start a new record.'),
+    companionCount > 0 &&
+      h(
+        'p',
+        { className: 'quiet', role: 'note' },
+        `Saves this record and ${companionCount} additional record${companionCount === 1 ? '' : 's'} together. Undo restores them together.`,
+      ),
     error && h('p', { role: 'alert', className: 'component-error' }, error),
     recoveryBlocked &&
       stored.raw &&
@@ -340,7 +349,7 @@ export function RecordForm(p: RecordFormProps) {
               base.app,
               base.data,
             );
-            finish();
+            finish(true);
           } catch (e) {
             setError((e as Error).message);
           }
@@ -377,7 +386,11 @@ export function RecordForm(p: RecordFormProps) {
           },
           'Save record',
         ),
-        h('button', { type: 'button', disabled: p.pending || fileBusy, onClick: finish }, 'Cancel'),
+        h(
+          'button',
+          { type: 'button', disabled: p.pending || fileBusy, onClick: () => finish(false) },
+          'Cancel',
+        ),
         dirty &&
           h(
             'button',

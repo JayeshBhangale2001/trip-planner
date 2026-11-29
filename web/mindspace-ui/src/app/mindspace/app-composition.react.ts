@@ -9,6 +9,7 @@ import * as React from 'react';
 import { ComponentRenderer } from './component-renderer.react';
 import {
   createAppResolver,
+  appActionEffects,
   appQueries,
   updateAppState,
   parseAppComposition,
@@ -194,9 +195,14 @@ export function CompositionApp(p: CompositionProps) {
     }
     const a = draft.actions[id];
     if (!a) return;
-    if (a.kind === 'navigate') p.navigate(a.screen, false);
-    else if (a.kind === 'set-state') changeState(a.state, a.value);
-    else setError('Use a record form or row control for record actions.');
+    try {
+      const effects = appActionEffects(draft, id, state);
+      setState(effects.state);
+      if (effects.screen) p.navigate(effects.screen, false);
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
   const formatter = appRecordFormatter(draft, p.files);
   const resolve = createAppResolver(draft, p.files, state, queries);
@@ -340,7 +346,24 @@ export function CompositionApp(p: CompositionProps) {
               status: p.status,
               save: p.mutate,
               dirty: markFormDirty,
-              done: () => setEditing((old) => (old?.form === n.id ? null : old)),
+              done: (saved, revision) => {
+                setEditing((old) => (old?.form === n.id ? null : old));
+                markFormDirty(n.id, false);
+                const definition = draft.actions[String(v['action'])];
+                if (saved && definition.kind === 'save-record' && definition.onSuccess) {
+                  if (revision !== p.revision) {
+                    setError('Saved; follow-up UI action skipped because app source changed.');
+                    return;
+                  }
+                  try {
+                    const effects = appActionEffects(draft, definition.onSuccess, state);
+                    setState(effects.state);
+                    if (effects.screen) p.navigate(effects.screen, false);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }
+              },
             });
             break;
           case 'ui.pagination': {

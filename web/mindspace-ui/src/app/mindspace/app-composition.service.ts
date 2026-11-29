@@ -7,7 +7,7 @@ import { VaultService } from './vault.service';
 import { VaultApi } from './vault-api';
 import { AuthService } from './auth.service';
 import { AppCommandService } from './app-command.service';
-import { compositionStarter } from './lib/app-composition';
+import { compositionStarter, parseAppComposition } from './lib/app-composition';
 @Injectable({ providedIn: 'root' })
 export class AppCompositionService {
   readonly preparing = signal(false);
@@ -85,16 +85,28 @@ export class AppCompositionService {
     try {
       const context = this.vault.contextId(),
         account = this.auth.contextId();
-      const op = await this.api.content<{
+      const definition = parseAppComposition(this.vault.text('Mindspace.app.json')).actions[
+        change.action
+      ];
+      const sequenced = definition?.kind === 'save-record' && !!definition.steps?.length;
+      const result = await this.api.content<{
         kind: string;
         path: string;
         text: string;
         expectedRevision: number;
-      }>('apps/records/prepare', { change, appRevision, dataRevision, vault: this.vault.name() });
+        operations?: { kind: string; path: string; text: string; expectedRevision: number }[];
+      }>(sequenced ? 'apps/actions/prepare' : 'apps/records/prepare', {
+        change,
+        appRevision,
+        dataRevision,
+        vault: this.vault.name(),
+      });
       if (context !== this.vault.contextId() || account !== this.auth.contextId())
         throw Error('Account or vault changed.');
-      if (this.vault.dirty(op.path)) throw Error('Resolve the database draft before saving.');
-      await this.commands.run([op]);
+      const operations = sequenced ? result.operations! : [result];
+      if (!operations?.length || operations.some((op) => this.vault.dirty(op.path)))
+        throw Error('Resolve affected database drafts before saving.');
+      await this.commands.run(operations);
     } finally {
       this.preparing.set(false);
     }
