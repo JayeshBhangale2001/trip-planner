@@ -158,6 +158,7 @@ export function RecordForm(p: RecordFormProps) {
     }
   }, [p.completion, p.pending, p.status]);
   const change = (key: string, value: FormulaValue) => {
+    p.dirty(p.node, true);
     setValues((v) => ({ ...v, [key]: value }));
     setDirty(true);
     setError('');
@@ -196,6 +197,7 @@ export function RecordForm(p: RecordFormProps) {
         change: (v: FormulaValue) => change(f.property, v),
         download: p.download,
         upload: async (file: File) => {
+          p.dirty(p.node, true);
           setDirty(true);
           setFileBusy(true);
           try {

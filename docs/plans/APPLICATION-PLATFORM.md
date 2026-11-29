@@ -58,7 +58,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 
 ### AP3 — reusable definition authoring
 
-- Promote a variant/instance customization into a separate reusable definition; version dependencies and schema evolution.
+- [x] Promote a variant/instance customization into a separate reusable native definition; version dependencies and schema evolution.
 - Visual component/slot insertion, arrangement and responsive layout controls; keyboard alternatives to drag/drop.
 - Arbitrary repeated row component trees, extending the trusted native field slots delivered in AP2.
 - Style-token overrides, configurable presets, dependency inspection and publish previews.
@@ -136,3 +136,11 @@ Two independent experiences must eventually be authored through the same contrac
 - AP2 action sequence slice: bounded named UI sequences; primary save plus companion native records with stable namespaces and input/state/record/literal bindings; staged validation and one coalesced multi-file command; confirmed-commit UI effects, replay and whole-command undo. The shared MCP/HTTP planner exposes the same rules and permissions. No production app or history is rewritten.
 - AP2's bounded record-application foundation is implemented. Next is AP3 reusable definition authoring: promote reusable variants/instance customizations, then visual component/slot controls. Advanced scripting, external/persistent workflow scheduling, cascade policies and physical/offline hardening remain later work.
 - Sequence local verification: 715 frontend tests, 169 backend tests, all 10 focused desktop/360×800 sequence scenarios, production build/shared-engine check and diagram converter passed. Coverage includes graph/mapping validation, stable namespaced IDs, native parent relations, same-file staging, later-step failure, stale-file atomic rollback, update/upsert, receipt replay after reload, whole-command undo, cancel/post-success behavior and MCP/HTTP/reader/account parity. Full browser and Android CI results are recorded on the sequence PR.
+
+## Progress — AP3 native definition authoring
+
+- PR #53 merged. Native `.app-component.json` definitions now support stable identity, static instance promotion, reuse with independent overrides, optional release pins, versioned publication with five retained releases and dependency inspection.
+- Promotion retains live bindings/child slots/native controls. Definition/app updates use the existing atomic command, retry and undo contracts; used publications guard the root revision. Dirty forms retain their current controls and inputs when shared definitions change.
+- The desktop/mobile builder provides promotion, definition JSON editing, preset selection and release pins. Three read/prepare-only MCP tools share HTTP/engine validation and writer/account command boundaries. See [usage and format](../APP-COMPONENT-DEFINITIONS.md).
+- **Next slice:** visual native component insertion and arrangement, with catalog/slot restrictions, stable IDs, keyboard reorder/remove, responsive column controls, and existing Apply/Publish/undo/MCP parity. Then arbitrary repeated row trees and style-token authoring; multi-launcher embedding follows. Full executable JSX requires isolation first.
+- This completes the first AP3 bullet for native components. AP3 visual authoring and AP4–AP5 remain; no production Gym rewrite is claimed by this slice.

@@ -268,3 +268,5 @@ F1 local validation passed: 527 frontend tests, 137 backend tests, production bu
 ## Generic application platform — active direction
 
 The owner requested a saved plan and implementation of apps composed from small reusable components, with inheritance and per-instance JSX customization. `docs/plans/APPLICATION-PLATFORM.md` is the ordered plan and delivery ledger. AP1 starts with stored compositions and a generic renderer/builder; AP2 expands typed record/forms/actions, AP3 definition authoring, AP4 real app compositions and AP5 hardening. Preserve v1 Gym and its data until an explicit validated conversion is available. App recipes are transitional, not the target architecture.
+
+AP3's first native-definition slice is implemented after merging #53: static instance promotion, stable preset references, native reuse, versioned publication/pins/dependencies and atomic command/MCP parity. The ordered follow-up is visual component/slot insertion and arrangement, then repeated row trees and style tokens. See `APPLICATION-PLATFORM.md` and `../APP-COMPONENT-DEFINITIONS.md` for precise supported contracts and deferred work.

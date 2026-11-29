@@ -239,9 +239,25 @@ export class AppCompositionComponent {
           revisions: Object.fromEntries(
             this.vault
               .filePaths()
-              .filter((p) => p.endsWith('.database.json'))
+              .filter(
+                (p) =>
+                  p.endsWith('.database.json') || p.toLowerCase().endsWith('.app-component.json'),
+              )
               .map((path) => [path, this.vault.revision(path)]),
           ),
+          promoteDefinition: async (node, id, name, path, appRevision) => {
+            if (!current()) throw Error('Account or vault changed.');
+            await this.service.authorDefinition('promote', { node, id, name, path, appRevision });
+          },
+          publishDefinition: async (path, source, appRevision, expectedRevision) => {
+            if (!current()) throw Error('Account or vault changed.');
+            await this.service.authorDefinition('prepare', {
+              path,
+              source,
+              appRevision,
+              expectedRevision,
+            });
+          },
           mutate: async (change, appRevision, dataRevision) => {
             if (!current()) throw Error('Account or vault changed.');
             await this.service.mutate(change, appRevision, dataRevision);
@@ -261,7 +277,12 @@ export class AppCompositionComponent {
           files: Object.fromEntries(
             this.vault
               .filePaths()
-              .filter((p) => p.endsWith('.database.json') || p.endsWith('.component.json'))
+              .filter(
+                (p) =>
+                  p.endsWith('.database.json') ||
+                  p.endsWith('.component.json') ||
+                  p.toLowerCase().endsWith('.app-component.json'),
+              )
               .map((path) => [path, this.vault.text(path)]),
           ),
           screen: this.query().get('screen') ?? app.startScreen,

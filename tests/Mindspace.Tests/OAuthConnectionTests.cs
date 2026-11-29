@@ -1,3 +1,4 @@
+using Mindspace.Api.Mcp;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -170,7 +171,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(116, tools.Length);
+        Assert.Equal(119, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -226,6 +227,19 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         using var bobExchange=await Exchange(await Code("bob"));
         var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
         Assert.True(Error(await Mcp(bobToken,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
+    }
+
+    [Fact]
+    public async Task Native_definition_tools_share_HTTP_plans_and_account_boundaries()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var starter=DataEngine.Run("appCompositionStarter",new{});var install=starter.GetProperty("files").EnumerateArray().Select(f=>new{kind="create",path=f.GetProperty("path").GetString(),text=f.GetProperty("text").GetString()}).ToArray();Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="definition-install",operations_json=JsonSerializer.Serialize(install)})));
+        var args=new{vault=owner.name,node_id="count",definition_id="count-card",name="Count card",path="Components/Count.app-component.json",app_revision=1};
+        var reply=await Mcp(token,"promote_app_component_instance",args);Assert.False(Error(reply));var plan=reply.GetProperty("result").GetProperty("structuredContent");if(plan.TryGetProperty("result",out var inner))plan=inner;
+        User("alice");using var http=await client.PostAsJsonAsync("/api/apps/components/promote",new{vault=owner.name,node="count",id="count-card",name="Count card",path=args.path,appRevision=1});http.EnsureSuccessStatusCode();var httpPlan=await http.Content.ReadFromJsonAsync<JsonElement>();Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(plan.GetRawText()),System.Text.Json.Nodes.JsonNode.Parse(httpPlan.GetRawText())));
+        using var reader=await Exchange(await Code("alice","vault:read"));var readToken=(await reader.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.False(Error(await Mcp(readToken,"promote_app_component_instance",args)));var operations=plan.GetProperty("operations").GetRawText();Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="reader-definition",operations_json=operations})));Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="promote-definition",operations_json=operations})));
+        Assert.False(Error(await Mcp(readToken,"list_app_component_definitions",new{vault=owner.name})));var definition=plan.GetProperty("definition").GetRawText();Assert.False(Error(await Mcp(token,"prepare_app_component_definition",new{vault=owner.name,path=args.path,component_json=definition,app_revision=2,expected_revision=1})));
+        using var bob=await Exchange(await Code("bob"));var bobToken=(await bob.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"list_app_component_definitions",new{vault=owner.name})));Assert.True(Error(await Mcp(bobToken,"promote_app_component_instance",args)));
     }
 
     [Fact]

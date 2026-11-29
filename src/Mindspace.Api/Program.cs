@@ -31,6 +31,7 @@ builder.Services.AddScoped<DocumentPromotionService>();
 builder.Services.AddScoped<DatabaseBulkService>();
 builder.Services.AddScoped<ComponentLibraryService>();
 builder.Services.AddScoped<AppCompositionService>();
+builder.Services.AddScoped<AppDefinitionService>();
 builder.Services.AddScoped<AppFileService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
@@ -148,6 +149,9 @@ app.MapPost("/api/apps/relations/options", (AppRelationOptionsRequest r, AppComp
 app.MapPost("/api/apps/files/options", (AppFileOptionsRequest r, AppFileService s, CancellationToken ct) => s.Options(r.Action,r.Property,r.Search??"",r.Page,r.Vault,ct));
 app.MapPost("/api/apps/files/upload", (AppFileUploadRequest r, AppFileService s, CancellationToken ct) => s.Upload(r.Action,r.Property,r.AppRevision,r.Name,r.Base64,r.Vault,ct));
 app.MapPost("/api/apps/query", (AppCompositionQueryRequest r, AppCompositionService s, CancellationToken ct) => s.Query(r.Query,r.State?.GetRawText()??"{}",r.RecordId,r.Vault,ct));
+app.MapPost("/api/apps/components/prepare", (AppDefinitionRequest r, AppDefinitionService s, CancellationToken ct) => s.Prepare(r.Path,r.Source,r.AppRevision,r.ExpectedRevision,r.Vault,ct));
+app.MapPost("/api/apps/components/promote", (AppDefinitionPromotionRequest r, AppDefinitionService s, CancellationToken ct) => s.Promote(r.Node,r.Path,r.Id,r.Name,r.AppRevision,r.Vault,ct));
+app.MapGet("/api/apps/components", (string? vault, AppDefinitionService s, CancellationToken ct) => s.List(vault,ct));
 app.MapPost("/api/apps/actions/prepare", (AppActionRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareSequence(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/records/prepare", (AppRecordRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareRecord(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
@@ -213,3 +217,6 @@ public sealed record AppFileOptionsRequest(string Action,string Property,string?
 public sealed record AppFileUploadRequest(string Action,string Property,long AppRevision,string Name,string Base64,string? Vault);
 
 public sealed record AppActionRequest(System.Text.Json.JsonElement Change,long AppRevision,long? DataRevision,string? Vault);
+
+public sealed record AppDefinitionRequest(string Path,string Source,long AppRevision,long? ExpectedRevision,string? Vault);
+public sealed record AppDefinitionPromotionRequest(string Node,string Path,string Id,string Name,long AppRevision,string? Vault);

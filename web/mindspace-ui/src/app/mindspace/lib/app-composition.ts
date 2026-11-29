@@ -1,3 +1,4 @@
+import { appDefinitionRegistry } from './app-definition';
 import type { FormulaValue } from './formula';
 import {
   parseRecordLayout,
@@ -292,13 +293,14 @@ export function parseAppComposition(source: string): AppComposition {
       !(
         Object.hasOwn(APP_COMPONENTS, id) ||
         Object.hasOwn(a.variants, id) ||
-        (id.startsWith('library:') && safe(id.slice(8)))
+        (id.startsWith('library:') && safe(id.slice(8))) ||
+        (id.startsWith('preset:') && safe(id.slice(7)))
       )
     )
       throw Error('Unknown component: ' + id);
   };
   for (const [id, v] of Object.entries(a.variants)) {
-    if (id.startsWith('ui.') || id.startsWith('library:') || !object(v))
+    if (id.startsWith('ui.') || id.startsWith('library:') || id.startsWith('preset:') || !object(v))
       throw Error('Invalid variant identity.');
     reference(v.base);
     props(v.props);
@@ -742,6 +744,7 @@ export function resolveAppNode(
   queries: Record<string, QueryResult>,
   getRegistry?: () => ReturnType<typeof componentRegistry>,
   definitionOnly = false,
+  getDefinitions?: () => ReturnType<typeof appDefinitionRegistry>,
 ): ResolvedAppNode {
   const chain: AppVariant[] = [];
   let type = node.component;
@@ -751,12 +754,30 @@ export function resolveAppNode(
     chain.unshift(v);
     type = v.base;
   }
-  const overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
-  const presentation =
+  let overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
+  let presentation =
     node.presentation ??
     [...chain].reverse().find((v) => v.presentation !== undefined)?.presentation;
   const release =
     node.release ?? [...chain].reverse().find((v) => v.release !== undefined)?.release;
+  let presetLayout: RecordLayout | undefined;
+  const preset = type.startsWith('preset:');
+  if (preset) {
+    const entry = (getDefinitions?.() ?? appDefinitionRegistry(files)).definitions[type.slice(7)];
+    if (!entry) throw Error('App component is missing, invalid or has duplicate identity: ' + type);
+    const d = entry.definition;
+    if (d.disabled) throw Error('App component is disabled.');
+    const selected =
+      release === undefined || release === d.version
+        ? d
+        : d.previous.find((v) => v.version === release);
+    if (!selected) throw Error('Pinned app component release is unavailable.');
+    const spec = selected.definition;
+    type = spec.base;
+    overrides = Object.assign({}, spec.props ?? {}, overrides);
+    presentation = presentation ?? spec.presentation;
+    presetLayout = spec.recordLayout;
+  }
   let schema: Record<string, Prop>, source: string | undefined;
   if (type.startsWith('library:')) {
     const id = type.slice(8),
@@ -780,7 +801,8 @@ export function resolveAppNode(
     const catalog = APP_COMPONENTS[type];
     if (!catalog) throw Error('Component unavailable: ' + type);
     schema = catalog.props;
-    if (release !== undefined) throw Error('Release pins apply to library components only.');
+    if (release !== undefined && !preset)
+      throw Error('Release pins apply to reusable components only.');
   }
   const values: Record<string, AppValue> = Object.fromEntries(
     Object.entries(schema).map(([k, p]) => [k, p.default]),
@@ -902,7 +924,8 @@ export function resolveAppNode(
   }
   const recordLayout =
     node.recordLayout ??
-    [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout;
+    [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout ??
+    presetLayout;
   if (recordLayout !== undefined) {
     parseRecordLayout(recordLayout);
     if (!APP_COMPONENTS[type]?.recordLayout)
@@ -963,6 +986,7 @@ export function createAppResolver(
   queries: Record<string, QueryResult>,
 ) {
   let registry: ReturnType<typeof componentRegistry> | undefined;
+  let definitions: ReturnType<typeof appDefinitionRegistry> | undefined;
   return (node: AppNode, definitionOnly = false) =>
     resolveAppNode(
       app,
@@ -975,6 +999,7 @@ export function createAppResolver(
         return registry;
       },
       definitionOnly,
+      () => (definitions ??= appDefinitionRegistry(files)),
     );
 }
 export function validateAppComposition(source: string, files: Record<string, string> = {}) {

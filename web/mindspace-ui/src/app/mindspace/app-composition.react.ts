@@ -1,3 +1,5 @@
+import { AppDefinitionAuthoring } from './app-definition-authoring.react';
+import { inspectAppDefinitions } from './lib/app-definition';
 import { RecordSections, recordLayoutStyles } from './record-layout.react';
 import { RichValue } from './rich-field.react';
 import { FileLinks } from './file-field.react';
@@ -46,6 +48,19 @@ export interface CompositionProps {
   canUndo: boolean;
   navigate: (screen: string, design: boolean) => void;
   openVault: () => void;
+  promoteDefinition: (
+    node: string,
+    id: string,
+    name: string,
+    path: string,
+    appRevision: number,
+  ) => Promise<void>;
+  publishDefinition: (
+    path: string,
+    source: string,
+    appRevision: number,
+    expectedRevision: number,
+  ) => Promise<void>;
   save: (source: string, revision: number) => Promise<void>;
   retry: () => void;
   discardPending: () => void;
@@ -55,6 +70,13 @@ export interface CompositionProps {
 }
 const display = (v: unknown) =>
   v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+function definitionSources(files: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(files)
+      .filter(([path]) => /(?:\.component|\.app-component)\.json$/i.test(path))
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
 export function CompositionApp(p: CompositionProps) {
   const [draft, setDraft] = React.useState(() => parseAppComposition(p.source)),
     [base, setBase] = React.useState({ source: p.source, revision: p.revision }),
@@ -64,6 +86,9 @@ export function CompositionApp(p: CompositionProps) {
     [bindingText, setBindingText] = React.useState('{}'),
     [jsx, setJsx] = React.useState(''),
     [layoutText, setLayoutText] = React.useState(''),
+    [componentText, setComponentText] = React.useState(''),
+    [releaseText, setReleaseText] = React.useState(''),
+    [definitionDirty, setDefinitionDirty] = React.useState(false),
     [sourceText, setSourceText] = React.useState(p.source),
     [error, setError] = React.useState(''),
     [unapplied, setUnapplied] = React.useState(false),
@@ -77,7 +102,31 @@ export function CompositionApp(p: CompositionProps) {
       dataRevision: number;
       state: Record<string, AppValue>;
     } | null>(null);
-  const dataLocked = !p.writable || p.busy || p.pending || p.design || dirty || unapplied;
+  // Keep the rendered controls and their actions stable until every form draft is resolved.
+  const savedDefinitions = React.useRef(definitionSources(p.files));
+  const currentDefinitions = definitionSources(p.files);
+  if (!formDirty.size) savedDefinitions.current = currentDefinitions;
+  const definitionsChanged =
+    JSON.stringify(savedDefinitions.current) !== JSON.stringify(currentDefinitions);
+  const renderFiles = definitionsChanged
+    ? {
+        ...Object.fromEntries(
+          Object.entries(p.files).filter(
+            ([path]) => !/(?:\.component|\.app-component)\.json$/i.test(path),
+          ),
+        ),
+        ...savedDefinitions.current,
+      }
+    : p.files;
+  const dataLocked =
+    !p.writable ||
+    p.busy ||
+    p.pending ||
+    p.design ||
+    dirty ||
+    unapplied ||
+    definitionDirty ||
+    definitionsChanged;
   const markFormDirty = (node: string, value: boolean) =>
     setFormDirty((old) => {
       const next = new Set(old);
@@ -98,25 +147,42 @@ export function CompositionApp(p: CompositionProps) {
     }
   }, [p.completion, p.status]);
   React.useEffect(() => {
-    if (!dirty && !formDirty.size && base.source !== p.source) {
+    if (
+      !dirty &&
+      !definitionDirty &&
+      !formDirty.size &&
+      (base.source !== p.source || base.revision !== p.revision)
+    ) {
       const next = parseAppComposition(p.source);
       setDraft(next);
       setBase({ source: p.source, revision: p.revision });
       setSourceText(p.source);
       setState({ ...next.state });
+      let current: AppNode | undefined;
+      const walk = (n: AppNode) => {
+        if (n.id === selected) current = n;
+        Object.values(n.slots ?? {})
+          .flat()
+          .forEach(walk);
+      };
+      next.screens.forEach((s) => walk(s.root));
+      syncInstance(current);
     }
-  }, [p.source, p.revision, dirty, formDirty]);
-  React.useEffect(() => p.dirty(dirty || formDirty.size > 0), [dirty, formDirty]);
+  }, [p.source, p.revision, dirty, formDirty, definitionDirty]);
+  React.useEffect(
+    () => p.dirty(dirty || definitionDirty || formDirty.size > 0),
+    [dirty, formDirty, definitionDirty],
+  );
   React.useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
-      if (dirty || formDirty.size > 0) {
+      if (dirty || definitionDirty || formDirty.size > 0) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', before);
     return () => window.removeEventListener('beforeunload', before);
-  }, [dirty, formDirty]);
+  }, [dirty, formDirty, definitionDirty]);
   let queries: ReturnType<typeof appQueries> = {},
     queryError = '';
   try {
@@ -136,6 +202,15 @@ export function CompositionApp(p: CompositionProps) {
   };
   draft.screens.forEach((s) => flatten(s.root));
   const node = nodes.find((n) => n.id === selected);
+  const definitions = inspectAppDefinitions(p.files);
+  const syncInstance = (n?: AppNode) => {
+    setPropsText(JSON.stringify(n?.props ?? {}, null, 2));
+    setBindingText(JSON.stringify(n?.bindings ?? {}, null, 2));
+    setJsx(n?.presentation ?? '');
+    setLayoutText(n?.recordLayout ? JSON.stringify(n.recordLayout, null, 2) : '');
+    setComponentText(n?.component ?? '');
+    setReleaseText(n?.release === undefined ? '' : String(n.release));
+  };
   const choose = (id: string) => {
     if (unapplied) {
       setError('Apply or reset the current field edits before selecting another instance.');
@@ -143,10 +218,7 @@ export function CompositionApp(p: CompositionProps) {
     }
     const n = nodes.find((n) => n.id === id);
     setSelected(id);
-    setPropsText(JSON.stringify(n?.props ?? {}, null, 2));
-    setBindingText(JSON.stringify(n?.bindings ?? {}, null, 2));
-    setJsx(n?.presentation ?? '');
-    setLayoutText(n?.recordLayout ? JSON.stringify(n.recordLayout, null, 2) : '');
+    syncInstance(n);
     setError('');
   };
   const commit = (next: AppComposition) => {
@@ -205,7 +277,7 @@ export function CompositionApp(p: CompositionProps) {
     }
   };
   const formatter = appRecordFormatter(draft, p.files);
-  const resolve = createAppResolver(draft, p.files, state, queries);
+  const resolve = createAppResolver(draft, renderFiles, state, queries);
   const render = (n: AppNode): React.ReactNode => {
     try {
       const r = resolve(n),
@@ -325,7 +397,7 @@ export function CompositionApp(p: CompositionProps) {
               label: String(v['label']),
               app: draft,
               state,
-              files: p.files,
+              files: renderFiles,
               assets: p.assets,
               upload: p.uploadFile,
               download: p.downloadFile,
@@ -549,6 +621,12 @@ export function CompositionApp(p: CompositionProps) {
     'div',
     { className: 'composition-app', 'data-accent': draft.theme?.accent ?? 'teal' },
     h('style', null, styles + recordLayoutStyles),
+    definitionsChanged &&
+      h(
+        'p',
+        { role: 'alert', className: 'component-error' },
+        'Reusable components changed. Your form draft is preserved. Download or cancel the draft before loading the new definitions.',
+      ),
     h(
       'header',
       null,
@@ -560,7 +638,8 @@ export function CompositionApp(p: CompositionProps) {
           'button',
           {
             onClick: () => {
-              if (formDirty.size) setError('Save or cancel the open record form first.');
+              if (definitionDirty) setError('Publish or discard the definition draft first.');
+              else if (formDirty.size) setError('Save or cancel the open record form first.');
               else p.navigate(screen.id, !p.design);
             },
           },
@@ -571,7 +650,7 @@ export function CompositionApp(p: CompositionProps) {
           {
             onClick: () => {
               if (formDirty.size) setError('Save or cancel the open record form first.');
-              else if (dirty)
+              else if (dirty || definitionDirty)
                 setError('Publish or discard your app draft before opening the vault.');
               else p.openVault();
             },
@@ -623,11 +702,22 @@ export function CompositionApp(p: CompositionProps) {
           ),
           h('button', { disabled: p.busy, onClick: p.discardPending }, 'Clear pending request'),
         ),
-      !p.design &&
-        p.canUndo &&
+      p.canUndo &&
         h(
           'button',
-          { disabled: dataLocked || !!deleting || formDirty.size > 0, onClick: p.undo },
+          {
+            disabled:
+              !p.writable ||
+              p.busy ||
+              p.pending ||
+              dirty ||
+              unapplied ||
+              definitionDirty ||
+              definitionsChanged ||
+              !!deleting ||
+              formDirty.size > 0,
+            onClick: p.undo,
+          },
           'Undo last change',
         ),
       deleting &&
@@ -706,6 +796,55 @@ export function CompositionApp(p: CompositionProps) {
                 h(
                   'label',
                   null,
+                  'Reusable definition',
+                  h(
+                    'select',
+                    {
+                      'aria-label': 'Reusable definition',
+                      value: componentText,
+                      disabled: !p.writable || p.busy || p.pending || definitionDirty,
+                      onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
+                        setComponentText(e.target.value);
+                        setReleaseText('');
+                        setDirty(true);
+                        setUnapplied(true);
+                      },
+                    },
+                    h('option', { value: node.component }, 'Current: ' + node.component),
+                    ...Object.values(definitions.definitions)
+                      .filter((e) => 'preset:' + e.definition.id !== node.component)
+                      .map((e) =>
+                        h(
+                          'option',
+                          { key: e.definition.id, value: 'preset:' + e.definition.id },
+                          e.definition.name + ' · v' + e.definition.version,
+                        ),
+                      ),
+                  ),
+                ),
+                h(
+                  'label',
+                  null,
+                  'Release pin',
+                  h('input', {
+                    'aria-label': 'Release pin',
+                    value: releaseText,
+                    type: 'number',
+                    min: 1,
+                    max: 1000000,
+                    placeholder: 'Blank inherits the default release',
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+                      setReleaseText(e.target.value);
+                      setDirty(true);
+                      setUnapplied(true);
+                    },
+                  }),
+                ),
+
+                h(
+                  'label',
+                  null,
                   'Instance properties (JSON)',
                   h('textarea', {
                     value: propsText,
@@ -714,7 +853,7 @@ export function CompositionApp(p: CompositionProps) {
                       setDirty(true);
                       setUnapplied(true);
                     },
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   }),
                 ),
                 h(
@@ -728,7 +867,7 @@ export function CompositionApp(p: CompositionProps) {
                       setDirty(true);
                       setUnapplied(true);
                     },
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   }),
                 ),
                 h(
@@ -744,7 +883,7 @@ export function CompositionApp(p: CompositionProps) {
                       setDirty(true);
                       setUnapplied(true);
                     },
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   }),
                 ),
                 h(
@@ -759,17 +898,20 @@ export function CompositionApp(p: CompositionProps) {
                       setDirty(true);
                       setUnapplied(true);
                     },
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   }),
                 ),
                 h(
                   'button',
                   {
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                     onClick: () => {
                       try {
                         commit(
                           updateAppNode(draft, node.id, (n) => {
+                            n.component = componentText;
+                            if (releaseText.trim()) n.release = Number(releaseText);
+                            else delete n.release;
                             n.props = JSON.parse(propsText);
                             n.bindings = JSON.parse(bindingText);
                             if (layoutText.trim()) n.recordLayout = JSON.parse(layoutText);
@@ -789,7 +931,7 @@ export function CompositionApp(p: CompositionProps) {
                 h(
                   'button',
                   {
-                    disabled: !p.writable || p.busy || p.pending,
+                    disabled: !p.writable || p.busy || p.pending || definitionDirty,
                     onClick: () => {
                       try {
                         commit(
@@ -812,6 +954,20 @@ export function CompositionApp(p: CompositionProps) {
                   'Reset properties and JSX',
                 ),
               ),
+            h(AppDefinitionAuthoring, {
+              node,
+              files: p.files,
+              revisions: p.revisions,
+              appRevision: base.revision,
+              writable: p.writable,
+              locked: p.busy || p.pending || dirty || unapplied,
+              pending: p.pending,
+              completion: p.completion,
+              status: p.status,
+              dirty: setDefinitionDirty,
+              promote: p.promoteDefinition,
+              publish: p.publishDefinition,
+            }),
             h(
               'details',
               null,
@@ -828,13 +984,13 @@ export function CompositionApp(p: CompositionProps) {
                     setDirty(true);
                     setUnapplied(true);
                   },
-                  disabled: !p.writable || p.busy || p.pending,
+                  disabled: !p.writable || p.busy || p.pending || definitionDirty,
                 }),
               ),
               h(
                 'button',
                 {
-                  disabled: !p.writable || p.busy || p.pending,
+                  disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   onClick: () => {
                     try {
                       const a = validateAppComposition(sourceText, p.files);
@@ -858,7 +1014,8 @@ export function CompositionApp(p: CompositionProps) {
               'button',
               {
                 className: 'primary',
-                disabled: !p.writable || !dirty || unapplied || p.busy || p.pending,
+                disabled:
+                  !p.writable || !dirty || unapplied || p.busy || p.pending || definitionDirty,
                 onClick: async () => {
                   try {
                     await p.save(JSON.stringify(draft, null, 2), base.revision);

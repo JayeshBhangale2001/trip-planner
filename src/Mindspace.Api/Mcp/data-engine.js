@@ -1154,6 +1154,327 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-definition":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.isAppDefinitionPath = void 0;
+exports.parseAppDefinition = parseAppDefinition;
+exports.publishAppDefinition = publishAppDefinition;
+exports.appDefinitionRegistry = appDefinitionRegistry;
+exports.inspectAppDefinitions = inspectAppDefinitions;
+exports.appDefinitionDependencies = appDefinitionDependencies;
+const app_record_layout_1 = require("./app-record-layout");
+const component_template_1 = require("./component-template");
+const isAppDefinitionPath = (path) => path.toLowerCase().endsWith('.app-component.json') &&
+    !path.split(/[\\/]/).some((part) => ['.trash', '.obsidian'].includes(part));
+exports.isAppDefinitionPath = isAppDefinitionPath;
+const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const key = (v) => typeof v === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(v) &&
+    !['__proto__', 'constructor', 'prototype'].includes(v);
+const scalar = (v) => typeof v === 'boolean' ||
+    (typeof v === 'string' && v.length <= 10000) ||
+    (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e12);
+function release(value) {
+    if (!object(value) ||
+        !Number.isSafeInteger(value['version']) ||
+        Number(value['version']) < 1 ||
+        Number(value['version']) > 1000000 ||
+        !object(value['definition']))
+        throw Error('Invalid app component release.');
+    const d = value['definition'];
+    if (Object.keys(d).some((k) => !['base', 'props', 'recordLayout', 'presentation'].includes(k)) ||
+        typeof d['base'] !== 'string' ||
+        !/^ui\.[a-z][\w-]*$/.test(d['base']))
+        throw Error('App components use a native built-in base.');
+    if (d['props'] !== undefined &&
+        (!object(d['props']) ||
+            Object.keys(d['props']).length > 50 ||
+            Object.entries(d['props']).some(([k, v]) => !key(k) || !scalar(v))))
+        throw Error('App component properties must be bounded scalar defaults.');
+    if (d['recordLayout'] !== undefined)
+        (0, app_record_layout_1.parseRecordLayout)(d['recordLayout']);
+    if (d['presentation'] !== undefined) {
+        if (typeof d['presentation'] !== 'string')
+            throw Error('JSX presentation must be text.');
+        (0, component_template_1.parseComponentTemplate)(d['presentation']);
+    }
+}
+function parseAppDefinition(source) {
+    if (typeof source !== 'string' || source.length > 750000)
+        throw Error('App component exceeds 750,000 characters.');
+    const value = JSON.parse(source);
+    release(value);
+    const d = value;
+    if (d.schemaVersion !== 1 ||
+        d.kind !== 'mindspace-app-component' ||
+        !key(d.id) ||
+        typeof d.name !== 'string' ||
+        !d.name.trim() ||
+        d.name.length > 200 ||
+        typeof d.disabled !== 'boolean' ||
+        !Array.isArray(d.previous) ||
+        d.previous.length > 5)
+        throw Error('Invalid app component identity or metadata.');
+    const seen = new Set([d.version]);
+    for (const old of d.previous) {
+        release(old);
+        if (old.version >= d.version || seen.has(old.version))
+            throw Error('Invalid app component history.');
+        seen.add(old.version);
+    }
+    return d;
+}
+function publishAppDefinition(current, draft) {
+    if (current.id !== draft.id || draft.version !== current.version)
+        throw Error('Preserve definition identity and read the current version before publishing.');
+    return parseAppDefinition(JSON.stringify({
+        ...draft,
+        version: current.version + 1,
+        previous: [
+            { version: current.version, definition: current.definition },
+            ...current.previous,
+        ].slice(0, 5),
+    }));
+}
+function appDefinitionRegistry(files) {
+    const definitions = Object.create(null);
+    const errors = Object.create(null);
+    const grouped = new Map();
+    let bytes = 0;
+    const paths = Object.keys(files).filter(exports.isAppDefinitionPath);
+    if (paths.length > 100)
+        throw Error('App component library exceeds 100 definitions.');
+    for (const path of paths) {
+        bytes += files[path].length;
+        if (bytes > 4000000)
+            throw Error('App component library exceeds 4 MB.');
+        try {
+            const definition = parseAppDefinition(files[path]);
+            const all = grouped.get(definition.id) ?? [];
+            all.push({ path, definition });
+            grouped.set(definition.id, all);
+        }
+        catch (e) {
+            errors[path] = e.message;
+        }
+    }
+    for (const [id, entries] of grouped) {
+        if (entries.length === 1)
+            definitions[id] = entries[0];
+        else
+            for (const e of entries)
+                errors[e.path] = 'Duplicate app component identity: ' + id;
+    }
+    return { definitions, errors };
+}
+/** Builder inspection stays usable when a vault exceeds library limits. */
+function inspectAppDefinitions(files) {
+    try {
+        return appDefinitionRegistry(files);
+    }
+    catch (e) {
+        return { definitions: Object.create(null), errors: { Library: e.message } };
+    }
+}
+function appDefinitionDependencies(d) {
+    const refs = {
+        queries: [],
+        actions: [],
+        states: [],
+        nodes: [],
+    };
+    const add = (kind, value) => {
+        if (typeof value === 'string' && value && !refs[kind].includes(value))
+            refs[kind].push(value);
+    };
+    add('queries', d.props?.['query']);
+    add('actions', d.props?.['action']);
+    add('actions', d.props?.['deleteAction']);
+    add('states', d.props?.['state']);
+    add('nodes', d.props?.['editForm']);
+    if (d.presentation) {
+        const walk = (nodes) => {
+            for (const n of nodes) {
+                if (n.tag === 'Button')
+                    add('actions', n.attrs?.['action']);
+                walk(n.children ?? []);
+            }
+        };
+        walk((0, component_template_1.parseComponentTemplate)(d.presentation));
+    }
+    return refs;
+}
+
+},
+"./app-definition-authoring":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.appDefinitionList = appDefinitionList;
+exports.prepareAppDefinition = prepareAppDefinition;
+exports.promoteAppDefinition = promoteAppDefinition;
+const paths_1 = require("./paths");
+const app_definition_1 = require("./app-definition");
+const app_composition_1 = require("./app-composition");
+const database_1 = require("./database");
+function appDefinitionList(files) {
+    const r = (0, app_definition_1.appDefinitionRegistry)(files);
+    return {
+        definitions: Object.values(r.definitions).map((e) => ({
+            path: e.path,
+            id: e.definition.id,
+            name: e.definition.name,
+            version: e.definition.version,
+            disabled: e.definition.disabled,
+            base: e.definition.definition.base,
+            previous: e.definition.previous.map((v) => v.version),
+            dependencies: (0, app_definition_1.appDefinitionDependencies)(e.definition.definition),
+        })),
+        errors: r.errors,
+    };
+}
+function budget(operations) {
+    let bytes = 0;
+    for (const op of operations)
+        for (const ch of op.text) {
+            const cp = ch.codePointAt(0);
+            bytes += cp <= 127 ? 1 : cp <= 2047 ? 2 : cp <= 65535 ? 3 : 4;
+        }
+    if (bytes > 1500000)
+        throw Error('Definition command exceeds the 1.5 MB UTF-8 limit.');
+}
+function pathCheck(path) {
+    if (!(0, database_1.safeVaultPath)(path) ||
+        (0, paths_1.normalizePath)(path) !== path ||
+        path.trim() !== path ||
+        !(0, app_definition_1.isAppDefinitionPath)(path))
+        throw Error('Choose a vault-relative .app-component.json path.');
+}
+function checkDefinition(app, files, definition) {
+    (0, app_composition_1.validateAppComposition)(JSON.stringify(app), files);
+    const validationFiles = definition.disabled
+        ? {
+            ...files,
+            [(0, app_definition_1.appDefinitionRegistry)(files).definitions[definition.id].path]: JSON.stringify({
+                ...definition,
+                disabled: false,
+            }),
+        }
+        : files;
+    (0, app_composition_1.resolveAppNode)(app, { id: 'validate-definition', component: 'preset:' + definition.id }, validationFiles, app.state, (0, app_composition_1.appQueries)(app, files, app.state), undefined, true);
+}
+function prepareAppDefinition(source, files, path, draftSource, expectedRevision, appRevision = 1) {
+    pathCheck(path);
+    const app = (0, app_composition_1.parseAppComposition)(source), draft = (0, app_definition_1.parseAppDefinition)(draftSource), current = files[path];
+    if ((current === undefined && expectedRevision !== undefined) ||
+        (current !== undefined && (!Number.isInteger(expectedRevision) || Number(expectedRevision) < 1)))
+        throw Error('Read the current definition revision before updating.');
+    if (current === undefined && (draft.version !== 1 || draft.previous.length))
+        throw Error('New app definitions start at version one with empty history.');
+    const d = current === undefined ? draft : (0, app_definition_1.publishAppDefinition)((0, app_definition_1.parseAppDefinition)(current), draft);
+    const others = (0, app_definition_1.appDefinitionRegistry)(Object.fromEntries(Object.entries(files).filter(([p]) => p !== path)));
+    if (others.definitions[d.id] ||
+        Object.keys(others.errors).some((p) => {
+            try {
+                return (0, app_definition_1.parseAppDefinition)(files[p]).id === d.id;
+            }
+            catch {
+                return false;
+            }
+        }))
+        throw Error('App component identity already exists at another path.');
+    const text = JSON.stringify(d, null, 2), next = { ...files, [path]: text };
+    checkDefinition(app, next, d);
+    const op = {
+        kind: current === undefined ? 'create' : 'update',
+        path,
+        text,
+        ...(current !== undefined ? { expectedRevision } : {}),
+    };
+    const uses = (n) => n.component === 'preset:' + d.id ||
+        Object.values(n.slots ?? {})
+            .flat()
+            .some(uses);
+    const used = app.screens.some((s) => uses(s.root)) ||
+        Object.values(app.variants).some((v) => v.base === 'preset:' + d.id);
+    if (!Number.isInteger(appRevision) || appRevision < 1)
+        throw Error('Read the current app revision.');
+    const operations = used
+        ? [
+            op,
+            { kind: 'update', path: 'Mindspace.app.json', text: source, expectedRevision: appRevision },
+        ]
+        : [op];
+    budget(operations);
+    return { operations, definition: d, dependencies: (0, app_definition_1.appDefinitionDependencies)(d.definition) };
+}
+function find(app, id) {
+    let result;
+    const walk = (n) => {
+        if (n.id === id)
+            result = n;
+        Object.values(n.slots ?? {})
+            .flat()
+            .forEach(walk);
+    };
+    app.screens.forEach((s) => walk(s.root));
+    if (!result)
+        throw Error('Component instance is unavailable.');
+    return result;
+}
+function promoteAppDefinition(source, files, revision, nodeId, path, id, name) {
+    const app = (0, app_composition_1.validateAppComposition)(source, files), node = find(app, nodeId);
+    if (!Number.isInteger(revision) || revision < 1)
+        throw Error('Read the current app revision.');
+    if (files[path] !== undefined)
+        throw Error('Definition path already exists; promotion never overwrites files.');
+    const resolved = (0, app_composition_1.resolveAppNode)(app, { ...node, bindings: undefined }, files, app.state, (0, app_composition_1.appQueries)(app, files, app.state), undefined, true);
+    if (!resolved.type.startsWith('ui.'))
+        throw Error('Promote native app components; JSX library definitions retain their existing library editor.');
+    const definition = {
+        schemaVersion: 1,
+        kind: 'mindspace-app-component',
+        id,
+        name,
+        version: 1,
+        disabled: false,
+        previous: [],
+        definition: {
+            base: resolved.type,
+            props: resolved.props,
+            ...(resolved.recordLayout ? { recordLayout: resolved.recordLayout } : {}),
+            ...(resolved.source !== undefined ? { presentation: resolved.source } : {}),
+        },
+    };
+    const prepared = prepareAppDefinition(source, files, path, JSON.stringify(definition));
+    const next = (0, app_composition_1.updateAppNode)(app, nodeId, (n) => {
+        n.component = 'preset:' + id;
+        delete n.props;
+        delete n.presentation;
+        delete n.recordLayout;
+        delete n.release;
+    });
+    const nextFiles = { ...files, [path]: prepared.operations[0].text };
+    (0, app_composition_1.validateAppComposition)(JSON.stringify(next), nextFiles);
+    const operations = [
+        ...prepared.operations,
+        {
+            kind: 'update',
+            path: 'Mindspace.app.json',
+            text: JSON.stringify(next, null, 2),
+            expectedRevision: revision,
+        },
+    ];
+    budget(operations);
+    return {
+        operations,
+        definition: prepared.definition,
+        dependencies: prepared.dependencies,
+        retained: { node: nodeId, bindings: node.bindings ?? {}, slots: Object.keys(node.slots ?? {}) },
+    };
+}
+
+},
 "./app-action-sequence":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -1999,6 +2320,7 @@ exports.createAppResolver = createAppResolver;
 exports.validateAppComposition = validateAppComposition;
 exports.updateAppNode = updateAppNode;
 exports.compositionStarter = compositionStarter;
+const app_definition_1 = require("./app-definition");
 const app_record_layout_1 = require("./app-record-layout");
 const app_file_policy_1 = require("./app-file-policy");
 const database_1 = require("./database");
@@ -2189,11 +2511,12 @@ function parseAppComposition(source) {
         if (typeof id !== 'string' ||
             !(Object.hasOwn(exports.APP_COMPONENTS, id) ||
                 Object.hasOwn(a.variants, id) ||
-                (id.startsWith('library:') && safe(id.slice(8)))))
+                (id.startsWith('library:') && safe(id.slice(8))) ||
+                (id.startsWith('preset:') && safe(id.slice(7)))))
             throw Error('Unknown component: ' + id);
     };
     for (const [id, v] of Object.entries(a.variants)) {
-        if (id.startsWith('ui.') || id.startsWith('library:') || !object(v))
+        if (id.startsWith('ui.') || id.startsWith('library:') || id.startsWith('preset:') || !object(v))
             throw Error('Invalid variant identity.');
         reference(v.base);
         props(v.props);
@@ -2543,7 +2866,7 @@ function appQueries(app, files, state, record) {
         ];
     }));
 }
-function resolveAppNode(app, node, files, state, queries, getRegistry, definitionOnly = false) {
+function resolveAppNode(app, node, files, state, queries, getRegistry, definitionOnly = false, getDefinitions) {
     const chain = [];
     let type = node.component;
     while (Object.hasOwn(app.variants, type)) {
@@ -2553,10 +2876,30 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         chain.unshift(v);
         type = v.base;
     }
-    const overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
-    const presentation = node.presentation ??
+    let overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
+    let presentation = node.presentation ??
         [...chain].reverse().find((v) => v.presentation !== undefined)?.presentation;
     const release = node.release ?? [...chain].reverse().find((v) => v.release !== undefined)?.release;
+    let presetLayout;
+    const preset = type.startsWith('preset:');
+    if (preset) {
+        const entry = (getDefinitions?.() ?? (0, app_definition_1.appDefinitionRegistry)(files)).definitions[type.slice(7)];
+        if (!entry)
+            throw Error('App component is missing, invalid or has duplicate identity: ' + type);
+        const d = entry.definition;
+        if (d.disabled)
+            throw Error('App component is disabled.');
+        const selected = release === undefined || release === d.version
+            ? d
+            : d.previous.find((v) => v.version === release);
+        if (!selected)
+            throw Error('Pinned app component release is unavailable.');
+        const spec = selected.definition;
+        type = spec.base;
+        overrides = Object.assign({}, spec.props ?? {}, overrides);
+        presentation = presentation ?? spec.presentation;
+        presetLayout = spec.recordLayout;
+    }
     let schema, source;
     if (type.startsWith('library:')) {
         const id = type.slice(8), registry = getRegistry?.() ?? (0, component_library_1.componentRegistry)(files), entry = registry.definitions[id];
@@ -2579,8 +2922,8 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         if (!catalog)
             throw Error('Component unavailable: ' + type);
         schema = catalog.props;
-        if (release !== undefined)
-            throw Error('Release pins apply to library components only.');
+        if (release !== undefined && !preset)
+            throw Error('Release pins apply to reusable components only.');
     }
     const values = Object.fromEntries(Object.entries(schema).map(([k, p]) => [k, p.default]));
     for (const [key, v] of Object.entries(overrides)) {
@@ -2686,7 +3029,8 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
             throw Error('Table columns must reference native query properties.');
     }
     const recordLayout = node.recordLayout ??
-        [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout;
+        [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout ??
+        presetLayout;
     if (recordLayout !== undefined) {
         (0, app_record_layout_1.parseRecordLayout)(recordLayout);
         if (!exports.APP_COMPONENTS[type]?.recordLayout)
@@ -2736,11 +3080,12 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
 }
 function createAppResolver(app, files, state, queries) {
     let registry;
+    let definitions;
     return (node, definitionOnly = false) => resolveAppNode(app, node, files, state, queries, () => {
         if (!registry)
             registry = (0, component_library_1.componentRegistry)(files);
         return registry;
-    }, definitionOnly);
+    }, definitionOnly, () => (definitions ??= (0, app_definition_1.appDefinitionRegistry)(files)));
 }
 function validateAppComposition(source, files = {}) {
     const app = parseAppComposition(source), queries = appQueries(app, files, app.state);
@@ -7938,4 +8283,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
