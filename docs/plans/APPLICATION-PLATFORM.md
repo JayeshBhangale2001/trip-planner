@@ -59,7 +59,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 ### AP3 — reusable definition authoring
 
 - [x] Promote a variant/instance customization into a separate reusable native definition; version dependencies and schema evolution.
-- Visual component/slot insertion, arrangement and responsive layout controls; keyboard alternatives to drag/drop.
+- [x] Visual native component/slot insertion, arrangement and responsive container layout controls with keyboard/touch move buttons.
 - Arbitrary repeated row component trees, extending the trusted native field slots delivered in AP2.
 - Style-token overrides, configurable presets, dependency inspection and publish previews.
 - Multiple app launchers per vault and embedded app compositions.
@@ -144,3 +144,11 @@ Two independent experiences must eventually be authored through the same contrac
 - The desktop/mobile builder provides promotion, definition JSON editing, preset selection and release pins. Three read/prepare-only MCP tools share HTTP/engine validation and writer/account command boundaries. See [usage and format](../APP-COMPONENT-DEFINITIONS.md).
 - **Next slice:** visual native component insertion and arrangement, with catalog/slot restrictions, stable IDs, keyboard reorder/remove, responsive column controls, and existing Apply/Publish/undo/MCP parity. Then arbitrary repeated row trees and style-token authoring; multi-launcher embedding follows. Full executable JSX requires isolation first.
 - This completes the first AP3 bullet for native components. AP3 visual authoring and AP4–AP5 remain; no production Gym rewrite is claimed by this slice.
+
+## Progress — AP3 visual native structure authoring
+
+- PR #54 merged (`14831c5`) after 737 frontend tests, 176 backend tests, all 210 production-browser scenarios and Android APK workflow 139 passed.
+- Native structure authoring adds a keyboard/touch outline, typed catalog/variant/preset insertion, supported destination slots, sibling/cross-screen moves, confirmed subtree removal and responsive grid/stack controls. Stable identities, native data actions, inherited defaults and local overrides remain intact. Structural changes preview locally and publish through existing revision/receipt/undo contracts.
+- `prepare_app_structure` and its HTTP preparation endpoint use the same pure editor as the UI. No rendering or preparation executes actions or writes records. Root/cycle/identity/slot/reference/binding guards and account/writer boundaries remain enforced. See [usage and payloads](../connected-documents/APP-STRUCTURE.md).
+- **Next:** bounded arbitrary repeated row component trees, extending AP2's trusted field layouts. Define row-scoped read bindings, permitted native components/slots, stable identity, paging, validation and draft/action boundaries before adding the visual row editor. Then style-token authoring and publish/dependency previews, followed by multiple launchers/embedded compositions. AP4 real applications and AP5 hardening remain planned.
+- This completes native component-tree/container authoring; record field-section JSON editing remains available. Drag/drop, arbitrary row children, full executable JSX and durable cross-reload designer drafts are not claimed here.

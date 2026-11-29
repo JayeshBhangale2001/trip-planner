@@ -101,7 +101,10 @@ export const APP_COMPONENTS: Record<
   },
   'ui.grid': {
     label: 'Responsive grid',
-    props: { columns: { type: 'number', default: 2 } },
+    props: {
+      columns: { type: 'number', default: 2 },
+      mobileColumns: { type: 'number', default: 1 },
+    },
     slots: ['content'],
   },
   'ui.card': { label: 'Card', props: {}, slots: ['content'] },
@@ -833,6 +836,13 @@ export function resolveAppNode(
       Number(values['columns']) > 4)
   )
     throw Error('Grid supports 1–4 columns.');
+  if (
+    type === 'ui.grid' &&
+    (!Number.isInteger(values['mobileColumns']) ||
+      Number(values['mobileColumns']) < 1 ||
+      Number(values['mobileColumns']) > 2)
+  )
+    throw Error('Mobile grid supports 1–2 columns.');
   if (type === 'ui.stack' && (Number(values['gap']) < 0 || Number(values['gap']) > 64))
     throw Error('Stack gap must be 0–64.');
   if (type === 'ui.heading' && ![1, 2, 3].includes(Number(values['level'])))
