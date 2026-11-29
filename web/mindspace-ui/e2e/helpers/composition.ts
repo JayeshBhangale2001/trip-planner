@@ -1,3 +1,7 @@
+import {
+  prepareAppDefinition,
+  promoteAppDefinition,
+} from '../../src/app/mindspace/lib/app-definition-authoring';
 import { prepareAppRecordSequence } from '../../src/app/mindspace/lib/app-action-sequence';
 import { createHash } from 'node:crypto';
 import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/app-records';
@@ -171,6 +175,42 @@ export async function setup(
         return route.fulfill({ status: 409, json: { title: (e as Error).message } });
       }
     }
+    if (p === '/api/apps/components/prepare' || p === '/api/apps/components/promote') {
+      const b = req.postDataJSON();
+      try {
+        if (viewer) throw Error('Read-only');
+        if (b.appRevision !== revisions.get('Mindspace.app.json'))
+          throw Error('App changed. Reload before publishing.');
+        const current = files.get('Mindspace.app.json')!;
+        const sources = Object.fromEntries(files);
+        if (p.endsWith('/promote'))
+          return route.fulfill({
+            json: promoteAppDefinition(
+              current,
+              sources,
+              b.appRevision,
+              b.node,
+              b.path,
+              b.id,
+              b.name,
+            ),
+          });
+        if (files.has(b.path) && revisions.get(b.path) !== b.expectedRevision)
+          throw Error('Definition changed. Reload before publishing.');
+        return route.fulfill({
+          json: prepareAppDefinition(
+            current,
+            sources,
+            b.path,
+            b.source,
+            b.expectedRevision,
+            b.appRevision,
+          ),
+        });
+      } catch (e) {
+        return route.fulfill({ status: 409, json: { title: (e as Error).message } });
+      }
+    }
     if (p === '/api/apps/composition/prepare') {
       const b = req.postDataJSON();
       if (revisions.get('Mindspace.app.json') !== b.expectedRevision)
@@ -197,7 +237,16 @@ export async function setup(
         r = receipts.get(key)!;
       if ([...r.after].some(([path, rev]) => revisions.get(path) !== rev))
         return route.fulfill({ status: 409, json: { title: 'A newer edit prevents undo.' } });
-      for (const [path, text] of r.before) if (text !== undefined) save(path, text);
+      for (const [path, text] of r.before) {
+        if (text !== undefined) save(path, text);
+        else {
+          files.delete(path);
+          revisions.delete(path);
+          cursor++;
+          pending.push({ path, deleted: true, revision: cursor });
+          writes.push(path);
+        }
+      }
       return route.fulfill({ json: { key: 'undo-' + key } });
     }
     if (p === '/api/vault/commands' && req.method() === 'POST') {

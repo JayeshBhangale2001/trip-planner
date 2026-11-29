@@ -111,6 +111,25 @@ export class AppCompositionService {
       this.preparing.set(false);
     }
   }
+  async authorDefinition(endpoint: 'prepare' | 'promote', body: Record<string, unknown>) {
+    if (this.preparing() || this.commands.busy() || this.commands.pending())
+      throw Error('Resolve the current command first.');
+    this.preparing.set(true);
+    const context = this.vault.contextId(),
+      account = this.auth.contextId();
+    try {
+      const result = await this.api.content<{
+        operations: { kind: string; path: string; text: string; expectedRevision?: number }[];
+      }>('apps/components/' + endpoint, { ...body, vault: this.vault.name() });
+      if (context !== this.vault.contextId() || account !== this.auth.contextId())
+        throw Error('Account or vault changed.');
+      if (!result.operations.length || result.operations.some((op) => this.vault.dirty(op.path)))
+        throw Error('Resolve affected app/definition file drafts first.');
+      await this.commands.run(result.operations);
+    } finally {
+      this.preparing.set(false);
+    }
+  }
   async publish(source: string, revision: number) {
     if (this.preparing() || this.commands.busy()) throw Error('A publication is already running.');
     this.preparing.set(true);
