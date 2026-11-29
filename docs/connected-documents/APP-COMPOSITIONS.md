@@ -178,3 +178,32 @@ Visual mode provides headings, bold/italic, bullets, ordered/check lists, quotes
 App collections/tables/details render Markdown without fetching images or mounting HTML/React/formulas. Raw HTML displays as text, image syntax displays alt text, tasks are noninteractive glyphs, and code/diagrams stay code. Safe external links open on click with opener isolation. Available vault-relative links use the host's existing dirty-navigation guard; missing destinations show a hint. Editor previews do not navigate to vault files. Heading links are reserved for a later extension. Native database grids retain their ordinary string-cell editor in this slice.
 
 MCP uses the same native property metadata and exact string values. `query_app_records` returns both; `prepare_app_record_action` validates declared fields and prepares the usual revision-checked operation. Submit/retry/undo through the command tools as before. No additional tool or alternate storage model is required.
+
+## Native record sections and field slots
+
+`ui.record-form`, `ui.records`, `ui.record-table` and `ui.record-detail` accept `recordLayout` on a node or variant, outside `props`:
+
+```json
+{
+  "columns": 2,
+  "sections": [
+    {
+      "id": "essentials",
+      "title": "About this record",
+      "description": "Arrange native fields for the task at hand.",
+      "fields": [
+        { "property": "name", "label": "Entry title", "help": "Use a clear description.", "span": 2 },
+        { "property": "amount" }
+      ]
+    }
+  ]
+}
+```
+
+This example is a view layout, or a form whose save action declares exactly `name` and `amount`. Forms must include **every declared action field exactly once**, including optional fields; unknown/non-action fields fail validation. Layout order and aliases do not change action field IDs, required/range/file/relation rules, defaults or stored values. Errors continue to identify the native property name. Views may select a subset and show native calculated values. Native rich/file/relation renderers remain in use.
+
+Limits: 1–3 columns, 1–10 uniquely identified sections, and 1–30 distinct property slots in total. Titles/labels are at most 100 characters; descriptions/help are at most 500. A label cannot be blank. A slot span is 1..columns and defaults to one. Field grids and spans collapse to one column below 768px. Tables flatten slot order into columns and render section titles/descriptions as grouped headers, with labels/help on individual headers; they retain horizontal scrolling. Use either table `fields` or `recordLayout`, never both. Existing record headers and edit/delete actions remain outside the field slots.
+
+An instance layout replaces the complete inherited layout. Clearing it reveals the nearest variant's layout. **Record layout (JSON)** in the inspector edits the local override; Apply validates, Publish commits explicitly, and **Reset properties and JSX** also removes the local layout. Variants must declare a native query/action when defining a layout so referenced property IDs can be validated. A replacing JSX presentation and a native layout cannot be combined on the same resolved node. Arbitrary repeated component trees and drag/drop layout authoring remain future builder work.
+
+MCP discovers the layout contract in `get_app_component_catalog`, reads it with `read_app_composition`, validates/prepares with `prepare_app_composition`, then publishes/retries/undoes through the normal command tools. These operations share the UI parser. Layout publication writes only `Mindspace.app.json`; record actions retain their independent native database commands, revisions, drafts and permissions. No migration or automatic template/vault rewrite runs.

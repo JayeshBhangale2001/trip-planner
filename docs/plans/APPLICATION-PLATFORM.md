@@ -53,13 +53,14 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Relation-aware form controls with scoped search, native IDs and readable labels.
 - [x] Native file fields: scoped selection, explicit upload/download and path-array drafts.
 - [x] Rich-field editor support: opt-in Markdown text, reusable React editor, inert saved previews and MCP parity.
-- [ ] Configurable data-row/field slots and layouts.
+- [x] Configurable native row/field slots and layouts: sections, order, aliases/help, spans and responsive columns across forms/lists/tables/details.
 - [ ] Broader multi-step action composition.
 
 ### AP3 — reusable definition authoring
 
 - Promote a variant/instance customization into a separate reusable definition; version dependencies and schema evolution.
 - Visual component/slot insertion, arrangement and responsive layout controls; keyboard alternatives to drag/drop.
+- Arbitrary repeated row component trees, extending the trusted native field slots delivered in AP2.
 - Style-token overrides, configurable presets, dependency inspection and publish previews.
 - Multiple app launchers per vault and embedded app compositions.
 - Full JSX runtime only after capability isolation, execution limits, failure recovery and account/vault boundary tests are satisfied.
@@ -123,3 +124,9 @@ Two independent experiences must eventually be authored through the same contrac
 - Rich field slice: optional native `contentFormat: "markdown"` text metadata; shared React visual/source/preview field; exact source strings and advanced-syntax fallback; inert rich collection/detail rendering. Existing native query/record/MCP commands, permissions, drafts, revision checks and undo remain the storage path.
 - Next: configurable data-row/field slots and layouts, followed by broader multi-step action composition. AP3–AP5 remain planned; this does not claim a full visual application builder or full JSX runtime.
 - Rich slice local verification: 664 frontend tests, 160 backend tests, the full 178-scenario production-browser suite, and all 10 final rich-field scenarios against the final production build at desktop/360×800 passed. Shared-engine synchronization, production build and diagram converter also passed. Coverage includes exact Markdown/source round trips, required/length validation, inert preview/media suppression, rich collections/details, native replay/undo, scoped draft recovery/stale revisions, reader controls, MCP/HTTP parity and vault-relative links (including filenames with spaces). Android CI is recorded on the rich-fields PR.
+
+
+- PR #51 merged (`34d13f1`) after 664 frontend tests, 160 backend tests, all 180 desktop/mobile browser scenarios and Android APK CI passed.
+- Native record layout slice: shared declarative sections/property slots, full-action form coverage, native value previews, grouped table headers and responsive columns/spans. Layouts inherit through variants with independent per-instance overrides and explicit inspector publication/reset. MCP discovers limits and uses the same read/prepare/command contracts. Existing layouts and native data remain supported.
+- Next AP2 item: broader multi-step action composition. AP3–AP5 remain planned; drag/drop and arbitrary repeated row component trees are not part of the native field-slot slice.
+- Layout slice local verification: 691 frontend tests, 164 backend tests, all 10 focused desktop/360×800 layout scenarios, production build/shared-engine check and diagram converter passed. Coverage includes strict metadata/source validation, inheritance and independent reset, required/native action coverage, grouped headers/calculated values/rich previews, relation/file controls, source-only publication/replay/undo, scoped draft recovery/stale data and MCP/HTTP/reader/account parity. Full production-browser and Android CI results are recorded on the layout PR.

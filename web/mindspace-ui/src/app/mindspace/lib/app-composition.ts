@@ -1,3 +1,9 @@
+import {
+  parseRecordLayout,
+  validateRecordLayout,
+  RECORD_LAYOUT_CONTRACT,
+  type RecordLayout,
+} from './app-record-layout';
 import { fileRule } from './app-file-policy';
 import { parseDatabase, safeVaultPath, databaseEvaluator, type Database } from './database';
 import { componentRegistry, type ComponentRelease } from './component-library';
@@ -11,12 +17,14 @@ export interface AppNode {
   props?: Record<string, AppValue>;
   bindings?: Record<string, AppBinding>;
   slots?: Record<string, AppNode[]>;
+  recordLayout?: RecordLayout;
   presentation?: string;
   release?: number;
 }
 export interface AppVariant {
   base: string;
   props?: Record<string, AppValue>;
+  recordLayout?: RecordLayout;
   presentation?: string;
   release?: number;
 }
@@ -62,7 +70,12 @@ interface Prop {
 }
 export const APP_COMPONENTS: Record<
   string,
-  { label: string; props: Record<string, Prop>; slots: string[] }
+  {
+    label: string;
+    props: Record<string, Prop>;
+    slots: string[];
+    recordLayout?: typeof RECORD_LAYOUT_CONTRACT;
+  }
 > = {
   'ui.stack': {
     label: 'Stack',
@@ -127,6 +140,7 @@ export const APP_COMPONENTS: Record<
     label: 'Record detail',
     props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
     slots: [],
+    recordLayout: RECORD_LAYOUT_CONTRACT,
   },
   'ui.record-table': {
     label: 'Record table',
@@ -139,11 +153,13 @@ export const APP_COMPONENTS: Record<
       empty: { type: 'text', default: 'No records yet.' },
     },
     slots: [],
+    recordLayout: RECORD_LAYOUT_CONTRACT,
   },
   'ui.record-form': {
     label: 'Record form',
     props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
     slots: [],
+    recordLayout: RECORD_LAYOUT_CONTRACT,
   },
   'ui.records': {
     label: 'Record list',
@@ -155,6 +171,7 @@ export const APP_COMPONENTS: Record<
       empty: { type: 'text', default: 'No records yet.' },
     },
     slots: [],
+    recordLayout: RECORD_LAYOUT_CONTRACT,
   },
   'ui.divider': { label: 'Divider', props: {}, slots: [] },
 };
@@ -269,6 +286,7 @@ export function parseAppComposition(source: string): AppComposition {
       throw Error('Invalid variant identity.');
     reference(v.base);
     props(v.props);
+    if (v.recordLayout !== undefined) parseRecordLayout(v.recordLayout);
     if (v.presentation !== undefined) parseComponentTemplate(v.presentation);
     if (v.release !== undefined && (!Number.isInteger(v.release) || v.release < 1))
       throw Error('Invalid component release.');
@@ -292,6 +310,7 @@ export function parseAppComposition(source: string): AppComposition {
     nodeIds.add(n.id);
     reference(n.component);
     props(n.props);
+    if (n.recordLayout !== undefined) parseRecordLayout(n.recordLayout);
     if (n.release !== undefined && (!Number.isInteger(n.release) || n.release < 1))
       throw Error('Invalid component release.');
     if (n.presentation !== undefined) {
@@ -587,6 +606,7 @@ export interface ResolvedAppNode {
   props: Record<string, AppValue>;
   source?: string;
   slots: Record<string, AppNode[]>;
+  recordLayout?: RecordLayout;
 }
 export function resolveAppNode(
   app: AppComposition,
@@ -754,6 +774,27 @@ export function resolveAppNode(
     )
       throw Error('Table columns must reference native query properties.');
   }
+  const recordLayout =
+    node.recordLayout ??
+    [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout;
+  if (recordLayout !== undefined) {
+    parseRecordLayout(recordLayout);
+    if (!APP_COMPONENTS[type]?.recordLayout)
+      throw Error('Record layouts apply only to native record forms and views.');
+    if (presentation !== undefined || source !== undefined)
+      throw Error('Choose a native record layout or a JSX presentation.');
+    const action = type === 'ui.record-form' ? app.actions[String(values['action'])] : undefined;
+    const queryId = action?.kind === 'save-record' ? action.query : String(values['query']);
+    const query = queries[queryId];
+    if (!query) throw Error('Record layout needs a declared native query.');
+    if (type === 'ui.record-table' && values['fields'])
+      throw Error('Use recordLayout or table fields, not both.');
+    validateRecordLayout(
+      recordLayout,
+      query.properties.map((p) => p.id),
+      action?.kind === 'save-record' ? action.fields.map((f) => f.property) : undefined,
+    );
+  }
   for (const key of Object.keys(node.slots ?? {}))
     if (!APP_COMPONENTS[type]?.slots.includes(key))
       throw Error('Unsupported component slot: ' + key);
@@ -781,7 +822,13 @@ export function resolveAppNode(
     };
     walk(parseComponentTemplate(source));
   }
-  return { type, props: values, source, slots: node.slots ?? {} };
+  return {
+    type,
+    props: values,
+    source,
+    slots: node.slots ?? {},
+    ...(recordLayout ? { recordLayout } : {}),
+  };
 }
 export function createAppResolver(
   app: AppComposition,
