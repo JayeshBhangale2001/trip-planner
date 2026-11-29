@@ -1,3 +1,4 @@
+import { richHasContent } from './app-rich-text';
 import { fileAllowed, appFilePath, type AppFileInfo } from './app-file-policy';
 import { parseDatabase, serializeDatabase, type DbProperty, type DbRow } from './database';
 import {
@@ -115,7 +116,7 @@ export function recordValues(
     }
     if (
       (f.required || p.type === 'title') &&
-      (v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length))
+      (v === null || (typeof v === 'string' && (!v.trim() || (p.contentFormat === 'markdown' && !richHasContent(v)))) || (Array.isArray(v) && !v.length))
     )
       throw Error(p.name + ' is required.');
     values[p.id] = v;

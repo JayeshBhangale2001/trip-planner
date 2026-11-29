@@ -168,3 +168,13 @@ Record save, replay and undo only modify the source database. Cancelling the for
 Web downloads use the normal download flow; Capacitor uses the existing native export/share sheet. Context checks prevent an account/vault switch from exporting a stale response or attaching an upload to another form. These controls apply to trusted native components; custom JSX does not receive upload bytes or unrestricted file callbacks. No production data or existing app version is migrated.
 
 Typed moves rewrite configured file folders and native files arrays in current and recoverable database rows, preserving unrelated literal content. Individual files moved outside the configured folder can still require an intentional field-policy update before another form save.
+
+## Native rich text properties
+
+Set a native text property to `{"id":"notes","name":"Notes","type":"text","contentFormat":"markdown"}`. The database property settings offer the same **Text format → Markdown (rich app field)** choice. A normal save action field `{ "property": "notes", "required": true }` then mounts the shared React rich field. Existing plain text fields are unchanged.
+
+Visual mode provides headings, bold/italic, bullets, ordered/check lists, quotes, code and local undo/redo. Source edits the literal Markdown; Preview renders an inert subset. Advanced syntax falls back to Source to avoid losing its original representation. Mode changes do not update the record. Actual visual edits may normalize Markdown formatting. Values remain strings (maximum 10,000 characters); required rich values cannot contain only blank formatting. Over-limit source remains recoverable and cannot be saved until shortened.
+
+App collections/tables/details render Markdown without fetching images or mounting HTML/React/formulas. Raw HTML displays as text, image syntax displays alt text, tasks are noninteractive glyphs, and code/diagrams stay code. Safe external links open on click with opener isolation. Available vault-relative links use the host's existing dirty-navigation guard; missing destinations show a hint. Editor previews do not navigate to vault files. Heading links are reserved for a later extension. Native database grids retain their ordinary string-cell editor in this slice.
+
+MCP uses the same native property metadata and exact string values. `query_app_records` returns both; `prepare_app_record_action` validates declared fields and prepares the usual revision-checked operation. Submit/retry/undo through the command tools as before. No additional tool or alternate storage model is required.

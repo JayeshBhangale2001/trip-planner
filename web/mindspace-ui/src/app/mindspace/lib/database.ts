@@ -26,6 +26,7 @@ export interface DbProperty {
   id: string;
   name: string;
   type: PropertyType;
+  contentFormat?: 'markdown';
   options?: string[];
   formula?: string;
   database?: string;
@@ -187,6 +188,7 @@ export function parseDatabase(source: string): Database {
       (p) =>
         typeof p.name !== 'string' ||
         !PROPERTY_TYPES.includes(p.type) ||
+        (p.contentFormat !== undefined && (p.type !== 'text' || p.contentFormat !== 'markdown')) ||
         (p.options !== undefined &&
           (!Array.isArray(p.options) || p.options.some((o) => typeof o !== 'string'))),
     )

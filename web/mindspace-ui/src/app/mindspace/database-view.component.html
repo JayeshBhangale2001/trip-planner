@@ -673,6 +673,12 @@
               }
             </select></label
           >
+          @if (propertyType() === 'text') {
+            <label>Text format<select name="contentFormat" aria-label="Text format" [disabled]="blocked()">
+              <option value="" [selected]="!property()?.contentFormat">Plain text</option>
+              <option value="markdown" [selected]="property()?.contentFormat === 'markdown'">Markdown (rich app field)</option>
+            </select></label>
+          }
           @if (['select', 'status', 'multi-select'].includes(propertyType())) {
             <label
               >Options (comma separated)<input

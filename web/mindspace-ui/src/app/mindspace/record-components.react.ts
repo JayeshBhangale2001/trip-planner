@@ -1,3 +1,4 @@
+import { RichField, RichValue } from './rich-field.react';
 import { FileField, FileLinks } from './file-field.react';
 import type { AppFileInfo } from './lib/app-file-policy';
 import { RelationField } from './relation-field.react';
@@ -246,6 +247,15 @@ export function RecordForm(p: RecordFormProps) {
           name: f.property,
           'aria-label': property.name,
         };
+        if (property.type === 'text' && property.contentFormat === 'markdown')
+          return h(RichField, {
+            key: JSON.stringify([f.property, identity.current]),
+            label: property.name,
+            value: text(value),
+            required: f.required,
+            disabled: p.disabled || recoveryBlocked,
+            change: (v: string) => change(f.property, v),
+          });
         if (property.type === 'files')
           return h(FileField, {
             key: JSON.stringify([f.property, identity.current]),
@@ -385,7 +395,10 @@ export function RecordCollection(p: {
   title: string;
   empty: string;
   disabled: boolean;
-  format?: (key: string, value: unknown) => string;
+  format?: (key: string, value: unknown) => React.ReactNode;
+  open?: (path: string) => void;
+  paths?: readonly string[];
+  sourcePath?: string;
   download?: (path: string) => Promise<void>;
   edit?: (id: string) => void;
   remove?: (id: string) => void;
@@ -393,9 +406,11 @@ export function RecordCollection(p: {
   const value = (key: string, v: unknown): React.ReactNode =>
     p.download && p.query.properties.find((f) => f.id === key)?.type === 'files'
       ? h(FileLinks, { value: v, download: p.download })
-      : p.format
-        ? p.format(key, v)
-        : text(v);
+      : p.query.properties.find((f) => f.id === key)?.contentFormat === 'markdown'
+        ? h(RichValue, { value: v, open: p.open, files: p.paths, sourcePath: p.sourcePath })
+        : p.format
+          ? p.format(key, v)
+          : text(v);
   const buttons = (id: string) =>
     h(
       'div',

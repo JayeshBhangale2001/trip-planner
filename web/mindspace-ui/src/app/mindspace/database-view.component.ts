@@ -775,6 +775,7 @@ export class DatabaseViewComponent {
         id: id || uid(),
         name,
         type: existing?.type ?? (data.get('type') as PropertyType),
+        contentFormat: (existing?.type ?? data.get('type')) === 'text' && data.get('contentFormat') === 'markdown' ? 'markdown' : undefined,
         options: String(data.get('options') ?? '')
           .split(',')
           .map((x) => x.trim())
