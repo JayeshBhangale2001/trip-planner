@@ -1154,6 +1154,81 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-action-sequence":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.companionRecordId = companionRecordId;
+exports.prepareAppRecordSequence = prepareAppRecordSequence;
+const app_composition_1 = require("./app-composition");
+const app_records_1 = require("./app-records");
+const database_1 = require("./database");
+/** Length-prefixed namespace avoids collisions between actions and dotted native IDs. */
+function companionRecordId(action, id, step) {
+    const result = action.length + '-' + action + '.' + id.length + '-' + id + '.' + step;
+    if (result.length > 100)
+        throw Error('Use shorter action, record or step IDs (combined companion ID limit 100).');
+    return result;
+}
+/** Prepare only. All database operations are committed together by the existing command service. */
+function prepareAppRecordSequence(source, files, revisions, change, now, assets = []) {
+    const app = (0, app_composition_1.validateAppComposition)(source, files), action = app.actions[change.action];
+    if (!action)
+        throw Error('Unknown app action.');
+    const state = (0, app_composition_1.appState)(app, change.state);
+    if (['sequence', 'navigate', 'set-state'].includes(action.kind))
+        return { operations: [], effects: (0, app_composition_1.appActionEffects)(app, change.action, state) };
+    const staged = { ...files }, operations = new Map();
+    const prepare = (input) => {
+        const definition = app.actions[input.action];
+        if (definition.kind !== 'save-record' && definition.kind !== 'delete-record')
+            throw Error('Record action required.');
+        const path = app.queries[definition.query].path, revision = revisions[path];
+        const op = (0, app_records_1.prepareAppRecord)(source, staged, revision, { ...input, state }, now, assets, true);
+        staged[path] = op.text;
+        operations.set(path, op);
+        return op;
+    };
+    const primary = prepare(change);
+    if (action.kind === 'save-record' && action.steps?.length) {
+        const input = (0, database_1.parseDatabase)(primary.text).rows.find((r) => r.id === change.id).values;
+        for (const step of action.steps) {
+            if (step.when === 'create' && change.mode !== 'create')
+                continue;
+            const target = app.actions[step.action];
+            if (target.kind !== 'save-record')
+                throw Error('Companion save action required.');
+            const id = companionRecordId(change.action, change.id, step.id);
+            const path = app.queries[target.query].path, exists = (0, database_1.parseDatabase)(staged[path]).rows.some((r) => r.id === id);
+            const values = Object.fromEntries(Object.entries(step.values).map(([property, b]) => [
+                property,
+                'input' in b
+                    ? input[b.input]
+                    : 'state' in b
+                        ? state[b.state]
+                        : 'record' in b
+                            ? b.record === 'id'
+                                ? change.id
+                                : [change.id]
+                            : b.value,
+            ]));
+            prepare({ action: step.action, id, mode: exists ? 'update' : 'create', values, state });
+        }
+    }
+    let bytes = 0;
+    for (const op of operations.values())
+        for (const char of op.text) {
+            const cp = char.codePointAt(0);
+            bytes += cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
+        }
+    if (bytes > 1500000)
+        throw Error('Combined sequence exceeds the 1.5 MB command limit.');
+    const effects = action.kind === 'save-record' && action.onSuccess
+        ? (0, app_composition_1.appActionEffects)(app, action.onSuccess, state)
+        : { state };
+    return { operations: [...operations.values()], effects };
+}
+
+},
 "./app-record-layout":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -1497,7 +1572,10 @@ function recordValues(properties, fields, input, context) {
             }
         }
         if ((f.required || p.type === 'title') &&
-            (v === null || (typeof v === 'string' && (!v.trim() || (p.contentFormat === 'markdown' && !(0, app_rich_text_1.richHasContent)(v)))) || (Array.isArray(v) && !v.length)))
+            (v === null ||
+                (typeof v === 'string' &&
+                    (!v.trim() || (p.contentFormat === 'markdown' && !(0, app_rich_text_1.richHasContent)(v)))) ||
+                (Array.isArray(v) && !v.length)))
             throw Error(p.name + ' is required.');
         values[p.id] = v;
     }
@@ -1518,8 +1596,10 @@ function recordActionContext(app, actionId, files, state) {
         throw Error('Record database exceeds 10,000 rows.');
     return { action, q, db, state: context };
 }
-function prepareAppRecord(source, files, revision, change, now, assets = []) {
+function prepareAppRecord(source, files, revision, change, now, assets = [], sequence = false) {
     const app = (0, app_composition_1.validateAppComposition)(source, files), { action, q, db, state } = recordActionContext(app, change.action, files, change.state);
+    if (action.kind === 'save-record' && action.steps?.length && !sequence)
+        throw Error('Use prepare_app_record_sequence for this multi-record action.');
     if (!Number.isInteger(revision) || revision < 1 || !Number.isFinite(Date.parse(now)))
         throw Error('Read the current revision before saving.');
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(change.id) ||
@@ -1909,6 +1989,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.APP_COMPONENTS = void 0;
 exports.isCompositionSource = isCompositionSource;
 exports.parseAppComposition = parseAppComposition;
+exports.appActionEffects = appActionEffects;
 exports.appState = appState;
 exports.updateAppState = updateAppState;
 exports.queryAppRecords = queryAppRecords;
@@ -2196,7 +2277,7 @@ function parseAppComposition(source) {
                 (!Object.hasOwn(a.state, action.state) ||
                     !scalar(action.value) ||
                     typeof action.value !== typeof a.state[action.state])) ||
-            !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind))
+            !['navigate', 'set-state', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
         if (action.kind === 'set-state' &&
             Object.values(a.queries).some((q) => q.pageState === action.state) &&
@@ -2230,7 +2311,99 @@ function parseAppComposition(source) {
             }
         }
     }
+    for (const [id, action] of Object.entries(a.actions)) {
+        const metadata = action;
+        if (action.kind !== 'save-record' &&
+            (metadata['steps'] !== undefined || metadata['onSuccess'] !== undefined))
+            throw Error('Record follow-ups apply only to save-record actions.');
+        if (action.kind !== 'sequence' && metadata['actions'] !== undefined)
+            throw Error('Use kind=sequence for UI action lists.');
+        if (action.kind === 'sequence')
+            uiActionLeaves(a, id);
+        if (action.kind !== 'save-record')
+            continue;
+        if (action.onSuccess !== undefined)
+            uiActionLeaves(a, action.onSuccess);
+        if (action.steps === undefined)
+            continue;
+        if (!Array.isArray(action.steps) || !action.steps.length || action.steps.length > 8)
+            throw Error('Record sequences need 1–8 companion steps.');
+        const ids = new Set();
+        for (const step of action.steps) {
+            if (!object(step) ||
+                !safe(step.id) ||
+                ids.has(step.id) ||
+                !safe(step.action) ||
+                (step.when !== undefined && !['save', 'create'].includes(step.when)))
+                throw Error('Invalid or duplicate record sequence step.');
+            ids.add(step.id);
+            const target = a.actions[step.action];
+            if (!target ||
+                target.kind !== 'save-record' ||
+                target.steps !== undefined ||
+                target.onSuccess !== undefined)
+                throw Error('Companion steps must reference leaf save-record actions.');
+            if (!object(step.values) ||
+                Object.keys(step.values).length !== target.fields.length ||
+                target.fields.some((f) => !Object.hasOwn(step.values, f.property)))
+                throw Error('Map every companion action field exactly once.');
+            for (const binding of Object.values(step.values)) {
+                if (!object(binding) ||
+                    Object.keys(binding).length !== 1 ||
+                    ('input' in binding
+                        ? typeof binding.input !== 'string' ||
+                            !action.fields.some((f) => f.property === binding.input)
+                        : 'state' in binding
+                            ? typeof binding.state !== 'string' || !Object.hasOwn(a.state, binding.state)
+                            : 'record' in binding
+                                ? !['id', 'relation'].includes(String(binding.record))
+                                : 'value' in binding
+                                    ? !recordLiteral(binding.value)
+                                    : true))
+                    throw Error('Step values must bind a declared input, state, record identity, or bounded literal.');
+            }
+        }
+    }
     return a;
+}
+function recordLiteral(v, depth = 0) {
+    return (v === null ||
+        scalar(v) ||
+        (depth < 2 &&
+            Array.isArray(v) &&
+            v.length <= 100 &&
+            v.every((x) => recordLiteral(x, depth + 1))));
+}
+function uiActionLeaves(app, id, stack = []) {
+    if (!safe(id) || stack.includes(id) || stack.length >= 4)
+        throw Error('UI action sequence has a missing action, cycle or depth above four.');
+    const action = app.actions[id];
+    if (!action)
+        throw Error('UI action is unavailable.');
+    if (action.kind === 'navigate' || action.kind === 'set-state')
+        return [action];
+    if (action.kind !== 'sequence' ||
+        !Array.isArray(action.actions) ||
+        !action.actions.length ||
+        action.actions.length > 12)
+        throw Error('UI sequences reference 1–12 navigation/state actions, not record writes.');
+    const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
+    if (leaves.length > 12 ||
+        leaves.filter((a) => a.kind === 'navigate').length > 1 ||
+        leaves.some((a, i) => a.kind === 'navigate' && i !== leaves.length - 1))
+        throw Error('UI sequences allow up to 12 steps and one final navigation.');
+    return leaves;
+}
+function appActionEffects(app, id, input = {}) {
+    let state = appState(app, input);
+    let screen;
+    for (const action of uiActionLeaves(app, id)) {
+        if (action.kind === 'set-state')
+            state = updateAppState(app, state, action.state, action.value);
+        else if (action.kind === 'navigate')
+            screen = action.screen;
+    }
+    return { state, ...(screen ? { screen } : {}) };
 }
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 9999;
@@ -7765,4 +7938,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

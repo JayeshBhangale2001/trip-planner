@@ -1,3 +1,4 @@
+import type { FormulaValue } from './formula';
 import {
   parseRecordLayout,
   validateRecordLayout,
@@ -47,10 +48,25 @@ export interface RecordField {
   min?: number;
   max?: number;
 }
+export type RecordStepValue =
+  { input: string } | { state: string } | { record: 'id' | 'relation' } | { value: FormulaValue };
+export interface RecordStep {
+  id: string;
+  action: string;
+  values: Record<string, RecordStepValue>;
+  when?: 'save' | 'create';
+}
 export type AppAction =
   | { kind: 'navigate'; screen: string }
   | { kind: 'set-state'; state: string; value: AppValue }
-  | { kind: 'save-record'; query: string; fields: RecordField[] }
+  | { kind: 'sequence'; actions: string[] }
+  | {
+      kind: 'save-record';
+      query: string;
+      fields: RecordField[];
+      steps?: RecordStep[];
+      onSuccess?: string;
+    }
   | { kind: 'delete-record'; query: string };
 export interface AppComposition {
   version: 2;
@@ -364,7 +380,7 @@ export function parseAppComposition(source: string): AppComposition {
         (!Object.hasOwn(a.state, action.state) ||
           !scalar(action.value) ||
           typeof action.value !== typeof a.state[action.state])) ||
-      !['navigate', 'set-state', 'save-record', 'delete-record'].includes(action.kind)
+      !['navigate', 'set-state', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
     if (
@@ -402,7 +418,117 @@ export function parseAppComposition(source: string): AppComposition {
       }
     }
   }
+  for (const [id, action] of Object.entries(a.actions)) {
+    const metadata = action as unknown as Record<string, unknown>;
+    if (
+      action.kind !== 'save-record' &&
+      (metadata['steps'] !== undefined || metadata['onSuccess'] !== undefined)
+    )
+      throw Error('Record follow-ups apply only to save-record actions.');
+    if (action.kind !== 'sequence' && metadata['actions'] !== undefined)
+      throw Error('Use kind=sequence for UI action lists.');
+    if (action.kind === 'sequence') uiActionLeaves(a, id);
+    if (action.kind !== 'save-record') continue;
+    if (action.onSuccess !== undefined) uiActionLeaves(a, action.onSuccess);
+    if (action.steps === undefined) continue;
+    if (!Array.isArray(action.steps) || !action.steps.length || action.steps.length > 8)
+      throw Error('Record sequences need 1–8 companion steps.');
+    const ids = new Set<string>();
+    for (const step of action.steps) {
+      if (
+        !object(step) ||
+        !safe(step.id) ||
+        ids.has(step.id) ||
+        !safe(step.action) ||
+        (step.when !== undefined && !['save', 'create'].includes(step.when))
+      )
+        throw Error('Invalid or duplicate record sequence step.');
+      ids.add(step.id);
+      const target = a.actions[step.action];
+      if (
+        !target ||
+        target.kind !== 'save-record' ||
+        target.steps !== undefined ||
+        target.onSuccess !== undefined
+      )
+        throw Error('Companion steps must reference leaf save-record actions.');
+      if (
+        !object(step.values) ||
+        Object.keys(step.values).length !== target.fields.length ||
+        target.fields.some((f) => !Object.hasOwn(step.values, f.property))
+      )
+        throw Error('Map every companion action field exactly once.');
+      for (const binding of Object.values(step.values)) {
+        if (
+          !object(binding) ||
+          Object.keys(binding).length !== 1 ||
+          ('input' in binding
+            ? typeof binding.input !== 'string' ||
+              !action.fields.some((f) => f.property === binding.input)
+            : 'state' in binding
+              ? typeof binding.state !== 'string' || !Object.hasOwn(a.state, binding.state)
+              : 'record' in binding
+                ? !['id', 'relation'].includes(String(binding.record))
+                : 'value' in binding
+                  ? !recordLiteral(binding.value)
+                  : true)
+        )
+          throw Error(
+            'Step values must bind a declared input, state, record identity, or bounded literal.',
+          );
+      }
+    }
+  }
   return a;
+}
+function recordLiteral(v: unknown, depth = 0): boolean {
+  return (
+    v === null ||
+    scalar(v) ||
+    (depth < 2 &&
+      Array.isArray(v) &&
+      v.length <= 100 &&
+      v.every((x) => recordLiteral(x, depth + 1)))
+  );
+}
+function uiActionLeaves(
+  app: AppComposition,
+  id: string,
+  stack: string[] = [],
+): Exclude<AppAction, { kind: 'sequence' }>[] {
+  if (!safe(id) || stack.includes(id) || stack.length >= 4)
+    throw Error('UI action sequence has a missing action, cycle or depth above four.');
+  const action = app.actions[id];
+  if (!action) throw Error('UI action is unavailable.');
+  if (action.kind === 'navigate' || action.kind === 'set-state') return [action];
+  if (
+    action.kind !== 'sequence' ||
+    !Array.isArray(action.actions) ||
+    !action.actions.length ||
+    action.actions.length > 12
+  )
+    throw Error('UI sequences reference 1–12 navigation/state actions, not record writes.');
+  const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
+  if (
+    leaves.length > 12 ||
+    leaves.filter((a) => a.kind === 'navigate').length > 1 ||
+    leaves.some((a, i) => a.kind === 'navigate' && i !== leaves.length - 1)
+  )
+    throw Error('UI sequences allow up to 12 steps and one final navigation.');
+  return leaves;
+}
+export function appActionEffects(
+  app: AppComposition,
+  id: string,
+  input: Record<string, AppValue> = {},
+) {
+  let state = appState(app, input);
+  let screen: string | undefined;
+  for (const action of uiActionLeaves(app, id)) {
+    if (action.kind === 'set-state') state = updateAppState(app, state, action.state, action.value);
+    else if (action.kind === 'navigate') screen = action.screen;
+  }
+  return { state, ...(screen ? { screen } : {}) };
 }
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v: unknown): v is number =>

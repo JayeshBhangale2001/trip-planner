@@ -116,7 +116,10 @@ export function recordValues(
     }
     if (
       (f.required || p.type === 'title') &&
-      (v === null || (typeof v === 'string' && (!v.trim() || (p.contentFormat === 'markdown' && !richHasContent(v)))) || (Array.isArray(v) && !v.length))
+      (v === null ||
+        (typeof v === 'string' &&
+          (!v.trim() || (p.contentFormat === 'markdown' && !richHasContent(v)))) ||
+        (Array.isArray(v) && !v.length))
     )
       throw Error(p.name + ' is required.');
     values[p.id] = v;
@@ -148,9 +151,12 @@ export function prepareAppRecord(
   change: AppRecordChange,
   now: string,
   assets: AppFileInfo[] = [],
+  sequence = false,
 ) {
   const app = validateAppComposition(source, files),
     { action, q, db, state } = recordActionContext(app, change.action, files, change.state);
+  if (action.kind === 'save-record' && action.steps?.length && !sequence)
+    throw Error('Use prepare_app_record_sequence for this multi-record action.');
   if (!Number.isInteger(revision) || revision < 1 || !Number.isFinite(Date.parse(now)))
     throw Error('Read the current revision before saving.');
   if (
