@@ -1,3 +1,5 @@
+import { RecordSections } from './record-layout.react';
+import { recordSlots, type RecordLayout } from './lib/app-record-layout';
 import { RichField, RichValue } from './rich-field.react';
 import { FileField, FileLinks } from './file-field.react';
 import type { AppFileInfo } from './lib/app-file-policy';
@@ -10,7 +12,12 @@ import {
   type RecordDraft,
   type AppRecordChange,
 } from './lib/app-records';
-import { type AppComposition, type AppValue, type QueryResult } from './lib/app-composition';
+import {
+  type AppComposition,
+  type AppValue,
+  type QueryResult,
+  type RecordField,
+} from './lib/app-composition';
 import type { FormulaValue } from './lib/formula';
 import { parseDatabase } from './lib/database';
 const h = React.createElement;
@@ -21,6 +28,7 @@ export interface RecordFormProps {
   node: string;
   actionId: string;
   label: string;
+  layout?: RecordLayout;
   app: AppComposition;
   state: Record<string, AppValue>;
   files: Record<string, string>;
@@ -151,6 +159,106 @@ export function RecordForm(p: RecordFormProps) {
     setDirty(true);
     setError('');
   };
+  const renderField = (f: RecordField, label?: string) => {
+    const native = db.properties.find((p) => p.id === f.property)!,
+      property = label ? { ...native, name: label } : native,
+      value = values[f.property];
+    const common = {
+      disabled: p.disabled || recoveryBlocked,
+      required: f.required || property.type === 'title',
+      name: f.property,
+      'aria-label': property.name,
+    };
+    if (property.type === 'text' && property.contentFormat === 'markdown')
+      return h(RichField, {
+        key: JSON.stringify([f.property, identity.current]),
+        label: property.name,
+        value: text(value),
+        required: f.required,
+        disabled: p.disabled || recoveryBlocked,
+        change: (v: string) => change(f.property, v),
+      });
+    if (property.type === 'files')
+      return h(FileField, {
+        key: JSON.stringify([f.property, identity.current]),
+        app: p.app,
+        files: p.files,
+        assets: p.assets,
+        action: p.actionId,
+        property: f.property,
+        label: property.name,
+        field: f,
+        value,
+        disabled: p.disabled || recoveryBlocked,
+        change: (v: FormulaValue) => change(f.property, v),
+        download: p.download,
+        upload: async (file: File) => {
+          setDirty(true);
+          setFileBusy(true);
+          try {
+            return await p.upload(p.actionId, f.property, base.app, file);
+          } finally {
+            setFileBusy(false);
+          }
+        },
+      });
+    if (property.type === 'relation')
+      return h(RelationField, {
+        key: f.property,
+        app: p.app,
+        files: p.files,
+        state: p.state,
+        action: p.actionId,
+        field: f,
+        property,
+        value,
+        disabled: p.disabled || recoveryBlocked,
+        change: (v: FormulaValue) => change(f.property, v),
+      });
+    let input: React.ReactNode;
+    if (property.type === 'checkbox')
+      input = h('input', {
+        ...common,
+        required: false,
+        type: 'checkbox',
+        checked: value === true,
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => change(f.property, e.target.checked),
+      });
+    else if (['select', 'status'].includes(property.type))
+      input = h(
+        'select',
+        {
+          ...common,
+          value: text(value),
+          onChange: (e: React.ChangeEvent<HTMLSelectElement>) => change(f.property, e.target.value),
+        },
+        h('option', { value: '' }, 'Choose…'),
+        ...(property.options ?? []).map((o) => h('option', { key: o, value: o }, o)),
+      );
+    else
+      input = h('input', {
+        ...common,
+        type: property.type === 'number' ? 'number' : property.type === 'date' ? 'date' : 'text',
+        step: property.type === 'number' ? 'any' : undefined,
+        min: f.min,
+        max: f.max,
+        maxLength: property.type === 'number' || property.type === 'date' ? undefined : 10000,
+        value: property.type === 'date' ? text(value).slice(0, 10) : text(value),
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+          change(
+            f.property,
+            property.type === 'date' && text(value).includes('T') && e.target.value
+              ? e.target.value + text(value).slice(10)
+              : e.target.value,
+          ),
+      });
+    return h(
+      'label',
+      { key: f.property },
+      property.name + (f.required || property.type === 'title' ? ' *' : ''),
+      input,
+    );
+  };
   return h(
     'section',
     { className: 'node-card record-form', 'aria-label': p.recordId ? 'Edit record' : 'New record' },
@@ -238,108 +346,20 @@ export function RecordForm(p: RecordFormProps) {
           }
         },
       },
-      ...action.fields.map((f) => {
-        const property = db.properties.find((p) => p.id === f.property)!,
-          value = values[f.property];
-        const common = {
-          disabled: p.disabled || recoveryBlocked,
-          required: f.required || property.type === 'title',
-          name: f.property,
-          'aria-label': property.name,
-        };
-        if (property.type === 'text' && property.contentFormat === 'markdown')
-          return h(RichField, {
-            key: JSON.stringify([f.property, identity.current]),
-            label: property.name,
-            value: text(value),
-            required: f.required,
-            disabled: p.disabled || recoveryBlocked,
-            change: (v: string) => change(f.property, v),
-          });
-        if (property.type === 'files')
-          return h(FileField, {
-            key: JSON.stringify([f.property, identity.current]),
-            app: p.app,
-            files: p.files,
-            assets: p.assets,
-            action: p.actionId,
-            property: f.property,
-            label: property.name,
-            field: f,
-            value,
-            disabled: p.disabled || recoveryBlocked,
-            change: (v: FormulaValue) => change(f.property, v),
-            download: p.download,
-            upload: async (file: File) => {
-              setDirty(true);
-              setFileBusy(true);
-              try {
-                return await p.upload(p.actionId, f.property, base.app, file);
-              } finally {
-                setFileBusy(false);
-              }
-            },
-          });
-        if (property.type === 'relation')
-          return h(RelationField, {
-            key: f.property,
-            app: p.app,
-            files: p.files,
-            state: p.state,
-            action: p.actionId,
-            field: f,
-            property,
-            value,
-            disabled: p.disabled || recoveryBlocked,
-            change: (v: FormulaValue) => change(f.property, v),
-          });
-        let input: React.ReactNode;
-        if (property.type === 'checkbox')
-          input = h('input', {
-            ...common,
-            required: false,
-            type: 'checkbox',
-            checked: value === true,
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-              change(f.property, e.target.checked),
-          });
-        else if (['select', 'status'].includes(property.type))
-          input = h(
-            'select',
-            {
-              ...common,
-              value: text(value),
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
-                change(f.property, e.target.value),
-            },
-            h('option', { value: '' }, 'Choose…'),
-            ...(property.options ?? []).map((o) => h('option', { key: o, value: o }, o)),
-          );
-        else
-          input = h('input', {
-            ...common,
-            type:
-              property.type === 'number' ? 'number' : property.type === 'date' ? 'date' : 'text',
-            step: property.type === 'number' ? 'any' : undefined,
-            min: f.min,
-            max: f.max,
-            maxLength: property.type === 'number' || property.type === 'date' ? undefined : 10000,
-            value: property.type === 'date' ? text(value).slice(0, 10) : text(value),
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-              change(
-                f.property,
-                property.type === 'date' && text(value).includes('T') && e.target.value
-                  ? e.target.value + text(value).slice(10)
-                  : e.target.value,
-              ),
-          });
-        return h(
-          'label',
-          { key: f.property },
-          property.name + (f.required || property.type === 'title' ? ' *' : ''),
-          input,
-        );
-      }),
+      ...(p.layout
+        ? [
+            h(RecordSections, {
+              key: 'layout',
+              layout: p.layout,
+              form: true,
+              render: (slot) =>
+                renderField(
+                  action.fields.find((f) => f.property === slot.property)!,
+                  slot.label,
+                ),
+            }),
+          ]
+        : action.fields.map((f) => renderField(f))),
       h(
         'div',
         { className: 'form-actions' },
@@ -395,6 +415,7 @@ export function RecordCollection(p: {
   title: string;
   empty: string;
   disabled: boolean;
+  layout?: RecordLayout;
   format?: (key: string, value: unknown) => React.ReactNode;
   open?: (path: string) => void;
   paths?: readonly string[];
@@ -433,9 +454,11 @@ export function RecordCollection(p: {
         ),
     );
   if (!p.query.rows.length) return h('p', { className: 'empty' }, p.empty);
-  const fields = p.fields
-    ? p.fields.split(',').map((v) => v.trim())
-    : p.query.properties.slice(0, 10).map((f) => f.id);
+  const fields = p.layout
+    ? recordSlots(p.layout).map((f) => f.property)
+    : p.fields
+      ? p.fields.split(',').map((v) => v.trim())
+      : p.query.properties.slice(0, 10).map((f) => f.id);
   if (p.table)
     return h(
       'div',
@@ -443,9 +466,29 @@ export function RecordCollection(p: {
       h(
         'table',
         null,
+        ...(p.layout
+          ? p.layout.sections.map((section) =>
+              h('colgroup', { key: section.id, span: section.fields.length }),
+            )
+          : []),
+        p.layout && (p.edit || p.remove) && h('colgroup', { span: 1 }),
         h(
           'thead',
           null,
+          p.layout &&
+            h(
+              'tr',
+              null,
+              ...p.layout.sections.map((section) =>
+                h(
+                  'th',
+                  { key: section.id, colSpan: section.fields.length, scope: 'colgroup' },
+                  section.title ?? '',
+                  section.description && h('small', null, section.description),
+                ),
+              ),
+              (p.edit || p.remove) && h('th', { scope: 'col' }, ''),
+            ),
           h(
             'tr',
             null,
@@ -453,7 +496,14 @@ export function RecordCollection(p: {
               h(
                 'th',
                 { key: id, scope: 'col' },
-                p.query.properties.find((f) => f.id === id)?.name ?? id,
+                p.layout
+                  ? (recordSlots(p.layout).find((f) => f.property === id)?.label ??
+                      p.query.properties.find((f) => f.id === id)?.name ??
+                      id)
+                  : (p.query.properties.find((f) => f.id === id)?.name ?? id),
+                p.layout &&
+                  recordSlots(p.layout).find((f) => f.property === id)?.help &&
+                  h('small', null, recordSlots(p.layout).find((f) => f.property === id)!.help),
               ),
             ),
             (p.edit || p.remove) && h('th', null, 'Actions'),
@@ -481,21 +531,36 @@ export function RecordCollection(p: {
         'li',
         { key: row.id },
         h('strong', null, text(row.values[p.title || p.query.titleProperty]) || 'Untitled record'),
-        h(
-          'dl',
-          null,
-          ...p.query.properties
-            .filter((f) => f.id !== (p.title || p.query.titleProperty))
-            .slice(0, 10)
-            .map((f) =>
-              h(
-                'div',
-                { key: f.id },
-                h('dt', null, f.name),
-                h('dd', null, value(f.id, row.values[f.id])),
-              ),
+        p.layout
+          ? h(RecordSections, {
+              layout: p.layout,
+              render: (slot) =>
+                h(
+                  'dl',
+                  null,
+                  h(
+                    'dt',
+                    null,
+                    slot.label ?? p.query.properties.find((f) => f.id === slot.property)?.name,
+                  ),
+                  h('dd', null, value(slot.property, row.values[slot.property])),
+                ),
+            })
+          : h(
+              'dl',
+              null,
+              ...p.query.properties
+                .filter((f) => f.id !== (p.title || p.query.titleProperty))
+                .slice(0, 10)
+                .map((f) =>
+                  h(
+                    'div',
+                    { key: f.id },
+                    h('dt', null, f.name),
+                    h('dd', null, value(f.id, row.values[f.id])),
+                  ),
+                ),
             ),
-        ),
         buttons(row.id),
       ),
     ),

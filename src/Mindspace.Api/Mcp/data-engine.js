@@ -1154,6 +1154,97 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-record-layout":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.RECORD_LAYOUT_CONTRACT = void 0;
+exports.parseRecordLayout = parseRecordLayout;
+exports.recordSlots = recordSlots;
+exports.validateRecordLayout = validateRecordLayout;
+exports.RECORD_LAYOUT_CONTRACT = {
+    columns: [1, 2, 3],
+    maxSections: 10,
+    maxFields: 30,
+    section: {
+        id: 'stable-id',
+        title: 'optional text (100 chars)',
+        description: 'optional text (500 chars)',
+        fields: [
+            {
+                property: 'native-property-id',
+                label: 'optional label (100 chars)',
+                help: 'optional help (500 chars)',
+                span: '1..columns (default 1)',
+            },
+        ],
+    },
+    form: 'Every action field exactly once; layout does not change validation or writes.',
+    views: 'Explicit property subset/order; table sections become grouped column headers.',
+    responsive: 'Field columns and spans collapse to one below 768px; tables scroll.',
+};
+const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const identity = (v) => typeof v === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(v) &&
+    !['__proto__', 'prototype', 'constructor'].includes(v);
+const keys = (v, allowed) => Object.keys(v).every((k) => allowed.includes(k));
+const optionalText = (v, max) => v === undefined || (typeof v === 'string' && v.length <= max);
+function parseRecordLayout(value) {
+    if (!object(value) ||
+        !keys(value, ['columns', 'sections']) ||
+        ![1, 2, 3].includes(Number(value['columns'])) ||
+        typeof value['columns'] !== 'number' ||
+        !Array.isArray(value['sections']) ||
+        !value['sections'].length ||
+        value['sections'].length > 10)
+        throw Error('Record layout needs 1–3 columns and 1–10 sections.');
+    const sections = new Set(), fields = new Set();
+    for (const section of value['sections']) {
+        if (!object(section) ||
+            !keys(section, ['id', 'title', 'description', 'fields']) ||
+            !identity(section['id']) ||
+            sections.has(section['id']) ||
+            !optionalText(section['title'], 100) ||
+            !optionalText(section['description'], 500) ||
+            !Array.isArray(section['fields']) ||
+            !section['fields'].length ||
+            section['fields'].length > 30)
+            throw Error('Invalid or duplicate record layout section.');
+        sections.add(section['id']);
+        for (const field of section['fields']) {
+            if (!object(field) ||
+                !keys(field, ['property', 'label', 'help', 'span']) ||
+                !identity(field['property']) ||
+                fields.has(field['property']) ||
+                !optionalText(field['label'], 100) ||
+                (field['label'] !== undefined && !field['label'].trim()) ||
+                !optionalText(field['help'], 500) ||
+                (field['span'] !== undefined &&
+                    (!Number.isInteger(field['span']) ||
+                        Number(field['span']) < 1 ||
+                        Number(field['span']) > Number(value['columns']))))
+                throw Error('Invalid or duplicate record field slot.');
+            fields.add(field['property']);
+            if (fields.size > 30)
+                throw Error('Record layouts support up to 30 field slots.');
+        }
+    }
+    return value;
+}
+function recordSlots(layout) {
+    return layout.sections.flatMap((s) => s.fields);
+}
+function validateRecordLayout(layout, properties, actionFields) {
+    const slots = recordSlots(layout).map((f) => f.property);
+    if (slots.some((id) => !properties.includes(id)))
+        throw Error('Record layout references an unavailable native property.');
+    if (actionFields &&
+        (slots.length !== actionFields.length ||
+            actionFields.some((id) => !slots.includes(id)) ||
+            slots.some((id) => !actionFields.includes(id))))
+        throw Error('Form layout must include every declared action field exactly once.');
+}
+
+},
 "./app-rich-text":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -1827,6 +1918,7 @@ exports.createAppResolver = createAppResolver;
 exports.validateAppComposition = validateAppComposition;
 exports.updateAppNode = updateAppNode;
 exports.compositionStarter = compositionStarter;
+const app_record_layout_1 = require("./app-record-layout");
 const app_file_policy_1 = require("./app-file-policy");
 const database_1 = require("./database");
 const component_library_1 = require("./component-library");
@@ -1896,6 +1988,7 @@ exports.APP_COMPONENTS = {
         label: 'Record detail',
         props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
         slots: [],
+        recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
     'ui.record-table': {
         label: 'Record table',
@@ -1908,11 +2001,13 @@ exports.APP_COMPONENTS = {
             empty: { type: 'text', default: 'No records yet.' },
         },
         slots: [],
+        recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
     'ui.record-form': {
         label: 'Record form',
         props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
         slots: [],
+        recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
     'ui.records': {
         label: 'Record list',
@@ -1924,6 +2019,7 @@ exports.APP_COMPONENTS = {
             empty: { type: 'text', default: 'No records yet.' },
         },
         slots: [],
+        recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
     'ui.divider': { label: 'Divider', props: {}, slots: [] },
 };
@@ -2020,6 +2116,8 @@ function parseAppComposition(source) {
             throw Error('Invalid variant identity.');
         reference(v.base);
         props(v.props);
+        if (v.recordLayout !== undefined)
+            (0, app_record_layout_1.parseRecordLayout)(v.recordLayout);
         if (v.presentation !== undefined)
             (0, component_template_1.parseComponentTemplate)(v.presentation);
         if (v.release !== undefined && (!Number.isInteger(v.release) || v.release < 1))
@@ -2043,6 +2141,8 @@ function parseAppComposition(source) {
         nodeIds.add(n.id);
         reference(n.component);
         props(n.props);
+        if (n.recordLayout !== undefined)
+            (0, app_record_layout_1.parseRecordLayout)(n.recordLayout);
         if (n.release !== undefined && (!Number.isInteger(n.release) || n.release < 1))
             throw Error('Invalid component release.');
         if (n.presentation !== undefined) {
@@ -2412,6 +2512,23 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
             ids.some((id) => !queries[String(values['query'])]?.properties.some((p) => p.id === id)))
             throw Error('Table columns must reference native query properties.');
     }
+    const recordLayout = node.recordLayout ??
+        [...chain].reverse().find((v) => v.recordLayout !== undefined)?.recordLayout;
+    if (recordLayout !== undefined) {
+        (0, app_record_layout_1.parseRecordLayout)(recordLayout);
+        if (!exports.APP_COMPONENTS[type]?.recordLayout)
+            throw Error('Record layouts apply only to native record forms and views.');
+        if (presentation !== undefined || source !== undefined)
+            throw Error('Choose a native record layout or a JSX presentation.');
+        const action = type === 'ui.record-form' ? app.actions[String(values['action'])] : undefined;
+        const queryId = action?.kind === 'save-record' ? action.query : String(values['query']);
+        const query = queries[queryId];
+        if (!query)
+            throw Error('Record layout needs a declared native query.');
+        if (type === 'ui.record-table' && values['fields'])
+            throw Error('Use recordLayout or table fields, not both.');
+        (0, app_record_layout_1.validateRecordLayout)(recordLayout, query.properties.map((p) => p.id), action?.kind === 'save-record' ? action.fields.map((f) => f.property) : undefined);
+    }
     for (const key of Object.keys(node.slots ?? {}))
         if (!exports.APP_COMPONENTS[type]?.slots.includes(key))
             throw Error('Unsupported component slot: ' + key);
@@ -2436,7 +2553,13 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         };
         walk((0, component_template_1.parseComponentTemplate)(source));
     }
-    return { type, props: values, source, slots: node.slots ?? {} };
+    return {
+        type,
+        props: values,
+        source,
+        slots: node.slots ?? {},
+        ...(recordLayout ? { recordLayout } : {}),
+    };
 }
 function createAppResolver(app, files, state, queries) {
     let registry;
