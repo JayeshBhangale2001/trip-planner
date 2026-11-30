@@ -193,3 +193,9 @@ Two independent experiences must eventually be authored through the same contrac
 - This branch adds optional `Mindspace.styles.json`, opt-in app themes, component colors, and page overrides. Missing files and accent-only apps keep the current appearance. Contrast floors are 4.5:1 for text and 3:1 for focus. MCP adds `inspect_style_contract`, `read_vault_styles`, and `prepare_vault_styles` (123 tools). See [APP-STYLES.md](../connected-documents/APP-STYLES.md).
 - Local verification: 792 frontend tests, 188 backend tests, and the new desktop/360×800 style scenarios. Screenshots: `docs/screenshots/app-styles-{builder,published}-{desktop,mobile}.png`.
 - **Next:** read-only publish previews, then multiple apps per vault. AP4 real application builds and AP5 hardening stay after those slices.
+
+## Progress — AP3 publication previews
+
+- A publication preview renders desktop and 360×800 frames for an app or a page. It does not execute actions or write. A share snapshot is created only by an explicit action and is revoked by undo or by deleting `Previews/{id}.preview.json`.
+- MCP adds `preview_publication` and `prepare_preview_snapshot` (125 tools). Preparation does not write, and `share` must be true. See [APP-PREVIEWS.md](../connected-documents/APP-PREVIEWS.md). Local verification: 794 frontend tests, 189 backend tests, and the desktop/360×800 preview scenarios. Screenshots: `docs/screenshots/app-preview-{desktop,mobile}.png`.
+- **Next:** multiple apps per vault. AP4 real application builds and AP5 hardening remain after that.

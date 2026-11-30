@@ -504,4 +504,11 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Settings and the page panel edit tokens with ordinary fields. JSON replaces the whole document only when the advanced field is filled. The app builder applies a published theme locally, then uses the existing Publish app command. Vault styles use one create or update command, with the same retry and undo.
 - MCP adds `inspect_style_contract`, `read_vault_styles`, and `prepare_vault_styles` (catalog 123). Preparation does not write. Readers can prepare and cannot submit. A missing file reads as the built-in document with `stored: false`.
 - If a stored vault palette cannot be combined with an app theme, the app shows the contrast error and keeps the previous readable appearance. It does not write a repair.
-- Publish previews and multiple apps per vault are defined in the plan and are not implemented by this slice. AP4 real apps and AP5 hardening remain later.
+- Publish previews are a separate slice. Multiple apps per vault, AP4 real apps, and AP5 hardening remain later.
+
+## AP3 publication previews (2026-11-30)
+
+- Opening a publication preview does not write, run record actions, or share anything. Desktop and 360×800 frames use the current published source.
+- A share snapshot exists only after an explicit action. It is one create of `Previews/{id}.preview.json` containing the preview's own sources and no account credential. Undo or deleting that file revokes it.
+- `preview_publication` is read-only. `prepare_preview_snapshot` refuses to prepare unless `share` is true. Readers can prepare and cannot submit. A contrast error is reported and is not repaired by a write.
+- Multiple apps per vault are not part of this slice. AP4 and AP5 remain later.

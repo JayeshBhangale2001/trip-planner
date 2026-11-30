@@ -171,7 +171,8 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(123, tools.Length);
+        Assert.Equal(125, tools.Length);
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "preview_publication");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "inspect_style_contract");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_vault_styles");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");

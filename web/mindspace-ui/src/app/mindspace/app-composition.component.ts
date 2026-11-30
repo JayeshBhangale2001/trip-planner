@@ -15,6 +15,7 @@ import { AuthService } from './auth.service';
 import { AppCompositionService } from './app-composition.service';
 import { parseAppComposition } from './lib/app-composition';
 import { STYLE_PATH, normalizeVaultStyles } from './lib/app-styles';
+import { parsePreviewSnapshot } from './lib/app-preview';
 import { isNativeApp } from './lib/platform';
 @Component({
   selector: 'app-composition',
@@ -342,6 +343,12 @@ export class AppCompositionComponent {
           },
           hostScheme: this.hostScheme(),
           vaultStyles: this.vault.text(STYLE_PATH),
+          sharePreview: async (path, text) => {
+            if (!current()) throw Error('Account or vault changed.');
+            parsePreviewSnapshot(text);
+            if (this.vault.text(path)) throw Error('A preview with that id already exists.');
+            await this.commands.run([{ kind: 'create', path, text }]);
+          },
           saveStyles: async (source) => {
             if (!current()) throw Error('Account or vault changed.');
             const text = normalizeVaultStyles(source);
