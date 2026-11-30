@@ -10,6 +10,7 @@ import {
   type Scheme,
   type VaultStyles,
 } from './lib/app-styles';
+import { previewPath, previewSnapshot } from './lib/app-preview';
 
 @Component({
   selector: 'app-style-editor',
@@ -58,6 +59,14 @@ import {
         <label>Advanced style JSON<textarea name="json" aria-label="Style JSON" [disabled]="locked()" rows="8" placeholder="Paste a full mindspace-styles document"></textarea></label>
       </details>
       @if (message()) { <p role="alert">{{ message() }}</p> }
+      @if (path()) {
+        <section aria-label="Published page preview" class="page-preview">
+          <p>This page preview is read-only and is not shared.</p>
+          <div data-page-preview="desktop">Desktop frame</div>
+          <div data-page-preview="phone">Phone frame</div>
+          <button type="button" [disabled]="locked()" (click)="sharePage()">Create page share snapshot</button>
+        </section>
+      }
       <div class="style-actions">
         <button type="submit" class="primary" [disabled]="locked()">Save styles</button>
         <button type="button" [disabled]="locked() || commands.undoKey() !== savedKey()" (click)="undo()">Undo style save</button>
@@ -72,6 +81,9 @@ import {
     .style-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .check { display: flex !important; align-items: center; gap: 8px; }
     .check input { width: auto; }
+    .page-preview { display: grid; gap: 8px; }
+    .page-preview [data-page-preview='desktop'] { min-height: 80px; border: 4px solid var(--ink, #152c32); padding: 8px; }
+    .page-preview [data-page-preview='phone'] { width: min(360px, 100%); height: 160px; overflow: auto; border: 4px solid var(--ink, #152c32); padding: 8px; box-sizing: border-box; }
   `,
 })
 export class StyleEditorComponent {
@@ -150,6 +162,28 @@ export class StyleEditorComponent {
   }
   protected undo() {
     void this.commands.undo();
+  }
+  protected async sharePage() {
+    const path = this.path();
+    if (!path) return;
+    this.localMessage.set('');
+    try {
+      const id = 'page-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+      const text = previewSnapshot({
+        id,
+        now: new Date().toISOString(),
+        share: true,
+        target: 'page',
+        path,
+        source: this.vault.text(path),
+        styles: this.vault.text(STYLE_PATH),
+        hostScheme: document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light',
+      });
+      await this.commands.run([{ kind: 'create', path: previewPath(id), text }]);
+      this.savedKey.set(this.commands.undoKey());
+    } catch (e) {
+      this.localMessage.set((e as Error).message);
+    }
   }
   private fromFields(data: FormData): VaultStyles {
     const styles = structuredClone(this.styles());

@@ -34,6 +34,7 @@ builder.Services.AddScoped<AppCompositionService>();
 builder.Services.AddScoped<AppDefinitionService>();
 builder.Services.AddScoped<AppFileService>();
 builder.Services.AddScoped<StyleService>();
+builder.Services.AddScoped<PreviewService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
@@ -159,6 +160,8 @@ app.MapPost("/api/apps/structure/prepare", (AppStructureRequest r, AppCompositio
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapGet("/api/apps/styles", (string? vault, StyleService s, CancellationToken ct) => s.Read(vault, ct));
 app.MapPost("/api/apps/styles/prepare", (StylePrepareRequest r, StyleService s, CancellationToken ct) => s.Prepare(r.Source, r.ExpectedRevision, r.Vault, ct));
+app.MapPost("/api/apps/preview", (PreviewRequest r, PreviewService s, CancellationToken ct) => s.Preview(r.Target, r.Path, r.Vault, ct));
+app.MapPost("/api/apps/preview/share", (PreviewShareRequest r, PreviewService s, CancellationToken ct) => s.Share(r.Id, r.Now, r.Target, r.Path, r.Share, r.Vault, ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
@@ -227,3 +230,5 @@ public sealed record AppDefinitionPromotionRequest(string Node,string Path,strin
 
 public sealed record AppStructureRequest(JsonElement Edit,long ExpectedRevision,string? Vault);
 public sealed record StylePrepareRequest(string Source,long? ExpectedRevision,string? Vault);
+public sealed record PreviewRequest(string Target,string? Path,string? Vault);
+public sealed record PreviewShareRequest(string Id,string Now,string Target,string? Path,bool Share,string? Vault);
