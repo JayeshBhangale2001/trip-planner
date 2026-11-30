@@ -204,7 +204,7 @@ export class AppCompositionComponent {
   }
   protected async publishRecovery() {
     try {
-      await this.service.publish(this.recovery(), this.recoveryRevision);
+      await this.service.publish(this.recovery(), this.recoveryRevision, this.editorPath());
       this.dirty = false;
       this.error.set('');
     } catch (e) {
@@ -267,7 +267,14 @@ export class AppCompositionComponent {
           ),
           promoteDefinition: async (node, id, name, path, appRevision) => {
             if (!current()) throw Error('Account or vault changed.');
-            await this.service.authorDefinition('promote', { node, id, name, path, appRevision });
+            await this.service.authorDefinition('promote', {
+              node,
+              id,
+              name,
+              path,
+              appRevision,
+              appPath: active.path,
+            });
           },
           publishDefinition: async (path, source, appRevision, expectedRevision) => {
             if (!current()) throw Error('Account or vault changed.');
@@ -276,11 +283,12 @@ export class AppCompositionComponent {
               source,
               appRevision,
               expectedRevision,
+              appPath: active.path,
             });
           },
           mutate: async (change, appRevision, dataRevision) => {
             if (!current()) throw Error('Account or vault changed.');
-            await this.service.mutate(change, appRevision, dataRevision);
+            await this.service.mutate(change, appRevision, dataRevision, active.path);
           },
           assets: this.vault
             .files()
@@ -288,7 +296,7 @@ export class AppCompositionComponent {
             .map((f) => ({ path: f.path, size: f.size })),
           uploadFile: async (action, property, revision, file) => {
             if (!current()) throw Error('Account or vault changed.');
-            return this.service.uploadFile(action, property, revision, file);
+            return this.service.uploadFile(action, property, revision, file, active.path);
           },
           downloadFile: async (path) => {
             if (!current()) throw Error('Account or vault changed.');
@@ -335,7 +343,7 @@ export class AppCompositionComponent {
           },
           save: async (text, revision) => {
             if (!current()) throw Error('Account or vault changed.');
-            await this.service.publish(text, revision);
+            await this.service.publish(text, revision, active.path);
           },
           retry: () => {
             if (current()) void this.commands.retry().catch(() => {});

@@ -83,6 +83,7 @@ export function prepareAppDefinition(
   draftSource: string,
   expectedRevision?: number,
   appRevision = 1,
+  appPath = 'Mindspace.app.json',
 ) {
   pathCheck(path);
   const app = parseAppComposition(source),
@@ -133,7 +134,7 @@ export function prepareAppDefinition(
   const operations = used
     ? [
         op,
-        { kind: 'update', path: 'Mindspace.app.json', text: source, expectedRevision: appRevision },
+        { kind: 'update', path: appPath, text: source, expectedRevision: appRevision },
       ]
     : [op];
   budget(operations);
@@ -159,6 +160,7 @@ export function promoteAppDefinition(
   path: string,
   id: string,
   name: string,
+  appPath = 'Mindspace.app.json',
 ) {
   const app = validateAppComposition(source, files),
     node = find(app, nodeId);
@@ -193,7 +195,7 @@ export function promoteAppDefinition(
       ...(resolved.source !== undefined ? { presentation: resolved.source } : {}),
     },
   };
-  const prepared = prepareAppDefinition(source, files, path, JSON.stringify(definition));
+  const prepared = prepareAppDefinition(source, files, path, JSON.stringify(definition), undefined, revision, appPath);
   const next = updateAppNode(app, nodeId, (n) => {
     n.component = 'preset:' + id;
     delete n.props;
@@ -207,7 +209,7 @@ export function promoteAppDefinition(
     ...prepared.operations,
     {
       kind: 'update',
-      path: 'Mindspace.app.json',
+      path: appPath,
       text: JSON.stringify(next, null, 2),
       expectedRevision: revision,
     },

@@ -518,3 +518,12 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - A missing `Mindspace.apps.json` still means the vault has one app at `Mindspace.app.json`. Adding an app creates a new `.app.json` and a registry entry. It does not rewrite the original app, its records, or its styles.
 - Switching changes only the registry's active id. An app with `access: "write"` is refused to someone who cannot edit the vault. `ui.app-embed` shows another app's title and screen names, rejects a self-embed, and has no write controls.
 - Desktop and phone use the same switcher in the app header. AP4 real application builds and AP5 hardening are not started.
+
+## AP4 Gym food and targets (2026-11-30)
+
+- Gym is a version-2 app at `Apps/Gym.app.json`. It does not replace `Mindspace.app.json` or the v1 `nutrition-diary` recipe. A vault that already has a root app keeps that app active.
+- `Fitness/Food diary.database.json` and `Fitness/Nutrition goals.database.json` are created only when absent. An existing file is kept when its property ids, types, and meal options match. Rows, extra properties, and the v1 recipe are not rewritten. A mismatched schema rejects the install.
+- Serving totals use a generic `sumScale` on a numeric property. The effective goal uses a generic `lte` filter, a descending date sort, and `window: 1`. An empty date matches nothing. No calorie target, history, or measurement is invented.
+- The food form's date has to match the diary-date filter or the save is refused. That is the existing action-query rule, not a second food store.
+- App read, query, record, structure, file, and definition tools take an optional app path. Omitted, they use the active app, then `Mindspace.app.json` when there is no app list. A vault move rewrites query paths in every `.app.json`.
+- Workout logging, rest timers, measurements, charts, and the study workspace are later AP4 slices. AP5 hardening is not started. Custom JSX stays on the existing declarative renderer.

@@ -93,7 +93,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 
 ### AP4 — compose the real applications
 
-- Rebuild Gym screens from the shared components while preserving its food/goal databases and logs.
+- [x] Rebuild Gym food and target screens from the shared components while preserving its food/goal databases and logs. See the gym slice below.
 - Add workout template/session/set records, resumable logging and persisted rest timers.
 - Add measurements and progress charts; do not fabricate history or user goals.
 - Build a study workspace with notes, linked questions/review records and progress.
@@ -206,4 +206,10 @@ Two independent experiences must eventually be authored through the same contrac
 - A vault without `Mindspace.apps.json` still opens `Mindspace.app.json`. Additional apps live in their own `.app.json` files. Switching changes only the registry's active id and does not copy pages, records, or styles.
 - An app marked `access: "write"` can be opened only by someone who can edit the vault. `ui.app-embed` shows another app's title and screens and cannot embed the current app or run its actions.
 - MCP adds `list_vault_apps`, `prepare_app_switch`, and `prepare_additional_app` (128 tools). Desktop and phone use the same switcher. Screenshots: `docs/screenshots/app-switch-{desktop,mobile}.png`.
-- **Next, and not started:** real application builds (AP4), then production hardening (AP5). Full executable JSX stays gated on capability isolation.
+
+## Progress — AP4 Gym food and targets
+
+- A Gym composition uses the shared renderer for Today, Diary, and Targets. It reads the same `Fitness/Food diary.database.json` and `Fitness/Nutrition goals.database.json` schemas as the v1 recipe. Existing rows are not rewritten, and `Mindspace.app.json` is not replaced.
+- A query can compare with `eq`, `lte`, or `gte`, keep a sorted window of 1–100 rows, and scale a sum by another numeric property. Totals multiply per-serving values by servings. The target is the latest goal on or before the diary date. No target is invented.
+- `prepare_gym_app_install` plans the create-only command. The MCP catalog is 129 tools. App tools accept an optional `.app.json` path and otherwise use the active app. See [APP-GYM.md](../connected-documents/APP-GYM.md). Screenshots: `docs/screenshots/app-gym-{desktop,mobile}.png`.
+- **Next:** workout templates, sessions, sets, and a persisted rest timer. Then measurements and charts, a study workspace, and trip/task templates. AP5 hardening stays after those slices. Full executable JSX stays gated.

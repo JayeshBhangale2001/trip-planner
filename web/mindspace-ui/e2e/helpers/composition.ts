@@ -5,6 +5,7 @@ import {
 import { prepareAppRecordSequence } from '../../src/app/mindspace/lib/app-action-sequence';
 import { createHash } from 'node:crypto';
 import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/app-records';
+import { planGymInstall } from '../../src/app/mindspace/lib/app-templates';
 import { type Page } from '@playwright/test';
 import {
   compositionStarter,
@@ -20,31 +21,69 @@ export async function setup(
   configure?: (app: AppComposition, database: any) => void | { path: string; text: string }[],
 ) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
-  const c = template === 'expenses' ? expenseStarter() : compositionStarter();
+  const c = template === 'expenses' ? expenseStarter() : template === 'gym' ? null : compositionStarter();
   const starter = {
-    manifest: { entries: c.files[0].path },
-    operations: c.files.map((f) => ({ path: f.path, text: f.text })),
+    manifest: { entries: c?.files[0].path ?? 'Fitness/Food diary.database.json' },
+    operations:
+      template === 'gym'
+        ? planGymInstall([]).map((op) => ({ path: op.path, text: op.text }))
+        : c!.files.map((f) => ({ path: f.path, text: f.text })),
   };
-  const db = JSON.parse(starter.operations[0].text);
-  if (template === 'hub')
-    db.rows = [
+  if (template === 'gym') {
+    const food = starter.operations.find((op) => op.path.endsWith('Food diary.database.json'))!;
+    const goals = starter.operations.find((op) => op.path.endsWith('Nutrition goals.database.json'))!;
+    const foodDb = JSON.parse(food.text);
+    const goalDb = JSON.parse(goals.text);
+    foodDb.rows = [
       {
-        id: 'one',
-        created: '2026-11-26',
-        updated: '2026-11-26',
-        values: { name: 'Book', category: 'Study', amount: 12 },
-      },
-      {
-        id: 'two',
-        created: '2026-11-26',
-        updated: '2026-11-26',
-        values: { name: 'Ticket', category: 'Travel', amount: 30 },
+        id: 'oats',
+        created: '2026-11-30',
+        updated: '2026-11-30',
+        values: {
+          food: 'Oats',
+          date: '2026-11-30',
+          meal: 'Breakfast',
+          serving: 'bowl',
+          quantity: 2,
+          calories: 100,
+          protein: 10,
+          carbs: 20,
+          fat: 5,
+        },
       },
     ];
-  const extra = configure?.(c.app, db);
-  if (extra) starter.operations.push(...extra);
-  starter.operations[1].text = JSON.stringify(c.app);
-  starter.operations[0].text = JSON.stringify(db);
+    goalDb.rows = [
+      {
+        id: 'november',
+        created: '2026-11-01',
+        updated: '2026-11-01',
+        values: { name: 'November', date: '2026-11-01', calories: 2000, protein: 150, carbs: 200, fat: 60 },
+      },
+    ];
+    food.text = JSON.stringify(foodDb);
+    goals.text = JSON.stringify(goalDb);
+  } else {
+    const db = JSON.parse(starter.operations[0].text);
+    if (template === 'hub')
+      db.rows = [
+        {
+          id: 'one',
+          created: '2026-11-26',
+          updated: '2026-11-26',
+          values: { name: 'Book', category: 'Study', amount: 12 },
+        },
+        {
+          id: 'two',
+          created: '2026-11-26',
+          updated: '2026-11-26',
+          values: { name: 'Ticket', category: 'Travel', amount: 30 },
+        },
+      ];
+    const extra = configure?.(c!.app, db);
+    if (extra) starter.operations.push(...extra);
+    starter.operations[1].text = JSON.stringify(c!.app);
+    starter.operations[0].text = JSON.stringify(db);
+  }
   const files = new Map<string, string>([
       ['Welcome.md', '# Welcome'],
       ...(installed ? starter.operations.map((o) => [o.path, o.text] as [string, string]) : []),
@@ -295,12 +334,17 @@ export async function setup(
     await page.getByPlaceholder('Server token').fill('test');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
   }
-  if (installed)
-    await page
-      .getByRole('heading', {
-        name: template === 'expenses' ? 'Your money, clearly.' : 'Your personal hub',
-      })
-      .waitFor();
+  if (installed) {
+    const headingName =
+      template === 'expenses' ? 'Your money, clearly.' : template === 'gym' ? 'Today' : 'Your personal hub';
+    const heading = page.getByRole('heading', { name: headingName });
+    if (template === 'gym') {
+      const back = page.getByRole('button', { name: 'Return to app', exact: true });
+      await Promise.race([heading.waitFor(), back.waitFor()]);
+      if (await back.isVisible()) await back.click();
+    }
+    await heading.waitFor();
+  }
   return {
     files,
     loseUpload: () => {
