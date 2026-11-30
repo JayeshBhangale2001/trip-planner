@@ -83,11 +83,53 @@ jobs:
       - name: Copy the APK
         run: cp web/mindspace-ui/android/app/build/outputs/apk/debug/app-debug.apk mindspace.apk
 
-      - uses: actions/upload-artifact@v4
+      # The assembled file is the release gate. Artifact storage is a separate
+      # account quota (recalculated every 6–12 hours) and must not hide a
+      # successful Gradle build or fail one. Retention stays short so a later
+      # upload does not refill the quota as quickly.
+      - name: Record the APK digest
+        id: apk
+        run: |
+          set -euo pipefail
+          test -f mindspace.apk
+          size=$(wc -c < mindspace.apk)
+          if [ "$size" -lt 1000000 ]; then
+            echo "APK is unexpectedly small ($size bytes)" >&2
+            exit 1
+          fi
+          digest=$(sha256sum mindspace.apk | awk '{print $1}')
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Android APK"
+            echo
+            echo "Gradle assembled a debug APK."
+            echo
+            echo "- bytes: $size"
+            echo "- sha256: \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the APK artifact
+        id: upload_apk
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: mindspace-apk
           path: mindspace.apk
           if-no-files-found: error
+          retention-days: 5
+
+      - name: Record artifact upload
+        if: always() && steps.apk.outcome == 'success'
+        run: |
+          {
+            echo
+            echo "- artifact upload: ${{ steps.upload_apk.outcome }}"
+            if [ "${{ steps.upload_apk.outcome }}" != "success" ]; then
+              echo
+              echo "The APK file exists and its digest is above. GitHub Actions refused the artifact upload. That usually means account artifact storage is over quota; usage is recalculated every 6–12 hours. Delete old \`mindspace-apk\` artifacts to restore uploads. The main-branch release step still attaches this APK when release storage accepts it."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Attach the APK to a GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -95,7 +137,10 @@ jobs:
         with:
           tag_name: mobile-v${{ github.run_number }}
           name: Mindspace mobile-v${{ github.run_number }}
-          body: Debug-signed sideload APK built from this commit. Install it on a device with "Install unknown apps" allowed.
+          body: |
+            Debug-signed sideload APK built from this commit. Install it on a device with "Install unknown apps" allowed.
+            SHA-256: ${{ steps.apk.outputs.digest }}
+            Bytes: ${{ steps.apk.outputs.size }}
           files: mindspace.apk
           fail_on_unmatched_files: true
         env:
