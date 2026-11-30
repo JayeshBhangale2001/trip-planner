@@ -33,6 +33,7 @@ builder.Services.AddScoped<ComponentLibraryService>();
 builder.Services.AddScoped<AppCompositionService>();
 builder.Services.AddScoped<AppDefinitionService>();
 builder.Services.AddScoped<AppFileService>();
+builder.Services.AddScoped<StyleService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
@@ -156,6 +157,8 @@ app.MapPost("/api/apps/actions/prepare", (AppActionRequest r, AppCompositionServ
 app.MapPost("/api/apps/records/prepare", (AppRecordRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareRecord(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/structure/prepare", (AppStructureRequest r, AppCompositionService s, CancellationToken ct) => s.Structure(r.Edit,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
+app.MapGet("/api/apps/styles", (string? vault, StyleService s, CancellationToken ct) => s.Read(vault, ct));
+app.MapPost("/api/apps/styles/prepare", (StylePrepareRequest r, StyleService s, CancellationToken ct) => s.Prepare(r.Source, r.ExpectedRevision, r.Vault, ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
@@ -223,3 +226,4 @@ public sealed record AppDefinitionRequest(string Path,string Source,long AppRevi
 public sealed record AppDefinitionPromotionRequest(string Node,string Path,string Id,string Name,long AppRevision,string? Vault);
 
 public sealed record AppStructureRequest(JsonElement Edit,long ExpectedRevision,string? Vault);
+public sealed record StylePrepareRequest(string Source,long? ExpectedRevision,string? Vault);

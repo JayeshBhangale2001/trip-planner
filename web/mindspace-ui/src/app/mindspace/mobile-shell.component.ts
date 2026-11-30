@@ -24,6 +24,7 @@ import { IconComponent } from './icon.component';
 import { MindMapComponent } from './mind-map.component';
 import { ProfileMenuComponent } from './profile-menu.component';
 import { PropertiesComponent } from './properties.component';
+import { PageStyleComponent, StyleEditorComponent } from './style-editor.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
 import { applyFrontmatter, parseFrontmatter } from './lib/frontmatter';
@@ -47,7 +48,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -114,6 +115,7 @@ interface TreeRow {
                 <button type="button" [class.active]="theme() === 'dark'" (click)="setTheme('dark')">Dark</button>
                 <button type="button" [class.active]="theme() === 'light'" (click)="setTheme('light')">Light</button>
               </div>
+              <app-style-editor />
               <h2>Server</h2>
               <form (submit)="saveSetup($event)">
                 <label for="settings-url">Server URL</label>
@@ -151,6 +153,9 @@ interface TreeRow {
               </section>
             } @else {
               <article class="page" data-testid="mobile-editor">
+                @if (isMarkdownPath(current)) {
+                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
+                }
                 @if (meta().cover || meta().icon) {
                   <div class="cover" [style.background]="coverPaint()">
                     @if (coverUrl(); as src) { <img [src]="src" alt="" /> }
@@ -172,9 +177,11 @@ interface TreeRow {
                 @if (editing() && isMarkdownPath(current)) {
                   <app-editor [showModeBar]="false" [path]="current" [heading]="focusHeading()" [mode]="sourceMode() ? 'source' : 'live'" (openLink)="followLink($event)" />
                 } @else if (isMarkdownPath(current)) {
-                  <div class="read-surface" data-testid="note-body">
-                    <app-reading [readonly]="true" [path]="current" [heading]="focusHeading()" (openLink)="followLink($event)" />
-                  </div>
+                  <app-page-style [path]="current">
+                    <div class="read-surface" data-testid="note-body">
+                      <app-reading [readonly]="true" [path]="current" [heading]="focusHeading()" (openLink)="followLink($event)" />
+                    </div>
+                  </app-page-style>
                 } @else if (isImagePath(current)) {
                   <app-image-view [path]="current" />
                 } @else {

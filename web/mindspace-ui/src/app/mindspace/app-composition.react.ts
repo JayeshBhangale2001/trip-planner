@@ -1,4 +1,6 @@
+import { AppStyleAuthoring, styleAuthoringStyles } from './app-style-authoring.react';
 import { AppStructureAuthoring, structureAuthoringStyles } from './app-structure-authoring.react';
+import { resolveAppStyle, nodeStyleVars } from './lib/app-styles';
 import { editAppStructure } from './lib/app-structure';
 import { AppDefinitionAuthoring } from './app-definition-authoring.react';
 import { inspectAppDefinitions } from './lib/app-definition';
@@ -70,6 +72,9 @@ export interface CompositionProps {
   undo: () => void;
   open: (path: string) => void;
   dirty: (value: boolean) => void;
+  hostScheme: 'light' | 'dark';
+  vaultStyles: string;
+  saveStyles: (source: string) => Promise<void>;
 }
 const display = (v: unknown) =>
   v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -653,12 +658,14 @@ export function CompositionApp(p: CompositionProps) {
           default:
             content = h('hr');
         }
+      const nodeVars = n.style ? nodeStyleVars(n.style) : undefined;
       return h(
         'div',
         {
           key: n.id,
           'data-app-node': n.id,
           ...(row?.id ? { 'data-row-context': row.id } : {}),
+          ...(nodeVars ? { 'data-node-style': '1', style: nodeVars } : {}),
           className: p.design && n.id === selected ? 'node-selected' : undefined,
           onClick: p.design
             ? (e: React.MouseEvent) => {
@@ -677,10 +684,32 @@ export function CompositionApp(p: CompositionProps) {
       );
     }
   };
+  let published = resolveAppStyle({ theme: draft.theme, hostScheme: p.hostScheme });
+  let styleError = '';
+  try {
+    published = resolveAppStyle({
+      theme: draft.theme,
+      vaultSource: p.vaultStyles,
+      hostScheme: p.hostScheme,
+    });
+  } catch (e) {
+    styleError = (e as Error).message;
+  }
   return h(
     'div',
-    { className: 'composition-app', 'data-accent': draft.theme?.accent ?? 'teal' },
-    h('style', null, styles + recordLayoutStyles + structureAuthoringStyles),
+    {
+      className: 'composition-app',
+      'data-accent': published.accent,
+      'data-style-scheme': published.scheme,
+      ...(published.legacy ? {} : { 'data-styled': '1', style: published.vars }),
+    },
+    h('style', null, styles + styledMode + recordLayoutStyles + structureAuthoringStyles + styleAuthoringStyles),
+    styleError &&
+      h(
+        'p',
+        { role: 'alert', className: 'component-error' },
+        'Published styles were not applied. ' + styleError,
+      ),
     definitionsChanged &&
       h(
         'p',
@@ -1061,6 +1090,29 @@ export function CompositionApp(p: CompositionProps) {
               promote: p.promoteDefinition,
               publish: p.publishDefinition,
             }),
+            h(AppStyleAuthoring, {
+              draft,
+              hostScheme: p.hostScheme,
+              vaultSource: p.vaultStyles,
+              writable: p.writable,
+              locked: p.busy || p.pending,
+              selected: node,
+              applyTheme: (theme) => {
+                const next = { ...draft, theme };
+                if (!theme) delete next.theme;
+                commit(next);
+              },
+              applyNode: (style) => {
+                if (!node) return;
+                commit(
+                  updateAppNode(draft, node.id, (current) => {
+                    if (style) current.style = style;
+                    else delete current.style;
+                  }),
+                );
+              },
+              saveVault: p.saveStyles,
+            }),
             h(
               'details',
               null,
@@ -1156,3 +1208,4 @@ export function CompositionApp(p: CompositionProps) {
   );
 }
 const styles = `.composition-app .row-field-value{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.composition-app .file-links{display:flex;gap:6px;flex-wrap:wrap}.composition-app .file-links button{overflow-wrap:anywhere;max-width:100%;text-align:start}.composition-app .file-field{min-width:0;grid-column:1/-1;border:1px solid var(--app-line);border-radius:12px;padding:14px;display:grid;gap:12px}.composition-app .file-field fieldset{min-width:0;border:0;padding:0;display:grid;gap:12px}.composition-app .file-chip,.composition-app .file-pager{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.composition-app .file-chip{margin-bottom:8px;overflow-wrap:anywhere}.composition-app .file-options{display:grid;gap:8px;max-height:260px;overflow:auto}.composition-app .file-options label{display:flex;align-items:center;gap:8px}.composition-app .file-field input[type=file]{max-width:100%}.composition-app .relation-field{min-width:0;margin:0;padding:14px;border:1px solid var(--app-line);border-radius:12px;display:grid;gap:12px;grid-column:1/-1}.composition-app .relation-field legend{font-weight:600}.composition-app .relation-options{display:grid;gap:8px;max-height:260px;overflow:auto}.composition-app .relation-options label{display:flex;align-items:center;gap:8px}.composition-app .relation-selected,.composition-app .relation-pager{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.composition-app .relation-chip{display:inline-flex;gap:6px;align-items:center;max-width:100%;overflow-wrap:anywhere;padding:6px;border-radius:8px;background:#eef3fa}.composition-app .relation-field small{overflow-wrap:anywhere}.composition-app .record-pager{display:grid;gap:12px}.composition-app .pager-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.composition-app .pager-controls span{min-width:100px;text-align:center}.composition-app .record-table:focus-visible{outline:2px solid var(--app-accent)}.composition-app .record-form form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.composition-app .form-actions{grid-column:1/-1}.composition-app .record-form label{min-width:0}.composition-app .record-form h2{margin-bottom:12px}.composition-app .form-actions,.composition-app .record-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app .record-actions{margin-top:12px}.composition-app .record-table{overflow:auto;max-width:100%}.composition-app table{width:100%;border-collapse:collapse;background:white}.composition-app th,.composition-app td{text-align:left;padding:12px;border-bottom:1px solid var(--app-line);overflow-wrap:anywhere;min-width:110px}.composition-app input[type=checkbox]{width:24px;min-height:24px} .composition-app{--app-accent:#086d60;--app-bg:#f4f6f8;--app-ink:#152c32;--app-line:#dbe4e5;color:var(--app-ink);background:var(--app-bg);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;color-scheme:light}.composition-app[data-accent=blue]{--app-accent:#2456a8}.composition-app[data-accent=purple]{--app-accent:#7844a6}.composition-app *{box-sizing:border-box;min-width:0}.composition-app header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 24px;border-bottom:1px solid var(--app-line);background:white}.composition-app .header-actions{display:flex;gap:8px;flex-wrap:wrap}.composition-app button,.composition-app input,.composition-app select,.composition-app textarea{font:inherit;border:1px solid var(--app-line);border-radius:10px;background:white;color:inherit;min-height:44px;padding:9px 12px;max-width:100%}.composition-app button{cursor:pointer}.composition-app button:disabled{opacity:.5;cursor:default}.composition-app :focus-visible{outline:3px solid #e6a640;outline-offset:2px}.composition-app nav{display:flex;gap:8px;padding:12px 24px;overflow:auto}.composition-app nav [aria-current=page]{background:var(--app-accent);color:white}.composition-app main{max-width:1280px;margin:auto;padding:24px}.composition-app h1{font-size:clamp(28px,4vw,42px);line-height:1.2;letter-spacing:-.04em;margin:0}.composition-app h2,.composition-app h3,.composition-app p{margin:0}.composition-app .node-stack{display:flex;flex-direction:column}.composition-app .node-grid{display:grid;grid-template-columns:repeat(var(--app-grid-columns,2),minmax(0,1fr));gap:16px}.composition-app .node-card{background:white;border:1px solid var(--app-line);border-radius:18px;padding:22px}.composition-app .node-metric{display:grid;gap:6px;border-top:3px solid var(--app-accent)}.composition-app .node-metric strong{font-size:36px;overflow-wrap:anywhere}.composition-app .node-metric span,.composition-app .node-metric small,.composition-app .quiet{color:#586b70}.composition-app .builder-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px}.composition-app aside{background:white;border:1px solid var(--app-line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}.composition-app label{display:grid;gap:6px}.composition-app textarea{width:100%;min-height:120px;font:13px/1.5 monospace}.composition-app .source-editor{min-height:300px}.composition-app .node-selected{outline:2px dashed var(--app-accent);outline-offset:4px}.composition-app .component-error{background:#fff0ee;color:#a42424;border-radius:10px;padding:12px;overflow-wrap:anywhere}.composition-app .primary{background:var(--app-accent);color:white}.composition-app .record-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}.composition-app .record-list>li{padding:18px;background:white;border:1px solid var(--app-line);border-radius:14px}.composition-app dl{margin:10px 0 0}.composition-app dl>div{display:flex;justify-content:space-between;gap:14px}.composition-app dt{color:#586b70}.composition-app dd{margin:0;overflow-wrap:anywhere}.composition-app .empty{padding:24px;border:1px dashed var(--app-line);border-radius:14px}@media(max-width:767px){.composition-app .record-form form{grid-template-columns:1fr}.composition-app header{padding:12px 16px;align-items:start}.composition-app header strong{max-width:45%}.composition-app .header-actions{justify-content:end}.composition-app .header-actions button{font-size:12px}.composition-app nav{padding:12px 16px}.composition-app main{padding:20px 16px}.composition-app .builder-layout{grid-template-columns:1fr}.composition-app .node-grid{grid-template-columns:repeat(var(--app-grid-mobile-columns,1),minmax(0,1fr))!important}.composition-app .node-card{padding:18px}.composition-app aside{margin-top:16px}}`;
+const styledMode = `.composition-app[data-styled]{color:var(--app-ink);background:var(--app-bg);color-scheme:var(--app-scheme);font-size:calc(16px * var(--app-font-scale,1))}.composition-app[data-styled] header,.composition-app[data-styled] aside,.composition-app[data-styled] .node-card,.composition-app[data-styled] .record-list>li,.composition-app[data-styled] table,.composition-app[data-styled] button,.composition-app[data-styled] input,.composition-app[data-styled] select,.composition-app[data-styled] textarea{background:var(--app-surface);color:inherit}.composition-app[data-styled] nav [aria-current=page],.composition-app[data-styled] .primary{background:var(--app-accent);color:var(--app-accent-ink)}.composition-app[data-styled] .node-metric span,.composition-app[data-styled] .node-metric small,.composition-app[data-styled] .quiet,.composition-app[data-styled] dt{color:var(--app-muted)}.composition-app[data-styled] :focus-visible{outline-color:var(--app-focus)}.composition-app [data-node-style]{color:var(--node-ink,inherit);background:var(--node-bg,transparent)}.composition-app [data-node-style] .primary{background:var(--node-accent,var(--app-accent));color:var(--node-accent-ink,#fff)}`;

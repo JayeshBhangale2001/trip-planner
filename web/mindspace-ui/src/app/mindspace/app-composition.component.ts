@@ -14,6 +14,7 @@ import { VaultService } from './vault.service';
 import { AuthService } from './auth.service';
 import { AppCompositionService } from './app-composition.service';
 import { parseAppComposition } from './lib/app-composition';
+import { STYLE_PATH, normalizeVaultStyles } from './lib/app-styles';
 import { isNativeApp } from './lib/platform';
 @Component({
   selector: 'app-composition',
@@ -81,6 +82,9 @@ export class AppCompositionComponent {
   private react?: typeof import('react');
   private view?: typeof import('./app-composition.react');
   private alive = true;
+  private readonly hostScheme = signal<'light' | 'dark'>(
+    document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark',
+  );
   private dirty = false;
   private recoveryEditing = false;
   private recoveryRevision = 0;
@@ -94,8 +98,13 @@ export class AppCompositionComponent {
         if (this.dirty) throw Error('Publish or discard the app composition draft first.');
       },
     );
+    const theme = new MutationObserver(() =>
+      this.hostScheme.set(document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark'),
+    );
+    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     inject(DestroyRef).onDestroy(() => {
       this.alive = false;
+      theme.disconnect();
       this.root?.unmount();
       unregister();
       void this.back?.remove();
@@ -115,6 +124,7 @@ export class AppCompositionComponent {
     effect(() => {
       this.loaded();
       this.vault.texts();
+      this.hostScheme();
       this.vault.files();
       this.vault.writable();
       this.query();
@@ -329,6 +339,23 @@ export class AppCompositionComponent {
           },
           dirty: (value) => {
             if (current()) this.dirty = value;
+          },
+          hostScheme: this.hostScheme(),
+          vaultStyles: this.vault.text(STYLE_PATH),
+          saveStyles: async (source) => {
+            if (!current()) throw Error('Account or vault changed.');
+            const text = normalizeVaultStyles(source);
+            const existing = this.vault.text(STYLE_PATH);
+            await this.commands.run([
+              existing
+                ? {
+                    kind: 'update',
+                    path: STYLE_PATH,
+                    text,
+                    expectedRevision: this.vault.revision(STYLE_PATH),
+                  }
+                : { kind: 'create', path: STYLE_PATH, text },
+            ]);
           },
         }),
       );
