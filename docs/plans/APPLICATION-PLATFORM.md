@@ -199,3 +199,9 @@ Two independent experiences must eventually be authored through the same contrac
 - A publication preview renders desktop and 360×800 frames for an app or a page. It does not execute actions or write. A share snapshot is created only by an explicit action and is revoked by undo or by deleting `Previews/{id}.preview.json`.
 - MCP adds `preview_publication` and `prepare_preview_snapshot` (125 tools). Preparation does not write, and `share` must be true. See [APP-PREVIEWS.md](../connected-documents/APP-PREVIEWS.md). Local verification: 794 frontend tests, 189 backend tests, and the desktop/360×800 preview scenarios. Screenshots: `docs/screenshots/app-preview-{desktop,mobile}.png`.
 - **Next:** multiple apps per vault. AP4 real application builds and AP5 hardening remain after that.
+
+## Progress — multiple apps
+
+- A vault without `Mindspace.apps.json` still opens `Mindspace.app.json`. Additional apps live in their own `.app.json` files. Switching changes only the registry's active id and does not copy pages, records, or styles.
+- An app marked `access: "write"` can be opened only by someone who can edit the vault. `ui.app-embed` shows another app's title and screens and cannot embed the current app or run its actions.
+- MCP adds `list_vault_apps`, `prepare_app_switch`, and `prepare_additional_app`. Desktop and phone use the same switcher. AP4 real application builds and AP5 hardening remain next and are not started.

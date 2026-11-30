@@ -16,6 +16,7 @@ import { AppCompositionService } from './app-composition.service';
 import { parseAppComposition } from './lib/app-composition';
 import { STYLE_PATH, normalizeVaultStyles } from './lib/app-styles';
 import { parsePreviewSnapshot } from './lib/app-preview';
+import { APPS_PATH, addVaultApp, resolveActiveApp, switchVaultApp } from './lib/app-registry';
 import { isNativeApp } from './lib/platform';
 @Component({
   selector: 'app-composition',
@@ -83,6 +84,13 @@ export class AppCompositionComponent {
   private react?: typeof import('react');
   private view?: typeof import('./app-composition.react');
   private alive = true;
+  private editorPath() {
+    try {
+      return resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable()).path;
+    } catch {
+      return 'Mindspace.app.json';
+    }
+  }
   private readonly hostScheme = signal<'light' | 'dark'>(
     document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark',
   );
@@ -94,7 +102,7 @@ export class AppCompositionComponent {
   constructor() {
     const unregister = this.vault.registerEditor(
       'composition-' + crypto.randomUUID(),
-      () => 'Mindspace.app.json',
+      () => this.editorPath(),
       async () => {
         if (this.dirty) throw Error('Publish or discard the app composition draft first.');
       },
@@ -227,7 +235,7 @@ export class AppCompositionComponent {
         this.recoveryEditing = false;
         this.dirty = false;
       } else {
-        if (this.recoveryRevision !== this.vault.revision('Mindspace.app.json'))
+        if (this.recoveryRevision !== this.vault.revision(this.editorPath()))
           this.error.set(
             'The app changed remotely. Your recovery draft is preserved. Copy it before discarding, or retry the original pending publication.',
           );
@@ -235,7 +243,8 @@ export class AppCompositionComponent {
       }
     }
     try {
-      const source = this.vault.text('Mindspace.app.json'),
+      const active = resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable()),
+        source = this.vault.text(active.path),
         app = parseAppComposition(source);
       this.error.set('');
       const context = this.vault.contextId(),
@@ -244,9 +253,9 @@ export class AppCompositionComponent {
           this.alive && context === this.vault.contextId() && account === this.auth.contextId();
       this.root.render(
         this.react.createElement(this.view.CompositionApp, {
-          key: context + ':' + account,
+          key: context + ':' + account + ':' + active.id,
           source,
-          revision: this.vault.revision('Mindspace.app.json'),
+          revision: this.vault.revision(active.path),
           revisions: Object.fromEntries(
             this.vault
               .filePaths()
@@ -349,6 +358,41 @@ export class AppCompositionComponent {
             if (this.vault.text(path)) throw Error('A preview with that id already exists.');
             await this.commands.run([{ kind: 'create', path, text }]);
           },
+          appsSource: this.vault.text(APPS_PATH),
+          appSources: Object.fromEntries(
+            this.vault
+              .filePaths()
+              .filter((path) => path.endsWith('.app.json'))
+              .map((path) => [path, this.vault.text(path)]),
+          ),
+          appId: active.id,
+          switchApp: async (id) => {
+            if (!current()) throw Error('Account or vault changed.');
+            const text = switchVaultApp(this.vault.text(APPS_PATH), id, this.vault.writable());
+            await this.commands.run([
+              {
+                kind: 'update',
+                path: APPS_PATH,
+                text,
+                expectedRevision: this.vault.revision(APPS_PATH),
+              },
+            ]);
+          },
+          addApp: async (title) => {
+            if (!current()) throw Error('Account or vault changed.');
+            const id = title
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '')
+              .slice(0, 24);
+            if (!/^[a-z]/.test(id)) throw Error('Start the app name with a letter.');
+            const ops = addVaultApp(this.vault.text(APPS_PATH), id, title).map((op) =>
+              op.kind === 'update'
+                ? { ...op, expectedRevision: this.vault.revision(op.path) }
+                : op,
+            );
+            await this.commands.run(ops);
+          },
           saveStyles: async (source) => {
             if (!current()) throw Error('Account or vault changed.');
             const text = normalizeVaultStyles(source);
@@ -370,8 +414,8 @@ export class AppCompositionComponent {
       this.root.render(null);
       this.error.set((e as Error).message);
       if (!this.recoveryEditing) {
-        this.recovery.set(this.vault.text('Mindspace.app.json'));
-        this.recoveryRevision = this.vault.revision('Mindspace.app.json');
+        this.recovery.set(this.vault.text(this.editorPath()));
+        this.recoveryRevision = this.vault.revision(this.editorPath());
       }
     }
   }

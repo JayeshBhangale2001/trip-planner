@@ -234,6 +234,11 @@ export const APP_COMPONENTS: Record<
     slots: [],
   },
   'ui.divider': { label: 'Divider', props: {}, slots: [] },
+  'ui.app-embed': {
+    label: 'Embedded app',
+    props: { app: { type: 'text', default: '' } },
+    slots: [],
+  },
 };
 for (const type of ROW_COMPONENTS) APP_COMPONENTS[type].rowSafe = true;
 for (const [type, props] of Object.entries(ROW_BINDABLE)) APP_COMPONENTS[type].rowBindings = props;

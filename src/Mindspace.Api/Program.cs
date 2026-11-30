@@ -35,6 +35,7 @@ builder.Services.AddScoped<AppDefinitionService>();
 builder.Services.AddScoped<AppFileService>();
 builder.Services.AddScoped<StyleService>();
 builder.Services.AddScoped<PreviewService>();
+builder.Services.AddScoped<AppRegistryService>();
 builder.Services.AddSingleton(new VaultIndexStore(Environment.GetEnvironmentVariable("MINDSPACE_INDEX_DIR") ?? Path.Combine(Path.GetTempPath(), "mindspace-index")));
 builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();

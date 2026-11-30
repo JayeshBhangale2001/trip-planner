@@ -3,6 +3,7 @@ import {isCompositionSource} from './lib/app-composition';
 import { DiaryAppComponent } from './diary-app.component';
 import { VaultService } from './vault.service';
 import { APP_PATH } from './lib/diary-app';
+import { APPS_PATH, resolveActiveApp } from './lib/app-registry';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Component, inject } from '@angular/core';
@@ -16,14 +17,14 @@ import { WorkspaceComponent } from './workspace.component';
   template: `
     @if (
       vault.ready() &&
-      vault.text(appPath) &&
+      vault.text(activePath()) &&
       query().get('builder') !== '1' &&
       !params().get('file')
     ) {
-      @if(isCompositionSource(vault.text(appPath))){<app-composition />}@else{<app-diary-app />}
+      @if(isCompositionSource(vault.text(activePath()))){<app-composition />}@else{<app-diary-app />}
     } @else {
-      @if (vault.ready() && vault.text(appPath)) {
-        <button class="app-return" (click)="openApp()">{{isCompositionSource(vault.text(appPath)) ? 'Return to app' : 'Return to fitness app'}}</button>
+      @if (vault.ready() && vault.text(activePath())) {
+        <button class="app-return" (click)="openApp()">{{isCompositionSource(vault.text(activePath())) ? 'Return to app' : 'Return to fitness app'}}</button>
       }
       @if (platform.mobile()) {
         <app-mobile-shell />
@@ -52,6 +53,14 @@ export class ShellComponent {
   protected readonly isCompositionSource=isCompositionSource;
   protected readonly vault = inject(VaultService);
   protected readonly appPath = APP_PATH;
+  protected activePath() {
+    this.vault.texts();
+    try {
+      return resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable()).path;
+    } catch {
+      return '';
+    }
+  }
   protected readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly params = toSignal(this.route.paramMap, {
