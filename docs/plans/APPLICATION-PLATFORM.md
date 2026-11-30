@@ -60,7 +60,7 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 
 - [x] Promote a variant/instance customization into a separate reusable native definition; version dependencies and schema evolution.
 - [x] Visual native component/slot insertion, arrangement and responsive container layout controls with keyboard/touch move buttons.
-- Arbitrary repeated row component trees, extending the trusted native field slots delivered in AP2.
+- [x] Bounded repeated native row component trees, extending AP2 field slots; nested/stateful row controls remain follow-ups.
 - Style-token overrides, configurable presets, dependency inspection and publish previews.
 - Multiple app launchers per vault and embedded app compositions.
 - Full JSX runtime only after capability isolation, execution limits, failure recovery and account/vault boundary tests are satisfied.
@@ -152,3 +152,11 @@ Two independent experiences must eventually be authored through the same contrac
 - `prepare_app_structure` and its HTTP preparation endpoint use the same pure editor as the UI. No rendering or preparation executes actions or writes records. Root/cycle/identity/slot/reference/binding guards and account/writer boundaries remain enforced. See [usage and payloads](../connected-documents/APP-STRUCTURE.md).
 - **Next:** bounded arbitrary repeated row component trees, extending AP2's trusted field layouts. Define row-scoped read bindings, permitted native components/slots, stable identity, paging, validation and draft/action boundaries before adding the visual row editor. Then style-token authoring and publish/dependency previews, followed by multiple launchers/embedded compositions. AP4 real applications and AP5 hardening remain planned.
 - This completes native component-tree/container authoring; record field-section JSON editing remains available. Drag/drop, arbitrary row children, full executable JSX and durable cross-reload designer drafts are not claimed here.
+
+## Progress — AP3 bounded repeated row components
+
+- PR #55 merged (`6bd6634`) after its complete frontend/backend/browser and Android workflow passed.
+- `ui.records` row slots compose native presentation components per current query row, with read-only scalar bindings and native `ui.record-value` rendering for rich/file/relation/calculated fields. Counts/totals, paging and native edit/delete/forms retain existing providers, permissions and transaction guards.
+- The designer creates/arranges row trees, selects native fields and applies row bindings; empty lists have a labelled designer-only template preview. Native preset promotion/reuse/pins preserve contextual row bindings without data snapshots. Existing structure/catalog/prepare/command MCP contracts expose the same feature, including `kind:bind-row` and contextual field dependencies.
+- Bounds: 40 template nodes, query page limit 50, app-wide 2000 expanded native component instances, plus existing source/depth limits. Stateful/nested row controls, non-presentation row targets, bad fields, incompatible presets and scope escapes are rejected. See [guide](../connected-documents/APP-ROWS.md).
+- **Next:** style-token authoring and dependency/publish previews, then multiple launchers and embedded compositions. Full executable JSX remains gated on isolation; advanced row controls/nesting can extend this bounded contract later. AP4 real apps and AP5 hardening remain planned.

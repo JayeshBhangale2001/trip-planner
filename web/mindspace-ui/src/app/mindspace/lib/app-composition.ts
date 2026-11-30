@@ -12,7 +12,32 @@ import { componentRegistry, type ComponentRelease } from './component-library';
 import { parseComponentTemplate, type TemplateNode } from './component-template';
 import { inspectFormula } from './formula';
 export type AppValue = string | number | boolean;
-export type AppBinding = { state: string } | { query: string; field: 'count' | 'sum' };
+export type AppBinding =
+  { state: string } | { query: string; field: 'count' | 'sum' } | { row: string };
+export interface AppRowContext {
+  query: string;
+  values?: Record<string, unknown>;
+  id?: string;
+}
+export const APP_ROW_LIMITS = { templateNodes: 40, pageRows: 50, expandedNodes: 2000 } as const;
+const ROW_COMPONENTS = [
+  'ui.stack',
+  'ui.grid',
+  'ui.card',
+  'ui.heading',
+  'ui.text',
+  'ui.metric',
+  'ui.divider',
+  'ui.button',
+  'ui.record-value',
+];
+const ROW_BINDABLE: Record<string, string[]> = {
+  'ui.heading': ['text'],
+  'ui.text': ['text'],
+  'ui.metric': ['label', 'value', 'unit'],
+  'ui.button': ['label'],
+  'ui.record-value': ['label'],
+};
 export interface AppNode {
   id: string;
   component: string;
@@ -91,6 +116,9 @@ export const APP_COMPONENTS: Record<
     label: string;
     props: Record<string, Prop>;
     slots: string[];
+    rowTemplate?: typeof APP_ROW_LIMITS;
+    rowSafe?: boolean;
+    rowBindings?: string[];
     recordLayout?: typeof RECORD_LAYOUT_CONTRACT;
   }
 > = {
@@ -190,11 +218,23 @@ export const APP_COMPONENTS: Record<
       titleProperty: { type: 'text', default: '' },
       empty: { type: 'text', default: 'No records yet.' },
     },
-    slots: [],
+    slots: ['row'],
+    rowTemplate: APP_ROW_LIMITS,
     recordLayout: RECORD_LAYOUT_CONTRACT,
+  },
+  'ui.record-value': {
+    label: 'Row field value',
+    props: {
+      property: { type: 'text', default: '' },
+      label: { type: 'text', default: '' },
+      showLabel: { type: 'checkbox', default: true },
+    },
+    slots: [],
   },
   'ui.divider': { label: 'Divider', props: {}, slots: [] },
 };
+for (const type of ROW_COMPONENTS) APP_COMPONENTS[type].rowSafe = true;
+for (const [type, props] of Object.entries(ROW_BINDABLE)) APP_COMPONENTS[type].rowBindings = props;
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 const safe = (v: unknown): v is string =>
@@ -341,9 +381,12 @@ export function parseAppComposition(source: string): AppComposition {
     if (n.bindings !== undefined) {
       dictionary(n.bindings, 50);
       for (const b of Object.values(n.bindings)) {
-        if (!object(b) || ('state' in b && 'query' in b) || (!('state' in b) && !('query' in b)))
+        if (!object(b) || ['state', 'query', 'row'].filter((k) => Object.hasOwn(b, k)).length !== 1)
           throw Error('Invalid property binding.');
-        if ('state' in b) {
+        if ('row' in b) {
+          if (!safe(b.row) || Object.keys(b).length !== 1)
+            throw Error('Invalid row property binding.');
+        } else if ('state' in b) {
           if (typeof b.state !== 'string' || !Object.hasOwn(a.state, b.state))
             throw Error('Unknown state binding.');
         } else if (
@@ -732,6 +775,18 @@ export function appQueries(
   );
 }
 
+export function appRowNodeCount(children: AppNode[]) {
+  let count = 0;
+  const walk = (n: AppNode) => {
+    if (++count > APP_ROW_LIMITS.templateNodes)
+      throw Error('Row templates support at most 40 component nodes.');
+    Object.values(n.slots ?? {})
+      .flat()
+      .forEach(walk);
+  };
+  children.forEach(walk);
+  return count;
+}
 export interface ResolvedAppNode {
   type: string;
   props: Record<string, AppValue>;
@@ -748,6 +803,7 @@ export function resolveAppNode(
   getRegistry?: () => ReturnType<typeof componentRegistry>,
   definitionOnly = false,
   getDefinitions?: () => ReturnType<typeof appDefinitionRegistry>,
+  row?: AppRowContext,
 ): ResolvedAppNode {
   const chain: AppVariant[] = [];
   let type = node.component;
@@ -816,9 +872,22 @@ export function resolveAppNode(
   }
   for (const [key, b] of Object.entries(node.bindings ?? {})) {
     if (!Object.hasOwn(schema, key)) throw Error('Unknown bound property: ' + key);
-    const v = 'state' in b ? state[b.state] : queries[b.query]?.[b.field];
+    let v: unknown;
+    if ('row' in b) {
+      if (!row) throw Error('Row bindings require a record list row slot.');
+      if (!ROW_BINDABLE[type]?.includes(key))
+        throw Error('Row bindings can only change presentation properties.');
+      const property = queries[row.query]?.properties.find((p) => p.id === b.row);
+      if (!property) throw Error('Row property is unavailable: ' + b.row);
+      if (['relation', 'files', 'multi-select'].includes(property.type))
+        throw Error('Use a Row field value component for non-scalar fields.');
+      v = row.values === undefined ? schema[key].default : row.values[b.row];
+      if (v === null || v === undefined) v = schema[key].default;
+      if (!scalar(v)) throw Error('Row binding needs a bounded scalar value.');
+      if (schema[key].type === 'text') v = String(v);
+    } else v = 'state' in b ? state[b.state] : queries[b.query]?.[b.field];
     if (v === undefined) throw Error('Binding value is unavailable.');
-    values[key] = v;
+    values[key] = v as AppValue;
   }
   for (const [key, p] of Object.entries(schema)) {
     const v = values[key];
@@ -954,6 +1023,24 @@ export function resolveAppNode(
       action?.kind === 'save-record' ? action.fields.map((f) => f.property) : undefined,
     );
   }
+  if (row && !ROW_COMPONENTS.includes(type))
+    throw Error(
+      'Row templates support read-only native presentation components; nested lists/forms/inputs are not supported.',
+    );
+  if (type === 'ui.record-value') {
+    if (!row && !definitionOnly) throw Error('Row field values require a record list row slot.');
+    if (row && !queries[row.query]?.properties.some((p) => p.id === values['property']))
+      throw Error('Choose a property from the row query.');
+  }
+  if (type === 'ui.records' && node.slots?.['row']?.length) {
+    appRowNodeCount(node.slots['row']);
+    if (recordLayout || source !== undefined || presentation !== undefined)
+      throw Error('Choose a row template, record layout or replacing JSX presentation.');
+    if ((app.queries[String(values['query'])]?.limit ?? 25) > APP_ROW_LIMITS.pageRows)
+      throw Error('Row templates support at most 50 rows per page.');
+  }
+  if (row && type === 'ui.button' && values['action'])
+    appActionEffects(app, String(values['action']), state);
   for (const key of Object.keys(node.slots ?? {}))
     if (!APP_COMPONENTS[type]?.slots.includes(key))
       throw Error('Unsupported component slot: ' + key);
@@ -974,6 +1061,7 @@ export function resolveAppNode(
         }
         if (n.tag === 'Value' && !Object.hasOwn(values, n.attrs?.['property'] ?? ''))
           throw Error('JSX references an undeclared property.');
+        if (row && n.tag === 'Button') appActionEffects(app, n.attrs?.['action'] ?? '', state);
         if (n.tag === 'Button' && !Object.hasOwn(app.actions, n.attrs?.['action'] ?? ''))
           throw Error('JSX action is unavailable.');
         walk(n.children ?? []);
@@ -997,8 +1085,10 @@ export function createAppResolver(
 ) {
   let registry: ReturnType<typeof componentRegistry> | undefined;
   let definitions: ReturnType<typeof appDefinitionRegistry> | undefined;
-  return (node: AppNode, definitionOnly = false) =>
-    resolveAppNode(
+  let expanded = 0;
+  const counted = new Set<string>();
+  return (node: AppNode, definitionOnly = false, row?: AppRowContext) => {
+    const result = resolveAppNode(
       app,
       node,
       files,
@@ -1010,7 +1100,18 @@ export function createAppResolver(
       },
       definitionOnly,
       () => (definitions ??= appDefinitionRegistry(files)),
+      row,
     );
+    if (result.type === 'ui.records' && node.slots?.['row']?.length && !counted.has(node.id)) {
+      counted.add(node.id);
+      expanded +=
+        appRowNodeCount(node.slots['row']) *
+        (app.queries[String(result.props['query'])].limit ?? 25);
+      if (expanded > APP_ROW_LIMITS.expandedNodes)
+        throw Error('App row templates exceed the 2000 expanded-node budget.');
+    }
+    return result;
+  };
 }
 export function validateAppComposition(source: string, files: Record<string, string> = {}) {
   const app = parseAppComposition(source),
@@ -1052,14 +1153,24 @@ export function validateAppComposition(source: string, files: Record<string, str
       }
     }
   const resolve = createAppResolver(app, files, app.state, queries);
-  const walk = (n: AppNode) => {
-    resolve(n);
-    for (const children of Object.values(n.slots ?? {})) for (const child of children) walk(child);
+  const walk = (n: AppNode, row?: AppRowContext) => {
+    const r = resolve(n, false, row);
+    for (const [slot, children] of Object.entries(n.slots ?? {}))
+      for (const child of children) walk(child, appSlotRowContext(r, slot, row));
   };
   for (const screen of app.screens) walk(screen.root);
   for (const id of Object.keys(app.variants))
     resolve({ id: 'validate-variant', component: id }, true);
   return app;
+}
+export function appSlotRowContext(
+  node: ResolvedAppNode,
+  slot: string,
+  row?: AppRowContext,
+): AppRowContext | undefined {
+  return node.type === 'ui.records' && slot === 'row'
+    ? { query: String(node.props['query']) }
+    : row;
 }
 export function updateAppNode(
   app: AppComposition,

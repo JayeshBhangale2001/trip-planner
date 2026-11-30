@@ -162,5 +162,12 @@ export function appDefinitionDependencies(d: AppComponentSpec) {
     };
     walk(parseComponentTemplate(d.presentation));
   }
-  return refs;
+  return {
+    ...refs,
+    ...(d.base === 'ui.record-value' &&
+    typeof d.props?.['property'] === 'string' &&
+    d.props['property']
+      ? { rowFields: [d.props['property']] }
+      : {}),
+  };
 }
