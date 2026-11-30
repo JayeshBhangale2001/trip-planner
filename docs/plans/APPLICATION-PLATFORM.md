@@ -61,9 +61,35 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Promote a variant/instance customization into a separate reusable native definition; version dependencies and schema evolution.
 - [x] Visual native component/slot insertion, arrangement and responsive container layout controls with keyboard/touch move buttons.
 - [x] Bounded repeated native row component trees, extending AP2 field slots; nested/stateful row controls remain follow-ups.
-- Style-token overrides, configurable presets, dependency inspection and publish previews.
-- Multiple app launchers per vault and embedded app compositions.
+- [x] Style tokens for pages, components and published output. See the style slice below.
+- Publish previews: a read-only desktop and phone frame of a page or app as it will look when published. The preview uses the same renderer and tokens, does not execute actions or write the vault, and is not shareable until the author explicitly creates a snapshot. A share link stores only that frozen snapshot, carries no account token, and can be revoked by deleting it. Dependency inspection lists the app, style and data files the preview reads.
+- Multiple apps per vault: more than one app document, each with its own screens, navigation, styles and permission role. Desktop and mobile can switch the active app. One app can embed another app's screen as a read-only region. The legacy `Mindspace.app.json` remains the default app.
 - Full JSX runtime only after capability isolation, execution limits, failure recovery and account/vault boundary tests are satisfied.
+
+### AP3 styles — tokens for pages, components and published output
+
+- Vault file `Mindspace.styles.json` is optional. When it is absent, pages and accent-only apps keep their current appearance.
+- Tokens are ink, muted, background, surface, line, accent, accentInk and focus, with separate light and dark palettes, a system/light/dark scheme, radius, space and a small/body/large font scale.
+- Text pairs require 4.5:1 and focus rings 3:1. Colors are hex only.
+- A page override may name one Markdown or native page and stays in the vault style file. At most 40 overrides.
+- An app theme opts in with `colorScheme`, `useVault` or a palette. `{accent:"teal"|"blue"|"purple"}` alone stays on the existing light appearance.
+- A component may set text and background together, plus an accent that has a readable ink. Arbitrary CSS is rejected.
+- Ordinary fields edit the tokens. JSON is an advanced replacement. The same parser serves the app builder, page/settings panels, HTTP prepare and MCP `inspect_style_contract`, `read_vault_styles` and `prepare_vault_styles`.
+- Saves use the existing revision-checked command, exact retry and undo. Readers can inspect and prepare but cannot submit. Preparation does not write.
+
+### AP3 previews — published appearance without mutation
+
+- Preview a page or an app inside a desktop frame and a 360×800 phone frame.
+- The preview is read-only: no record actions, no publication, no vault writes, and no account credentials in the frame.
+- It is local until the author explicitly creates a share snapshot. The snapshot is a frozen copy, unlisted, and revocable by deleting that file.
+- Show the files the preview depends on. A missing or low-contrast style is an error, not a silent fallback that writes a repair.
+
+### AP3 apps — several apps in one vault
+
+- A vault can store multiple version-2 app documents. `Mindspace.app.json` remains the default when present.
+- Each app has its own screens, navigation, theme and a permission role. Switching apps on desktop and mobile does not copy records between them.
+- A screen can embed another app's screen as a read-only region. The embed cannot submit the host's commands or read another account.
+- Existing single-app vaults keep working. No production Gym data is rewritten.
 
 ### AP4 — compose the real applications
 
@@ -155,9 +181,15 @@ Two independent experiences must eventually be authored through the same contrac
 
 ## Progress — AP3 bounded repeated row components
 
-- Implemented on PR #56 (`feat/reusable-row-components`). Merged #55 (`6bd6634`) is visual structure authoring and does not include row templates. The merge commit is recorded after the squash merge.
+- PR #56 squash-merged as `c858eac`. Workflow [46346146493](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46346146493) passed checks and the APK job. Merged #55 (`6bd6634`) is visual structure authoring and does not include row templates.
 - `ui.records` row slots compose native presentation components per current query row, with read-only scalar bindings and native `ui.record-value` rendering for rich/file/relation/calculated fields. Counts/totals, paging and native edit/delete/forms retain existing providers, permissions and transaction guards.
 - The designer creates/arranges row trees, selects native fields and applies row bindings; empty lists have a labelled designer-only template preview. Native preset promotion/reuse/pins preserve contextual row bindings without data snapshots. Existing structure/catalog/prepare/command MCP contracts expose the same feature, including `kind:bind-row` and contextual field dependencies.
 - Bounds: 40 template nodes, query page limit 50, app-wide 2000 expanded native component instances, plus existing source/depth limits. Stateful/nested row controls, non-presentation row targets, bad fields, incompatible presets and scope escapes are rejected. See [guide](../connected-documents/APP-ROWS.md).
 - Evidence for product head `e073304`: checks job on workflow run [46339688683](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46339688683) passed 787 frontend tests, 187 backend tests and all 234 production-browser scenarios. Gradle reported `BUILD SUCCESSFUL`. The APK job was red only because `actions/upload-artifact` hit the account storage quota (138 retained APK artifacts; this integration cannot delete them; GitHub recalculates usage every 6–12 hours). The workflow now requires the assembled APK and its digest, keeps artifact upload best-effort, and retains new artifacts for 5 days.
-- **Next:** style tokens for pages, components and published output, then read-only publish previews, then multiple apps per vault. Full executable JSX remains gated on isolation; advanced row controls/nesting can extend this bounded contract later. AP4 real apps and AP5 hardening remain planned and are not started by the style, preview or multi-app slices.
+- **Next after this merge:** style tokens, then publish previews, then multiple apps. Full executable JSX remains gated on isolation. AP4 real apps and AP5 hardening remain planned.
+
+## Progress — AP3 style tokens
+
+- This branch adds optional `Mindspace.styles.json`, opt-in app themes, component colors, and page overrides. Missing files and accent-only apps keep the current appearance. Contrast floors are 4.5:1 for text and 3:1 for focus. MCP adds `inspect_style_contract`, `read_vault_styles`, and `prepare_vault_styles` (123 tools). See [APP-STYLES.md](../connected-documents/APP-STYLES.md).
+- Local verification: 792 frontend tests, 188 backend tests, and the new desktop/360×800 style scenarios. Screenshots: `docs/screenshots/app-styles-{builder,published}-{desktop,mobile}.png`.
+- **Next:** read-only publish previews, then multiple apps per vault. AP4 real application builds and AP5 hardening stay after those slices.

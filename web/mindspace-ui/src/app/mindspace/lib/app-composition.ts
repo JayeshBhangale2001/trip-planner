@@ -11,6 +11,7 @@ import { parseDatabase, safeVaultPath, databaseEvaluator, type Database } from '
 import { componentRegistry, type ComponentRelease } from './component-library';
 import { parseComponentTemplate, type TemplateNode } from './component-template';
 import { inspectFormula } from './formula';
+import { normalizeAppTheme, normalizeNodeStyle, type AppTheme, type NodeStyle } from './app-styles';
 export type AppValue = string | number | boolean;
 export type AppBinding =
   { state: string } | { query: string; field: 'count' | 'sum' } | { row: string };
@@ -47,6 +48,7 @@ export interface AppNode {
   recordLayout?: RecordLayout;
   presentation?: string;
   release?: number;
+  style?: NodeStyle;
 }
 export interface AppVariant {
   base: string;
@@ -104,7 +106,7 @@ export interface AppComposition {
   variants: Record<string, AppVariant>;
   actions: Record<string, AppAction>;
   screens: { id: string; title: string; root: AppNode }[];
-  theme?: { accent?: 'teal' | 'blue' | 'purple' };
+  theme?: AppTheme;
 }
 interface Prop {
   type: 'text' | 'number' | 'checkbox' | 'value';
@@ -279,12 +281,9 @@ export function parseAppComposition(source: string): AppComposition {
   props(a.state);
   if (!Array.isArray(a.screens) || !a.screens.length || a.screens.length > 12)
     throw Error('An app needs 1–12 screens.');
-  if (
-    a.theme &&
-    (!object(a.theme) ||
-      (a.theme.accent !== undefined && !['teal', 'blue', 'purple'].includes(a.theme.accent)))
-  )
-    throw Error('Choose a supported accent token.');
+  const theme = normalizeAppTheme(a.theme);
+  if (theme) a.theme = theme;
+  else delete a.theme;
   for (const q of Object.values(a.queries)) {
     if (!object(q)) throw Error('Invalid app query.');
     if (
@@ -378,6 +377,9 @@ export function parseAppComposition(source: string): AppComposition {
       if (typeof n.presentation !== 'string') throw Error('JSX source must be text.');
       parseComponentTemplate(n.presentation);
     }
+    const nodeStyle = normalizeNodeStyle(n.style);
+    if (nodeStyle) n.style = nodeStyle;
+    else delete n.style;
     if (n.bindings !== undefined) {
       dictionary(n.bindings, 50);
       for (const b of Object.values(n.bindings)) {

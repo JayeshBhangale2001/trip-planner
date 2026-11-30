@@ -1154,6 +1154,408 @@ exports.lexer = Mn;
 //# sourceMappingURL=marked.esm.js.map
 
 },
+"./app-styles":function(exports,require){
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.BUILTIN_DARK = exports.BUILTIN_LIGHT = exports.STYLE_KEYS = exports.STYLE_PATH = void 0;
+exports.contrastRatio = contrastRatio;
+exports.normalizeHex = normalizeHex;
+exports.assertPalette = assertPalette;
+exports.builtinStyles = builtinStyles;
+exports.parseVaultStyles = parseVaultStyles;
+exports.serializeVaultStyles = serializeVaultStyles;
+exports.normalizeVaultStyles = normalizeVaultStyles;
+exports.normalizeAppTheme = normalizeAppTheme;
+exports.normalizeNodeStyle = normalizeNodeStyle;
+exports.resolveAppStyle = resolveAppStyle;
+exports.resolvePageStyle = resolvePageStyle;
+exports.nodeStyleVars = nodeStyleVars;
+exports.styleContract = styleContract;
+const database_1 = require("./database");
+exports.STYLE_PATH = 'Mindspace.styles.json';
+exports.STYLE_KEYS = [
+    'ink',
+    'muted',
+    'background',
+    'surface',
+    'line',
+    'accent',
+    'accentInk',
+    'focus',
+];
+exports.BUILTIN_LIGHT = {
+    ink: '#152c32',
+    muted: '#586b70',
+    background: '#f4f6f8',
+    surface: '#ffffff',
+    line: '#dbe4e5',
+    accent: '#086d60',
+    accentInk: '#ffffff',
+    focus: '#92400e',
+};
+exports.BUILTIN_DARK = {
+    ink: '#e7f1f2',
+    muted: '#b7c6c8',
+    background: '#10181b',
+    surface: '#1b262a',
+    line: '#314247',
+    accent: '#3dbaa6',
+    accentInk: '#06221d',
+    focus: '#e6a640',
+};
+const ACCENTS = {
+    teal: {
+        light: { accent: '#086d60', accentInk: '#ffffff' },
+        dark: { accent: '#3dbaa6', accentInk: '#06221d' },
+    },
+    blue: {
+        light: { accent: '#2456a8', accentInk: '#ffffff' },
+        dark: { accent: '#8eb4f5', accentInk: '#0c1c33' },
+    },
+    purple: {
+        light: { accent: '#7844a6', accentInk: '#ffffff' },
+        dark: { accent: '#d2b3ef', accentInk: '#241433' },
+    },
+};
+const SCALES = { small: 0.875, body: 1, large: 1.125 };
+const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const fields = (v) => v;
+function contrastRatio(a, b) {
+    const channel = (hex, i) => {
+        const n = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+        return n <= 0.03928 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = (hex) => 0.2126 * channel(hex, 0) + 0.7152 * channel(hex, 1) + 0.0722 * channel(hex, 2);
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+}
+function normalizeHex(value, label = 'Color') {
+    if (typeof value !== 'string' || !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value))
+        throw Error(`${label} must be a #RGB or #RRGGBB color.`);
+    const hex = value.slice(1);
+    const full = hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex;
+    return '#' + full.toLowerCase();
+}
+function assertPalette(palette, label) {
+    const pairs = [
+        ['ink', 'background', 4.5, 'text on page background'],
+        ['ink', 'surface', 4.5, 'text on surface'],
+        ['muted', 'background', 4.5, 'secondary text on page background'],
+        ['muted', 'surface', 4.5, 'secondary text on surface'],
+        ['accentInk', 'accent', 4.5, 'text on accent'],
+        ['focus', 'background', 3, 'focus ring on page background'],
+        ['focus', 'surface', 3, 'focus ring on surface'],
+    ];
+    for (const [fg, bg, min, name] of pairs) {
+        const ratio = contrastRatio(palette[fg], palette[bg]);
+        if (ratio + 1e-6 < min)
+            throw Error(`${label} ${name} is ${ratio.toFixed(2)}:1. Use at least ${min}:1 so text and controls stay readable.`);
+    }
+}
+function palette(value, label, partial = false) {
+    if (!object(value))
+        throw Error(`${label} colors must be an object.`);
+    const input = fields(value);
+    const extra = Object.keys(input).filter((k) => !exports.STYLE_KEYS.includes(k));
+    if (extra.length)
+        throw Error(`${label} uses an unsupported color token.`);
+    const out = {};
+    for (const key of exports.STYLE_KEYS) {
+        if (input[key] === undefined) {
+            if (!partial)
+                throw Error(`${label} is missing ${key}.`);
+            continue;
+        }
+        out[key] = normalizeHex(input[key], `${label} ${key}`);
+    }
+    return out;
+}
+function fullPalette(input, label) {
+    return palette(input, label);
+}
+function pagePath(path) {
+    return ((0, database_1.safeVaultPath)(path) &&
+        path.length <= 240 &&
+        !path.includes('\\') &&
+        /\.(?:md|mindpage\.json)$/i.test(path));
+}
+function builtinStyles() {
+    return {
+        version: 1,
+        kind: 'mindspace-styles',
+        colorScheme: 'system',
+        radius: 12,
+        space: 8,
+        fontScale: 'body',
+        light: { ...exports.BUILTIN_LIGHT },
+        dark: { ...exports.BUILTIN_DARK },
+    };
+}
+function parseVaultStyles(source) {
+    if (source.length > 100000)
+        throw Error('Style document exceeds 100,000 characters.');
+    let raw;
+    try {
+        raw = JSON.parse(source);
+    }
+    catch {
+        throw Error('Style document is not valid JSON.');
+    }
+    if (!object(raw) || raw.version !== 1 || raw.kind !== 'mindspace-styles')
+        throw Error('Use a version-1 mindspace-styles document.');
+    const allowed = new Set([
+        'version',
+        'kind',
+        'colorScheme',
+        'radius',
+        'space',
+        'fontScale',
+        'light',
+        'dark',
+        'pages',
+    ]);
+    if (Object.keys(raw).some((k) => !allowed.has(k)))
+        throw Error('Unsupported style setting.');
+    if (!['system', 'light', 'dark'].includes(String(raw.colorScheme)))
+        throw Error('Choose system, light, or dark.');
+    if (!Number.isInteger(raw.radius) || Number(raw.radius) < 0 || Number(raw.radius) > 24)
+        throw Error('Radius must be a whole number from 0 to 24.');
+    if (!Number.isInteger(raw.space) || Number(raw.space) < 4 || Number(raw.space) > 24)
+        throw Error('Space must be a whole number from 4 to 24.');
+    if (!['small', 'body', 'large'].includes(String(raw.fontScale)))
+        throw Error('Choose a small, body, or large font scale.');
+    const light = fullPalette(raw.light, 'Light');
+    const dark = fullPalette(raw.dark, 'Dark');
+    assertPalette(light, 'Light');
+    assertPalette(dark, 'Dark');
+    const styles = {
+        version: 1,
+        kind: 'mindspace-styles',
+        colorScheme: raw.colorScheme,
+        radius: Number(raw.radius),
+        space: Number(raw.space),
+        fontScale: raw.fontScale,
+        light,
+        dark,
+    };
+    if (raw.pages !== undefined) {
+        if (!object(raw.pages))
+            throw Error('A vault can store at most 40 page style overrides.');
+        const pages = fields(raw.pages);
+        if (Object.keys(pages).length > 40)
+            throw Error('A vault can store at most 40 page style overrides.');
+        styles.pages = {};
+        for (const [path, value] of Object.entries(pages)) {
+            if (!pagePath(path))
+                throw Error('Page styles apply only to Markdown or native pages in this vault.');
+            styles.pages[path] = pageStyle(value, styles, path);
+        }
+    }
+    return styles;
+}
+function pageStyle(value, base, path) {
+    if (!object(value))
+        throw Error(`Page style for ${path} must be an object.`);
+    const page = fields(value);
+    const allowed = new Set(['colorScheme', 'light', 'dark']);
+    if (Object.keys(page).some((k) => !allowed.has(k)))
+        throw Error('Unsupported page style setting.');
+    const style = {};
+    if (page.colorScheme !== undefined) {
+        if (!['inherit', 'light', 'dark'].includes(String(page.colorScheme)))
+            throw Error('A page uses inherit, light, or dark.');
+        style.colorScheme = page.colorScheme;
+    }
+    for (const scheme of ['light', 'dark']) {
+        if (page[scheme] === undefined)
+            continue;
+        const part = palette(page[scheme], `${path} ${scheme}`, true);
+        style[scheme] = part;
+        assertPalette({ ...base[scheme], ...part }, `${path} ${scheme}`);
+    }
+    return style;
+}
+function serializeVaultStyles(styles) {
+    return JSON.stringify(parseVaultStyles(JSON.stringify(styles)), null, 2);
+}
+function normalizeVaultStyles(source) {
+    return JSON.stringify(parseVaultStyles(source), null, 2);
+}
+function normalizeAppTheme(theme) {
+    if (theme === undefined)
+        return undefined;
+    if (!object(theme))
+        throw Error('Choose a supported accent token.');
+    const raw = fields(theme);
+    const allowed = new Set(['accent', 'colorScheme', 'useVault', 'light', 'dark']);
+    if (Object.keys(raw).some((k) => !allowed.has(k)))
+        throw Error('Unsupported app style setting.');
+    const next = {};
+    if (raw.accent !== undefined) {
+        if (!['teal', 'blue', 'purple'].includes(String(raw.accent)))
+            throw Error('Choose a supported accent token.');
+        next.accent = raw.accent;
+    }
+    if (raw.colorScheme !== undefined) {
+        if (!['inherit', 'light', 'dark'].includes(String(raw.colorScheme)))
+            throw Error('An app uses inherit, light, or dark.');
+        next.colorScheme = raw.colorScheme;
+    }
+    if (raw.useVault !== undefined) {
+        if (typeof raw.useVault !== 'boolean')
+            throw Error('Vault style use must be yes or no.');
+        next.useVault = raw.useVault;
+    }
+    for (const scheme of ['light', 'dark']) {
+        if (raw[scheme] === undefined)
+            continue;
+        next[scheme] = palette(raw[scheme], `App ${scheme}`, true);
+    }
+    const styled = next.colorScheme || next.useVault || next.light || next.dark;
+    if (styled) {
+        for (const scheme of ['light', 'dark'])
+            assertPalette(mergePalette(scheme, undefined, next), `App ${scheme}`);
+    }
+    if (!Object.keys(next).length)
+        return undefined;
+    return next;
+}
+function normalizeNodeStyle(style) {
+    if (style === undefined)
+        return undefined;
+    if (!object(style))
+        throw Error('Component colors must be an object.');
+    const raw = fields(style);
+    const allowed = new Set(['ink', 'background', 'accent']);
+    if (Object.keys(raw).some((k) => !allowed.has(k)))
+        throw Error('Unsupported component color.');
+    const next = {};
+    for (const key of ['ink', 'background', 'accent'])
+        if (raw[key] !== undefined)
+            next[key] = normalizeHex(raw[key], `Component ${key}`);
+    if (!Object.keys(next).length)
+        return undefined;
+    if ((next.ink === undefined) !== (next.background === undefined))
+        throw Error('Set component text and background together so their contrast can be checked.');
+    if (next.ink && next.background && contrastRatio(next.ink, next.background) + 1e-6 < 4.5)
+        throw Error('Component text on its background is below 4.5:1.');
+    if (next.accent && !accentInk(next.accent))
+        throw Error('Component accent does not have a readable text color at 4.5:1.');
+    return next;
+}
+function accentInk(accent) {
+    for (const ink of ['#ffffff', '#06221d'])
+        if (contrastRatio(ink, accent) + 1e-6 >= 4.5)
+            return ink;
+    return undefined;
+}
+function mergePalette(scheme, vault, theme) {
+    const accent = theme?.accent ? ACCENTS[theme.accent][scheme] : {};
+    const fromVault = theme?.useVault && vault ? vault[scheme] : {};
+    return { ...(scheme === 'dark' ? exports.BUILTIN_DARK : exports.BUILTIN_LIGHT), ...accent, ...fromVault, ...theme?.[scheme] };
+}
+function hostScheme(host, choice) {
+    return !choice || choice === 'system' || choice === 'inherit' ? host : choice;
+}
+function vars(palette, radius, space, scale, scheme) {
+    return {
+        '--app-ink': palette.ink,
+        '--app-muted': palette.muted,
+        '--app-bg': palette.background,
+        '--app-surface': palette.surface,
+        '--app-line': palette.line,
+        '--app-accent': palette.accent,
+        '--app-accent-ink': palette.accentInk,
+        '--app-focus': palette.focus,
+        '--app-radius': radius + 'px',
+        '--app-space': space + 'px',
+        '--app-font-scale': String(SCALES[scale]),
+        '--app-scheme': scheme,
+        '--page-ink': palette.ink,
+        '--page-muted': palette.muted,
+        '--page-bg': palette.background,
+        '--page-surface': palette.surface,
+        '--page-line': palette.line,
+        '--page-accent': palette.accent,
+        '--page-accent-ink': palette.accentInk,
+        '--page-focus': palette.focus,
+        '--page-radius': radius + 'px',
+        '--page-font-scale': String(SCALES[scale]),
+    };
+}
+function resolveAppStyle(options) {
+    const theme = options.theme;
+    const legacy = !theme?.colorScheme && !theme?.useVault && !theme?.light && !theme?.dark;
+    const accent = theme?.accent ?? 'teal';
+    if (legacy)
+        return {
+            legacy: true,
+            scheme: 'light',
+            accent,
+            vars: vars({ ...exports.BUILTIN_LIGHT, ...ACCENTS[accent].light }, 12, 8, 'body', 'light'),
+        };
+    const vault = theme?.useVault
+        ? options.vaultSource?.trim()
+            ? parseVaultStyles(options.vaultSource)
+            : builtinStyles()
+        : undefined;
+    const scheme = hostScheme(options.hostScheme, theme?.colorScheme ?? 'light');
+    const palette = mergePalette(scheme, vault, theme);
+    assertPalette(palette, 'Published app');
+    return {
+        legacy: false,
+        scheme,
+        accent,
+        vars: vars(palette, vault?.radius ?? 12, vault?.space ?? 8, vault?.fontScale ?? 'body', scheme),
+    };
+}
+function resolvePageStyle(source, path, host) {
+    if (!source.trim() || !pagePath(path))
+        return undefined;
+    const styles = parseVaultStyles(source);
+    const page = styles.pages?.[path];
+    const scheme = hostScheme(host, page?.colorScheme ?? styles.colorScheme);
+    const palette = { ...styles[scheme], ...page?.[scheme] };
+    assertPalette(palette, path);
+    return { scheme, vars: vars(palette, styles.radius, styles.space, styles.fontScale, scheme) };
+}
+function nodeStyleVars(style) {
+    const normalized = normalizeNodeStyle(style);
+    const vars = {};
+    if (normalized.ink)
+        vars['--node-ink'] = normalized.ink;
+    if (normalized.background)
+        vars['--node-bg'] = normalized.background;
+    if (normalized.accent) {
+        vars['--node-accent'] = normalized.accent;
+        vars['--node-accent-ink'] = accentInk(normalized.accent);
+    }
+    return vars;
+}
+function styleContract() {
+    return {
+        path: exports.STYLE_PATH,
+        version: 1,
+        tokens: exports.STYLE_KEYS,
+        colorSchemes: ['system', 'light', 'dark'],
+        pageSchemes: ['inherit', 'light', 'dark'],
+        fontScales: ['small', 'body', 'large'],
+        radius: { min: 0, max: 24 },
+        space: { min: 4, max: 24 },
+        pageOverrides: 40,
+        contrast: { text: 4.5, focus: 3 },
+        accents: ['teal', 'blue', 'purple'],
+        componentColors: ['ink', 'background', 'accent'],
+        builtin: builtinStyles(),
+        notes: [
+            'Missing Mindspace.styles.json keeps the current page and app appearance.',
+            'An app uses these tokens only when its theme sets colorScheme, useVault, or a palette.',
+            'Colors are hex only. Publication and preparation never write vault data by themselves.',
+        ],
+    };
+}
+
+},
 "./app-structure":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
@@ -2459,6 +2861,7 @@ const database_1 = require("./database");
 const component_library_1 = require("./component-library");
 const component_template_1 = require("./component-template");
 const formula_1 = require("./formula");
+const app_styles_1 = require("./app-styles");
 exports.APP_ROW_LIMITS = { templateNodes: 40, pageRows: 50, expandedNodes: 2000 };
 const ROW_COMPONENTS = [
     'ui.stack',
@@ -2637,10 +3040,11 @@ function parseAppComposition(source) {
     props(a.state);
     if (!Array.isArray(a.screens) || !a.screens.length || a.screens.length > 12)
         throw Error('An app needs 1–12 screens.');
-    if (a.theme &&
-        (!object(a.theme) ||
-            (a.theme.accent !== undefined && !['teal', 'blue', 'purple'].includes(a.theme.accent))))
-        throw Error('Choose a supported accent token.');
+    const theme = (0, app_styles_1.normalizeAppTheme)(a.theme);
+    if (theme)
+        a.theme = theme;
+    else
+        delete a.theme;
     for (const q of Object.values(a.queries)) {
         if (!object(q))
             throw Error('Invalid app query.');
@@ -2722,6 +3126,11 @@ function parseAppComposition(source) {
                 throw Error('JSX source must be text.');
             (0, component_template_1.parseComponentTemplate)(n.presentation);
         }
+        const nodeStyle = (0, app_styles_1.normalizeNodeStyle)(n.style);
+        if (nodeStyle)
+            n.style = nodeStyle;
+        else
+            delete n.style;
         if (n.bindings !== undefined) {
             dictionary(n.bindings, 50);
             for (const b of Object.values(n.bindings)) {
@@ -8529,4 +8938,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

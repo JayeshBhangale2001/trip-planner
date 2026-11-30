@@ -13,6 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { folderEntries, resolveVaultLink, type FolderEntry } from './lib/note-navigation';
 import { displayPageName } from './lib/presentation';
 import { PageAppearanceComponent } from './page-appearance.component';
+import { PageStyleComponent, StyleEditorComponent } from './style-editor.component';
 import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
@@ -89,7 +90,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -234,7 +235,12 @@ interface ToastNote {
                   } @else {
                     <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
 
-                      @if (isMarkdownPath(file.path)) { <app-page-appearance [readonly]="file.mode === 'read'" [path]="file.path" /> }
+                      @if (isMarkdownPath(file.path)) {
+                        <app-page-style [path]="file.path">
+                          <app-page-appearance [readonly]="file.mode === 'read'" [path]="file.path" />
+                          <app-style-editor [path]="file.path" />
+                        </app-page-style>
+                      }
                       @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
                         <div class="editor-toolbar">
                           <button type="button" class="icon-btn" title="Bold (Ctrl+B)" (click)="format('bold')"><app-icon name="bold" /></button>
@@ -257,7 +263,9 @@ interface ToastNote {
                           } @else if (!isMarkdownPath(file.path)) {
                             <app-file-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
                           } @else if (file.mode === 'read') {
-                            <app-reading [readonly]="true" [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
+                            <app-page-style [path]="file.path">
+                              <app-reading [readonly]="true" [path]="file.path" [heading]="file.heading" (openLink)="openTarget($event)" />
+                            </app-page-style>
                           } @else {
                             <app-editor [showModeBar]="false" [path]="file.path" [heading]="file.heading" [mode]="file.mode === 'source' ? 'source' : 'live'" (openLink)="openTarget($event)" />
                           }
@@ -380,6 +388,7 @@ interface ToastNote {
         <div class="settings-body">
           <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
           <button type="button" class="btn" (click)="theme.set(theme() === 'dark' ? 'light' : 'dark')">{{ theme() === 'dark' ? 'Use light theme' : 'Use dark theme' }}</button>
+          <app-style-editor />
           <div class="accent-row">
             @for (color of accents; track color) {
               <button type="button" class="swatch" [style.background]="color" [class.active]="accent() === color" (click)="setAccent(color)" [attr.aria-label]="color"></button>
