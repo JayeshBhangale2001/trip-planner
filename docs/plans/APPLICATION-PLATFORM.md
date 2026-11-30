@@ -62,8 +62,8 @@ AP1 is a working composition/authoring foundation. It does not claim the complet
 - [x] Visual native component/slot insertion, arrangement and responsive container layout controls with keyboard/touch move buttons.
 - [x] Bounded repeated native row component trees, extending AP2 field slots; nested/stateful row controls remain follow-ups.
 - [x] Style tokens for pages, components and published output. See the style slice below.
-- Publish previews: a read-only desktop and phone frame of a page or app as it will look when published. The preview uses the same renderer and tokens, does not execute actions or write the vault, and is not shareable until the author explicitly creates a snapshot. A share link stores only that frozen snapshot, carries no account token, and can be revoked by deleting it. Dependency inspection lists the app, style and data files the preview reads.
-- Multiple apps per vault: more than one app document, each with its own screens, navigation, styles and permission role. Desktop and mobile can switch the active app. One app can embed another app's screen as a read-only region. The legacy `Mindspace.app.json` remains the default app.
+- [x] Publish previews: a read-only desktop and phone frame of a page or app as it will look when published. The preview uses the same renderer and tokens, does not execute actions or write the vault, and is not shareable until the author explicitly creates a snapshot. A share link stores only that frozen snapshot, carries no account token, and can be revoked by deleting it. Dependency inspection lists the app, style and data files the preview reads.
+- [x] Multiple apps per vault: more than one app document, each with its own screens, navigation, styles and permission role. Desktop and mobile can switch the active app. One app can embed another app's screen as a read-only region. The legacy `Mindspace.app.json` remains the default app.
 - Full JSX runtime only after capability isolation, execution limits, failure recovery and account/vault boundary tests are satisfied.
 
 ### AP3 styles — tokens for pages, components and published output
@@ -190,19 +190,20 @@ Two independent experiences must eventually be authored through the same contrac
 
 ## Progress — AP3 style tokens
 
-- This branch adds optional `Mindspace.styles.json`, opt-in app themes, component colors, and page overrides. Missing files and accent-only apps keep the current appearance. Contrast floors are 4.5:1 for text and 3:1 for focus. MCP adds `inspect_style_contract`, `read_vault_styles`, and `prepare_vault_styles` (123 tools). See [APP-STYLES.md](../connected-documents/APP-STYLES.md).
+- PR #57 squash-merged as `be2a26f`. Main workflow [46349335482](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46349335482) passed checks and the APK job.
+- Optional `Mindspace.styles.json`, opt-in app themes, component colors, and page overrides. Missing files and accent-only apps keep the current appearance. Contrast floors are 4.5:1 for text and 3:1 for focus. MCP adds `inspect_style_contract`, `read_vault_styles`, and `prepare_vault_styles` (123 tools). See [APP-STYLES.md](../connected-documents/APP-STYLES.md).
 - Local verification: 792 frontend tests, 188 backend tests, and the new desktop/360×800 style scenarios. Screenshots: `docs/screenshots/app-styles-{builder,published}-{desktop,mobile}.png`.
-- **Next:** read-only publish previews, then multiple apps per vault. AP4 real application builds and AP5 hardening stay after those slices.
 
 ## Progress — AP3 publication previews
 
-- PR #58 squash-merged as `362c3c9` after checks and the APK job passed.
+- PR #58 squash-merged as `362c3c9`. Main workflow [46351416867](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46351416867) passed checks and the APK job.
 - A publication preview renders desktop and 360×800 frames for an app or a page. It does not execute actions or write. A share snapshot is created only by an explicit action and is revoked by undo or by deleting `Previews/{id}.preview.json`.
 - MCP adds `preview_publication` and `prepare_preview_snapshot` (125 tools). Preparation does not write, and `share` must be true. See [APP-PREVIEWS.md](../connected-documents/APP-PREVIEWS.md). Local verification: 794 frontend tests, 189 backend tests, and the desktop/360×800 preview scenarios. Screenshots: `docs/screenshots/app-preview-{desktop,mobile}.png`.
-- **Next:** multiple apps per vault. AP4 real application builds and AP5 hardening remain after that.
 
 ## Progress — multiple apps
 
+- PR #59 squash-merged as `fa951c2`. Main workflow [46353149605](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46353149605) passed checks and the APK job.
 - A vault without `Mindspace.apps.json` still opens `Mindspace.app.json`. Additional apps live in their own `.app.json` files. Switching changes only the registry's active id and does not copy pages, records, or styles.
 - An app marked `access: "write"` can be opened only by someone who can edit the vault. `ui.app-embed` shows another app's title and screens and cannot embed the current app or run its actions.
-- MCP adds `list_vault_apps`, `prepare_app_switch`, and `prepare_additional_app`. Desktop and phone use the same switcher. AP4 real application builds and AP5 hardening remain next and are not started.
+- MCP adds `list_vault_apps`, `prepare_app_switch`, and `prepare_additional_app` (128 tools). Desktop and phone use the same switcher. Screenshots: `docs/screenshots/app-switch-{desktop,mobile}.png`.
+- **Next, and not started:** real application builds (AP4), then production hardening (AP5). Full executable JSX stays gated on capability isolation.
