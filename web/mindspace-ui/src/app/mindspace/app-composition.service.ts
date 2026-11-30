@@ -1,6 +1,8 @@
 import { exportFile } from './lib/file-export';
 import { appFileName, type AppFileInfo } from './lib/app-file-policy';
 import { expenseStarter, type AppRecordChange } from './lib/app-records';
+import { APPS_PATH } from './lib/app-registry';
+import { planGymInstall } from './lib/app-templates';
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { VaultService } from './vault.service';
@@ -19,6 +21,35 @@ export class AppCompositionService {
   async install(template = 'hub') {
     try {
       await this.commands.activate();
+      if (template === 'gym') {
+        const wanted = [
+          'Fitness/Food diary.database.json',
+          'Fitness/Nutrition goals.database.json',
+          'Apps/Gym.app.json',
+          APPS_PATH,
+          'Mindspace.app.json',
+        ];
+        if (wanted.some((path) => this.vault.dirty(path)))
+          throw Error('Resolve drafts before installing an app.');
+        const existing = wanted
+          .filter((path) => this.vault.filePaths().includes(path))
+          .map((path) => ({
+            path,
+            text: this.vault.text(path),
+            revision: this.vault.revision(path),
+          }));
+        const ops = planGymInstall(existing);
+        await this.commands.run(ops);
+        const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
+        const preserved = existing.some((file) => file.path.endsWith('.database.json'));
+        if (preserved)
+          this.vault.notice.set('Existing food and goal logs were left unchanged.');
+        await this.router.navigate(['/v', this.vault.name()], {
+          queryParams:
+            registry.active === 'gym' ? { screen: 'today', design: null, builder: null } : { builder: '1' },
+        });
+        return;
+      }
       const s = template === 'expenses' ? expenseStarter() : compositionStarter();
       await this.commands.run(s.files.map((f) => ({ kind: 'create', path: f.path, text: f.text })));
       await this.router.navigate(['/v', this.vault.name()], {
@@ -34,6 +65,7 @@ export class AppCompositionService {
     property: string,
     appRevision: number,
     file: File,
+    appPath = 'Mindspace.app.json',
   ): Promise<AppFileInfo> {
     if (!this.vault.writable() || this.vault.kind() !== 'server')
       throw Error('File upload requires an editable server vault.');
@@ -57,6 +89,7 @@ export class AppCompositionService {
         action,
         property,
         appRevision,
+        appPath,
         name: file.name,
         base64,
         vault,
@@ -79,7 +112,12 @@ export class AppCompositionService {
       throw Error('File downloads here are limited to 4 MB. Use the vault for larger exports.');
     await exportFile(new Blob([file.bytes as BlobPart], { type: file.type }), appFileName(path));
   }
-  async mutate(change: AppRecordChange, appRevision: number, dataRevision: number) {
+  async mutate(
+    change: AppRecordChange,
+    appRevision: number,
+    dataRevision: number,
+    appPath = 'Mindspace.app.json',
+  ) {
     if (this.preparing() || this.commands.busy()) throw Error('A save is already running.');
     this.preparing.set(true);
     try {
@@ -99,6 +137,7 @@ export class AppCompositionService {
         change,
         appRevision,
         dataRevision,
+        appPath,
         vault: this.vault.name(),
       });
       if (context !== this.vault.contextId() || account !== this.auth.contextId())
@@ -120,7 +159,11 @@ export class AppCompositionService {
     try {
       const result = await this.api.content<{
         operations: { kind: string; path: string; text: string; expectedRevision?: number }[];
-      }>('apps/components/' + endpoint, { ...body, vault: this.vault.name() });
+      }>('apps/components/' + endpoint, {
+        ...body,
+        appPath: body['appPath'] ?? 'Mindspace.app.json',
+        vault: this.vault.name(),
+      });
       if (context !== this.vault.contextId() || account !== this.auth.contextId())
         throw Error('Account or vault changed.');
       if (!result.operations.length || result.operations.some((op) => this.vault.dirty(op.path)))
@@ -130,11 +173,11 @@ export class AppCompositionService {
       this.preparing.set(false);
     }
   }
-  async publish(source: string, revision: number) {
+  async publish(source: string, revision: number, appPath = 'Mindspace.app.json') {
     if (this.preparing() || this.commands.busy()) throw Error('A publication is already running.');
     this.preparing.set(true);
     try {
-      if (this.vault.dirty('Mindspace.app.json'))
+      if (this.vault.dirty(appPath))
         throw Error('Resolve the app file draft before publication.');
       const context = this.vault.contextId(),
         account = this.auth.contextId();
@@ -146,6 +189,7 @@ export class AppCompositionService {
       }>('apps/composition/prepare', {
         source,
         expectedRevision: revision,
+        appPath,
         vault: this.vault.name(),
       });
       if (context !== this.vault.contextId() || account !== this.auth.contextId())

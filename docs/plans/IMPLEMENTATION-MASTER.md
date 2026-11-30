@@ -281,4 +281,4 @@ The three slices after rows are merged. Each main workflow passed checks and the
 - PR #58 (`362c3c9`) — read-only publication previews. Workflow [46351416867](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46351416867). Local evidence: 794 frontend tests, 189 backend tests, and desktop/360×800 preview scenarios.
 - PR #59 (`fa951c2`) — multiple apps per vault, with switching, write-limited apps, and a read-only embed. Workflow [46353149605](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46353149605).
 
-Real application builds (AP4) and production hardening (AP5) are next and are not started. Full executable JSX stays gated on capability isolation.
+Real application builds (AP4) are in progress. The first slice is the Gym food and target composition: shared components, the existing food and goal schemas, and no rewrite of `Mindspace.app.json` or existing logs. Workout sessions, measurements, charts, the study workspace, trip and task templates, and AP5 hardening remain after it. Full executable JSX stays gated on capability isolation.

@@ -57,11 +57,20 @@ export interface AppVariant {
   presentation?: string;
   release?: number;
 }
+export interface QueryFilter {
+  property: string;
+  state?: string;
+  equals?: AppValue;
+  skipWhenEmpty?: boolean;
+  compare?: 'eq' | 'lte' | 'gte';
+}
 export interface AppQuery {
   path: string;
   sum?: string;
-  filters?: { property: string; state?: string; equals?: AppValue; skipWhenEmpty?: boolean }[];
+  sumScale?: string;
+  filters?: QueryFilter[];
   limit?: number;
+  window?: number;
   pageState?: string;
   sorts?: { property: string; direction: 'asc' | 'desc' }[];
 }
@@ -306,7 +315,10 @@ export function parseAppComposition(source: string): AppComposition {
       !safeVaultPath(q.path) ||
       !q.path.endsWith('.database.json') ||
       (q.sum !== undefined && !safe(q.sum)) ||
-      (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100))
+      (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100)) ||
+      (q.window !== undefined && (!Number.isInteger(q.window) || q.window < 1 || q.window > 100)) ||
+      (q.sumScale !== undefined && !safe(q.sumScale)) ||
+      (q.sumScale !== undefined && q.sum === undefined)
     )
       throw Error('Invalid bounded native database query.');
     if (
@@ -324,6 +336,8 @@ export function parseAppComposition(source: string): AppComposition {
         (typeof f.skipWhenEmpty !== 'boolean' || f.state === undefined)
       )
         throw Error('Optional filters need an explicit state binding.');
+      if (f.compare !== undefined && !['eq', 'lte', 'gte'].includes(f.compare))
+        throw Error('Query comparisons are eq, lte, or gte.');
       if (
         !object(f) ||
         !safe(f.property) ||
@@ -691,25 +705,31 @@ export function appQueries(
       for (const f of [...(q.filters ?? []), ...(q.sorts ?? [])])
         if (!db.properties.some((p) => p.id === f.property))
           throw Error('Unknown query property: ' + f.property);
-      if (
-        q.sum &&
-        !db.properties.some(
-          (p) => p.id === q.sum && ['number', 'formula', 'rollup'].includes(p.type),
-        )
-      )
+      const numeric = (key: string) =>
+        db.properties.some((p) => p.id === key && ['number', 'formula', 'rollup'].includes(p.type));
+      if (q.sum && !numeric(q.sum))
         throw Error('Sum requires a native number or calculated property.');
+      if (q.sumScale && !numeric(q.sumScale))
+        throw Error('Scale requires a native number or calculated property.');
       const cell = (row: Database['rows'][number], key: string) => {
         const c = evaluate(q.path, db, row, key);
         if (c.error) throw Error(c.error);
         return c.value;
       };
-      let rows = db.rows.filter((row) =>
-        (q.filters ?? []).every(
-          (f) =>
-            (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') ||
-            cell(row, f.property) === (f.state !== undefined ? state[f.state] : f.equals),
-        ),
-      );
+      const matches = (row: Database['rows'][number], f: QueryFilter) => {
+        if (f.skipWhenEmpty && f.state !== undefined && state[f.state] === '') return true;
+        const actual = cell(row, f.property),
+          expected = f.state !== undefined ? state[f.state] : f.equals,
+          compare = f.compare ?? 'eq';
+        if (compare === 'eq') return actual === expected;
+        if (actual == null || expected == null || actual === '' || expected === '') return false;
+        const delta =
+          typeof actual === 'number' && typeof expected === 'number'
+            ? actual - expected
+            : compareText(String(actual), String(expected));
+        return compare === 'lte' ? delta <= 0 : delta >= 0;
+      };
+      let rows = db.rows.filter((row) => (q.filters ?? []).every((f) => matches(row, f)));
       if (record?.query === id && record.search) {
         const title = db.properties.find((p) => p.type === 'title')!.id,
           search = record.search.toLowerCase();
@@ -719,15 +739,6 @@ export function appQueries(
             .includes(search),
         );
       }
-      let sum = 0;
-      for (const row of rows) {
-        const v = q.sum ? cell(row, q.sum) : 0;
-        if (v !== null && v !== undefined && typeof v !== 'number')
-          throw Error('Sum values must be numeric.');
-        sum += typeof v === 'number' ? v : 0;
-      }
-      if (!Number.isFinite(sum) || Math.abs(sum) > 1e15)
-        throw Error('Aggregate exceeds supported bounds.');
       rows = [...rows].sort((a, b) => {
         for (const s of q.sorts ?? []) {
           const av = cell(a, s.property),
@@ -740,6 +751,23 @@ export function appQueries(
         }
         return q.sorts?.length ? compareText(a.id, b.id) : 0;
       });
+      if (q.window) rows = rows.slice(0, q.window);
+      let sum = 0;
+      for (const row of rows) {
+        const v = q.sum ? cell(row, q.sum) : 0;
+        if (v !== null && v !== undefined && typeof v !== 'number')
+          throw Error('Sum values must be numeric.');
+        let scale = 1;
+        if (q.sumScale) {
+          const s = cell(row, q.sumScale);
+          if (s !== null && s !== undefined && s !== '' && typeof s !== 'number')
+            throw Error('Scale values must be numeric.');
+          scale = typeof s === 'number' ? s : 0;
+        }
+        sum += (typeof v === 'number' ? v : 0) * scale;
+      }
+      if (!Number.isFinite(sum) || Math.abs(sum) > 1e15)
+        throw Error('Aggregate exceeds supported bounds.');
       const limit = q.limit ?? 25,
         pageCount = Math.max(1, Math.ceil(rows.length / limit));
       const requested =
