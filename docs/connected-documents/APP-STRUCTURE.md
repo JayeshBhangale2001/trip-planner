@@ -38,3 +38,7 @@ For a stack layout use `gap`. Inserted nodes may carry existing supported bindin
 Submit the exact returned operation through `submit_vault_command` with a stable key. Retry that exact payload/key after an interrupted response; use `undo_vault_command` to undo. Writers and approved-vault/account boundaries are enforced at commit. Read-only users can inspect/prepare but cannot publish.
 
 This is native tree/container authoring. Existing Markdown, canvas, `library:id` components and `.app-component.json` presets remain supported. Native record field-section JSON editing remains available. Arbitrary repeated row component trees, style tokens, drag/drop and full executable JSX are separate follow-up work.
+
+## Row-scoped trees
+
+Native record lists now expose a `row` slot with a bounded presentation tree. The designer can create a template, insert field components and apply explicit `{row:propertyId}` bindings. `prepare_app_structure` accepts `kind: "bind-row"` with `node`, presentation `property` and optional `field`; omitted/empty field clears only a row binding. Scope/field/target checks use the same validator as publication. See [row components](APP-ROWS.md) for limits, native value rendering and reusable preset behavior.

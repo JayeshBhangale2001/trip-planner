@@ -42,6 +42,8 @@ export function AppStructureAuthoring(p: {
     [destination, setDestination] = React.useState(''),
     [position, setPosition] = React.useState(''),
     [confirm, setConfirm] = React.useState(false),
+    [bindingProperty, setBindingProperty] = React.useState(''),
+    [bindingField, setBindingField] = React.useState(''),
     [error, setError] = React.useState(''),
     [columns, setColumns] = React.useState(2),
     [mobileColumns, setMobileColumns] = React.useState(1),
@@ -79,10 +81,18 @@ export function AppStructureAuthoring(p: {
         '',
     );
     setConfirm(false);
+    const property = APP_COMPONENTS[selected?.type ?? '']?.rowBindings?.[0] ?? '';
+    setBindingProperty(property);
+    const binding = selected?.node.bindings?.[property];
+    setBindingField(binding && 'row' in binding ? binding.row : '');
     setPosition('');
     setError('');
     if (selected) {
-      const values = resolver(selected.node).props;
+      const values = resolver(
+        selected.node,
+        false,
+        selected.rowQuery ? { query: selected.rowQuery } : undefined,
+      ).props;
       setColumns(Number(values['columns'] ?? 2));
       setMobileColumns(Number(values['mobileColumns'] ?? 1));
       setGap(Number(values['gap'] ?? 16));
@@ -100,6 +110,11 @@ export function AppStructureAuthoring(p: {
     }
   };
   const unique = (component: string, reserved = '') => freshId(p.app, component, reserved);
+  const target = targets.find((t) => t.value === destination);
+  const rowQuery =
+    target?.entry.type === 'ui.records' && target.slot === 'row'
+      ? String(resolver(target.entry.node).props['query'])
+      : target?.entry.rowQuery;
   const options = [
     ...Object.entries(APP_COMPONENTS).map(([value, c]) => ({ value, label: c.label })),
     ...Object.keys(p.app.variants).map((value) => ({ value, label: 'Variant: ' + value })),
@@ -111,11 +126,16 @@ export function AppStructureAuthoring(p: {
       })),
   ].filter((o) => {
     try {
-      return resolver({ id: 'structure-candidate', component: o.value }, true).type.startsWith(
-        'ui.',
+      const type = resolver({ id: 'structure-candidate', component: o.value }, true).type;
+      return (
+        type.startsWith('ui.') &&
+        (rowQuery ? APP_COMPONENTS[type]?.rowSafe : type !== 'ui.record-value')
       );
     } catch {
-      return Object.hasOwn(APP_COMPONENTS, o.value);
+      return (
+        Object.hasOwn(APP_COMPONENTS, o.value) &&
+        (rowQuery ? APP_COMPONENTS[o.value].rowSafe : o.value !== 'ui.record-value')
+      );
     }
   });
   let type = component,
@@ -134,6 +154,8 @@ export function AppStructureAuthoring(p: {
   }
   const schema = APP_COMPONENTS[type]?.props ?? {};
   const specialOptions = (key: string): string[] | undefined => {
+    if (key === 'property' && type === 'ui.record-value' && rowQuery)
+      return appQueries(p.app, p.files, p.app.state)[rowQuery]?.properties.map((p) => p.id) ?? [];
     if (key === 'query') return Object.keys(p.app.queries);
     if (key === 'state')
       return Object.keys(p.app.state).filter((k) => typeof p.app.state[k] === 'string');
@@ -153,8 +175,7 @@ export function AppStructureAuthoring(p: {
       return entries.filter((e) => e.type === 'ui.record-form').map((e) => e.node.id);
     return undefined;
   };
-  const target = targets.find((t) => t.value === destination),
-    disabled = p.locked || !!inspectionError;
+  const disabled = p.locked || !!inspectionError;
   const insertionIndex = () => (position.trim() ? Number(position) : undefined);
   return h(
     'section',
@@ -330,6 +351,99 @@ export function AppStructureAuthoring(p: {
       h(
         React.Fragment,
         null,
+        selected.type === 'ui.records' &&
+          !selected.node.slots?.['row']?.length &&
+          h(
+            'button',
+            {
+              disabled,
+              onClick: () => {
+                const query = String(resolver(selected.node).props['query']),
+                  fields = appQueries(p.app, p.files, p.app.state)[query].properties.slice(0, 2),
+                  cardId = unique('row-card');
+                run(
+                  {
+                    kind: 'insert',
+                    parent: selected.node.id,
+                    slot: 'row',
+                    node: {
+                      id: cardId,
+                      component: 'ui.card',
+                      slots: {
+                        content: fields.map((field, i) => ({
+                          id: unique(cardId + '-field-' + i),
+                          component: 'ui.record-value',
+                          props: { property: field.id },
+                        })),
+                      },
+                    },
+                  },
+                  cardId,
+                );
+              },
+            },
+            'Create row template',
+          ),
+        selected.rowQuery &&
+          APP_COMPONENTS[selected.type]?.rowBindings?.length &&
+          h(
+            'fieldset',
+            { disabled },
+            h('legend', null, 'Row data binding'),
+            h(
+              'label',
+              null,
+              'Presentation property',
+              h(
+                'select',
+                {
+                  'aria-label': 'Row binding property',
+                  value: bindingProperty,
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
+                    setBindingProperty(e.target.value);
+                    const b = selected.node.bindings?.[e.target.value];
+                    setBindingField(b && 'row' in b ? b.row : '');
+                  },
+                },
+                ...APP_COMPONENTS[selected.type].rowBindings!.map((key) =>
+                  h('option', { key, value: key }, key),
+                ),
+              ),
+            ),
+            h(
+              'label',
+              null,
+              'Row field',
+              h(
+                'select',
+                {
+                  'aria-label': 'Row binding field',
+                  value: bindingField,
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                    setBindingField(e.target.value),
+                },
+                h('option', { value: '' }, 'No row binding'),
+                ...appQueries(p.app, p.files, p.app.state)
+                  [selected.rowQuery].properties.filter(
+                    (p) => !['relation', 'files', 'multi-select'].includes(p.type),
+                  )
+                  .map((field) => h('option', { key: field.id, value: field.id }, field.name)),
+              ),
+            ),
+            h(
+              'button',
+              {
+                onClick: () =>
+                  run({
+                    kind: 'bind-row',
+                    node: selected.node.id,
+                    property: bindingProperty,
+                    field: bindingField,
+                  }),
+              },
+              'Apply row binding',
+            ),
+          ),
         h(
           'p',
           null,

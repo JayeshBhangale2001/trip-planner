@@ -230,6 +230,18 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Row_structure_and_bindings_share_MCP_HTTP_validation_and_permissions()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="row-install",operations_json=JsonSerializer.Serialize(AppRowTests.Install())})));
+        var edit=AppRowTests.Insert();var reply=await Mcp(token,"prepare_app_structure",new{vault=owner.name,edit_json=edit.GetRawText(),expected_revision=1});Assert.False(Error(reply));var op=reply.GetProperty("result").GetProperty("structuredContent");if(op.TryGetProperty("result",out var inner))op=inner;
+        User("alice");using var http=await client.PostAsJsonAsync("/api/apps/structure/prepare",new{vault=owner.name,edit,expectedRevision=1});http.EnsureSuccessStatusCode();var httpOp=await http.Content.ReadFromJsonAsync<JsonElement>();Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(op.GetRawText()),System.Text.Json.Nodes.JsonNode.Parse(httpOp.GetRawText())));
+        using var reader=await Exchange(await Code("alice","vault:read"));var readToken=(await reader.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.False(Error(await Mcp(readToken,"prepare_app_structure",new{vault=owner.name,edit_json=edit.GetRawText(),expected_revision=1})));var operations="["+op.GetRawText()+"]";Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="reader-row",operations_json=operations})));Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="row-publish",operations_json=operations})));
+        Assert.False(Error(await Mcp(token,"prepare_app_structure",new{vault=owner.name,edit_json=JsonSerializer.Serialize(new{kind="bind-row",node="row-title",property="text",field="category"}),expected_revision=2})));Assert.True(Error(await Mcp(token,"prepare_app_structure",new{vault=owner.name,edit_json=JsonSerializer.Serialize(new{kind="bind-row",node="row-title",property="text",field="absent"}),expected_revision=2})));
+        using var bob=await Exchange(await Code("bob"));var bobToken=(await bob.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"prepare_app_structure",new{vault=owner.name,edit_json=edit.GetRawText(),expected_revision=2})));
+    }
+
+    [Fact]
     public async Task Structure_MCP_and_HTTP_share_preparation_and_writer_account_boundaries()
     {
         var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;

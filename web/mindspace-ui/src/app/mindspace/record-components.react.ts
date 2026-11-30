@@ -431,6 +431,7 @@ export function RecordCollection(p: {
   empty: string;
   disabled: boolean;
   layout?: RecordLayout;
+  row?: (row: QueryResult['rows'][number]) => React.ReactNode;
   format?: (key: string, value: unknown) => React.ReactNode;
   open?: (path: string) => void;
   paths?: readonly string[];
@@ -544,38 +545,46 @@ export function RecordCollection(p: {
     ...p.query.rows.map((row) =>
       h(
         'li',
-        { key: row.id },
-        h('strong', null, text(row.values[p.title || p.query.titleProperty]) || 'Untitled record'),
-        p.layout
-          ? h(RecordSections, {
-              layout: p.layout,
-              render: (slot) =>
-                h(
-                  'dl',
-                  null,
-                  h(
-                    'dt',
-                    null,
-                    slot.label ?? p.query.properties.find((f) => f.id === slot.property)?.name,
-                  ),
-                  h('dd', null, value(slot.property, row.values[slot.property])),
-                ),
-            })
+        { key: row.id, 'data-app-row': row.id },
+        p.row
+          ? p.row(row)
           : h(
-              'dl',
+              'strong',
               null,
-              ...p.query.properties
-                .filter((f) => f.id !== (p.title || p.query.titleProperty))
-                .slice(0, 10)
-                .map((f) =>
-                  h(
-                    'div',
-                    { key: f.id },
-                    h('dt', null, f.name),
-                    h('dd', null, value(f.id, row.values[f.id])),
-                  ),
-                ),
+              text(row.values[p.title || p.query.titleProperty]) || 'Untitled record',
             ),
+        p.row
+          ? null
+          : p.layout
+            ? h(RecordSections, {
+                layout: p.layout,
+                render: (slot) =>
+                  h(
+                    'dl',
+                    null,
+                    h(
+                      'dt',
+                      null,
+                      slot.label ?? p.query.properties.find((f) => f.id === slot.property)?.name,
+                    ),
+                    h('dd', null, value(slot.property, row.values[slot.property])),
+                  ),
+              })
+            : h(
+                'dl',
+                null,
+                ...p.query.properties
+                  .filter((f) => f.id !== (p.title || p.query.titleProperty))
+                  .slice(0, 10)
+                  .map((f) =>
+                    h(
+                      'div',
+                      { key: f.id },
+                      h('dt', null, f.name),
+                      h('dd', null, value(f.id, row.values[f.id])),
+                    ),
+                  ),
+              ),
         buttons(row.id),
       ),
     ),

@@ -1,5 +1,7 @@
 import {
   APP_COMPONENTS,
+  appSlotRowContext,
+  type AppRowContext,
   appQueries,
   createAppResolver,
   validateAppComposition,
@@ -10,6 +12,7 @@ export type AppStructureEdit =
   | { kind: 'insert'; parent: string; slot: string; index?: number; node: AppNode }
   | { kind: 'move'; node: string; parent: string; slot: string; index?: number }
   | { kind: 'remove'; node: string }
+  | { kind: 'bind-row'; node: string; property: string; field?: string }
   | { kind: 'layout'; node: string; columns?: number; mobileColumns?: number; gap?: number };
 export interface AppStructureEntry {
   node: AppNode;
@@ -19,6 +22,7 @@ export interface AppStructureEntry {
   index: number;
   depth: number;
   descendants: number;
+  rowQuery?: string;
   type: string;
   slots: string[];
 }
@@ -32,8 +36,9 @@ export function appStructureIndex(app: AppComposition, files: Record<string, str
     index: number,
     parent?: string,
     slot?: string,
+    row?: AppRowContext,
   ): number => {
-    const r = resolve(node);
+    const r = resolve(node, false, row);
     const entry: AppStructureEntry = {
       node,
       screen,
@@ -42,13 +47,15 @@ export function appStructureIndex(app: AppComposition, files: Record<string, str
       parent,
       slot,
       descendants: 0,
+      ...(row ? { rowQuery: row.query } : {}),
       type: r.type,
       slots: APP_COMPONENTS[r.type]?.slots ?? [],
     };
     result.push(entry);
     for (const [name, children] of Object.entries(node.slots ?? {}))
       children.forEach((child, i) => {
-        entry.descendants += 1 + walk(child, screen, depth + 1, i, node.id, name);
+        entry.descendants +=
+          1 + walk(child, screen, depth + 1, i, node.id, name, appSlotRowContext(r, name, row));
       });
     return entry.descendants;
   };
@@ -106,6 +113,18 @@ export function editAppStructure(
     case 'remove':
       detach(find(edit.node));
       break;
+    case 'bind-row': {
+      const entry = find(edit.node);
+      if (!entry.rowQuery || !APP_COMPONENTS[entry.type]?.rowBindings?.includes(edit.property))
+        throw Error('Choose a row-scoped presentation property.');
+      if (edit.field) (entry.node.bindings ??= {})[edit.property] = { row: edit.field };
+      else {
+        const old = entry.node.bindings?.[edit.property];
+        if (old && !('row' in old)) throw Error('This is not a row binding.');
+        if (entry.node.bindings) delete entry.node.bindings[edit.property];
+      }
+      break;
+    }
     case 'layout': {
       const entry = find(edit.node);
       const allowed =
