@@ -1157,10 +1157,12 @@ exports.lexer = Mn;
 "./app-templates":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.GYM_APP_PATH = void 0;
+exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.GYM_APP_PATH = void 0;
 exports.gymStarter = gymStarter;
 exports.databaseSchemaCompatible = databaseSchemaCompatible;
 exports.planGymInstall = planGymInstall;
+exports.exploreStarter = exploreStarter;
+exports.planExploreInstall = planExploreInstall;
 const diary_app_1 = require("./diary-app");
 const database_1 = require("./database");
 const app_composition_1 = require("./app-composition");
@@ -1369,28 +1371,27 @@ function databaseSchemaCompatible(existing, expected) {
                 throw Error('The existing database is missing the ' + option + ' option. Nothing was written.');
     }
 }
-function registryText(source, hasDefault) {
+function registryText(source, hasDefault, app) {
     const registry = source.trim()
         ? (0, app_registry_1.parseAppRegistry)(source)
         : {
             version: 1,
             kind: 'mindspace-apps',
-            active: hasDefault ? 'default' : 'gym',
+            active: hasDefault ? 'default' : app.id,
             apps: hasDefault
                 ? [{ id: 'default', title: 'App', path: app_registry_1.DEFAULT_APP_PATH, access: 'read' }]
                 : [],
         };
-    if (registry.apps.some((app) => app.id === 'gym' || app.path === exports.GYM_APP_PATH))
-        throw Error('The gym app is already installed.');
+    if (registry.apps.some((item) => item.id === app.id || item.path === app.path))
+        throw Error('The ' + app.title + ' app is already installed.');
     if (registry.apps.length >= 12)
         throw Error('A vault can list 1–12 apps.');
-    registry.apps.push({ id: 'gym', title: 'Gym', path: exports.GYM_APP_PATH, access: 'read' });
+    registry.apps.push({ id: app.id, title: app.title, path: app.path, access: 'read' });
     if (!source.trim() && !hasDefault)
-        registry.active = 'gym';
+        registry.active = app.id;
     return JSON.stringify(registry, null, 2);
 }
-function planGymInstall(existing = []) {
-    const starter = gymStarter();
+function planInstall(starter, app, existing) {
     const ops = [];
     for (const file of starter.files) {
         const found = existing.find((item) => item.path === file.path);
@@ -1406,7 +1407,7 @@ function planGymInstall(existing = []) {
     }
     const registry = existing.find((item) => item.path === app_registry_1.APPS_PATH);
     const hasDefault = existing.some((item) => item.path === app_registry_1.DEFAULT_APP_PATH);
-    const text = registryText(registry?.text ?? '', hasDefault);
+    const text = registryText(registry?.text ?? '', hasDefault, app);
     if (registry) {
         if (!Number.isInteger(registry.revision) || Number(registry.revision) < 1)
             throw Error('Read the app list revision before installing. Nothing was written.');
@@ -1415,6 +1416,240 @@ function planGymInstall(existing = []) {
     else
         ops.push({ kind: 'create', path: app_registry_1.APPS_PATH, text });
     return ops;
+}
+function planGymInstall(existing = []) {
+    return planInstall(gymStarter(), { id: 'gym', title: 'Gym', path: exports.GYM_APP_PATH }, existing);
+}
+exports.EXPLORE_APP_PATH = 'Apps/Explore.app.json';
+exports.EXPLORE_PLACES = 'Apps/Explore/Places.database.json';
+exports.EXPLORE_TRIPS = 'Apps/Explore/Trips.database.json';
+exports.EXPLORE_PRESET = 'Components/Explore/Place title.app-component.json';
+function emptyDatabase(name, properties) {
+    return JSON.stringify({
+        version: 1,
+        name,
+        properties,
+        rows: [],
+        views: [
+            {
+                id: 'all',
+                name: 'All records',
+                type: 'table',
+                filters: [],
+                filterMode: 'and',
+                sorts: [],
+            },
+        ],
+        templates: [],
+    }, null, 2);
+}
+function exploreStarter() {
+    const places = emptyDatabase('Explore places', [
+        { id: 'name', name: 'Name', type: 'title' },
+        {
+            id: 'country',
+            name: 'Country',
+            type: 'select',
+            options: ['India', 'Nepal', 'Bhutan', 'Sri Lanka', 'Other'],
+        },
+        { id: 'region', name: 'Region', type: 'text' },
+        { id: 'lat', name: 'Latitude', type: 'number' },
+        { id: 'lon', name: 'Longitude', type: 'number' },
+        { id: 'maps', name: 'Google Maps', type: 'text' },
+        { id: 'note', name: 'Vault note', type: 'text' },
+        { id: 'wishlist', name: 'Wishlist', type: 'checkbox' },
+    ]);
+    const trips = emptyDatabase('Explore trips', [
+        { id: 'name', name: 'Trip', type: 'title' },
+        { id: 'place', name: 'Place', type: 'relation', database: exports.EXPLORE_PLACES },
+        { id: 'days', name: 'Days', type: 'number' },
+        { id: 'note', name: 'Note', type: 'text' },
+    ]);
+    const preset = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'mindspace-app-component',
+        id: 'place-title',
+        name: 'Place title',
+        version: 1,
+        disabled: false,
+        previous: [],
+        definition: { base: 'ui.heading', props: { text: 'Place', level: 3 } },
+    }, null, 2);
+    const app = {
+        version: 2,
+        kind: 'mindspace-app',
+        title: 'Explore World',
+        startScreen: 'map',
+        state: { place: '', page: 0, tripPage: 0 },
+        queries: {
+            places: { path: exports.EXPLORE_PLACES, limit: 20, pageState: 'page' },
+            wishlist: {
+                path: exports.EXPLORE_PLACES,
+                filters: [{ property: 'wishlist', equals: true }],
+                limit: 20,
+            },
+            trips: { path: exports.EXPLORE_TRIPS, limit: 20, pageState: 'tripPage' },
+        },
+        variants: {},
+        actions: {
+            'save-place': {
+                kind: 'save-record',
+                query: 'places',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'country', required: true },
+                    { property: 'region' },
+                    { property: 'lat', required: true, min: -90, max: 90 },
+                    { property: 'lon', required: true, min: -180, max: 180 },
+                    { property: 'maps' },
+                    { property: 'note' },
+                    { property: 'wishlist' },
+                ],
+            },
+            'remove-place': { kind: 'delete-record', query: 'places' },
+            'save-trip': {
+                kind: 'save-record',
+                query: 'trips',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'place', required: true, query: 'places', maxItems: 1 },
+                    { property: 'days', required: true, min: 1, max: 365 },
+                    { property: 'note' },
+                ],
+            },
+            'remove-trip': { kind: 'delete-record', query: 'trips' },
+        },
+        screens: [
+            {
+                id: 'map',
+                title: 'Map',
+                root: stack('map-root', [
+                    heading('map-title', 'Places to explore'),
+                    text('map-help', 'Notes such as Places/Leh.md stay in the vault. This app does not edit them. Add a place in Places to see it here, then open the same coordinates in Google Maps.'),
+                    {
+                        id: 'world-map',
+                        component: 'ui.map',
+                        props: { query: 'places', state: 'place', lat: 'lat', lon: 'lon', label: 'name' },
+                    },
+                    {
+                        id: 'selected-place',
+                        component: 'ui.record-detail',
+                        props: { query: 'places', state: 'place' },
+                    },
+                    {
+                        id: 'place-list',
+                        component: 'ui.records',
+                        props: { query: 'places', empty: 'No places yet. Add one without changing your notes.' },
+                        slots: {
+                            row: [
+                                {
+                                    id: 'place-card',
+                                    component: 'ui.card',
+                                    slots: {
+                                        content: [
+                                            {
+                                                id: 'place-name',
+                                                component: 'preset:place-title',
+                                                bindings: { text: { row: 'name' } },
+                                            },
+                                            {
+                                                id: 'place-country',
+                                                component: 'ui.record-value',
+                                                props: { property: 'country' },
+                                            },
+                                            {
+                                                id: 'place-region',
+                                                component: 'ui.record-value',
+                                                props: { property: 'region' },
+                                            },
+                                            {
+                                                id: 'place-maps',
+                                                component: 'ui.record-value',
+                                                props: { property: 'maps', label: 'Google Maps' },
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                ]),
+            },
+            {
+                id: 'places',
+                title: 'Places',
+                root: stack('places-root', [
+                    heading('places-title', 'Places'),
+                    text('places-help', 'Store a Google Maps link as text, for example https://www.google.com/maps/search/?api=1&query=34.1526,77.5771. The vault note field is only a path reminder.'),
+                    { id: 'place-form', component: 'ui.record-form', props: { action: 'save-place', label: 'Save place' } },
+                    {
+                        id: 'place-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'places',
+                            fields: 'name,country,region,lat,lon,wishlist',
+                            editForm: 'place-form',
+                            deleteAction: 'remove-place',
+                            empty: 'No places yet.',
+                        },
+                    },
+                    { id: 'place-pages', component: 'ui.pagination', props: { query: 'places', label: 'Places' } },
+                ]),
+            },
+            {
+                id: 'trips',
+                title: 'Trips',
+                root: stack('trips-root', [
+                    heading('trips-title', 'Trips'),
+                    { id: 'trip-form', component: 'ui.record-form', props: { action: 'save-trip', label: 'Save trip' } },
+                    {
+                        id: 'trip-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'trips',
+                            fields: 'name,place,days,note',
+                            editForm: 'trip-form',
+                            deleteAction: 'remove-trip',
+                            empty: 'No trips yet.',
+                        },
+                    },
+                    { id: 'trip-pages', component: 'ui.pagination', props: { query: 'trips', label: 'Trips' } },
+                ]),
+            },
+            {
+                id: 'wishlist',
+                title: 'Wishlist',
+                root: stack('wishlist-root', [
+                    heading('wishlist-title', 'Wishlist'),
+                    text('wishlist-help', 'Wishlist places are the ones you marked on the place form. Notes are not copied here.'),
+                    {
+                        id: 'wishlist-list',
+                        component: 'ui.records',
+                        props: { query: 'wishlist', empty: 'Nothing is on the wishlist yet.' },
+                    },
+                ]),
+            },
+        ],
+        theme: { accent: 'teal', colorScheme: 'inherit', useVault: true },
+    };
+    (0, app_composition_1.parseAppComposition)(JSON.stringify(app));
+    (0, app_composition_1.validateAppComposition)(JSON.stringify(app), {
+        [exports.EXPLORE_PLACES]: places,
+        [exports.EXPLORE_TRIPS]: trips,
+        [exports.EXPLORE_PRESET]: preset,
+    });
+    return {
+        app,
+        files: [
+            { path: exports.EXPLORE_PLACES, text: places, preserve: true },
+            { path: exports.EXPLORE_TRIPS, text: trips, preserve: true },
+            { path: exports.EXPLORE_PRESET, text: preset },
+            { path: exports.EXPLORE_APP_PATH, text: JSON.stringify(app, null, 2) },
+        ],
+    };
+}
+function planExploreInstall(existing = []) {
+    return planInstall(exploreStarter(), { id: 'explore', title: 'Explore World', path: exports.EXPLORE_APP_PATH }, existing);
 }
 
 },
@@ -1562,7 +1797,13 @@ function previewPublication(input) {
         throw Error('Choose an app or a page to preview.');
     const host = input.hostScheme === 'dark' ? 'dark' : 'light';
     const files = input.files ?? {};
-    const path = target === 'app' ? 'Mindspace.app.json' : String(input.path ?? '');
+    const path = target === 'app'
+        ? typeof input.path === 'string' &&
+            input.path.endsWith('.app.json') &&
+            !input.path.split('/').includes('..')
+            ? input.path
+            : 'Mindspace.app.json'
+        : String(input.path ?? '');
     if (target === 'page' && !pagePath(path))
         throw Error('Page previews apply only to Markdown or native pages.');
     let title = path;
@@ -3426,6 +3667,17 @@ exports.APP_COMPONENTS = {
         props: { label: { type: 'text', default: 'Filter' }, state: { type: 'text', default: '' } },
         slots: [],
     },
+    'ui.map': {
+        label: 'Place map',
+        props: {
+            query: { type: 'text', default: '' },
+            state: { type: 'text', default: '' },
+            lat: { type: 'text', default: 'lat' },
+            lon: { type: 'text', default: 'lon' },
+            label: { type: 'text', default: 'name' },
+        },
+        slots: [],
+    },
     'ui.select': {
         label: 'Shared select input',
         props: {
@@ -4168,6 +4420,19 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         if (!Object.hasOwn(app.queries, String(values['query'])) ||
             typeof app.state[String(values['state'])] !== 'string')
             throw Error('Record selection needs a declared query and text state.');
+    }
+    if (type === 'ui.map' && !definitionOnly) {
+        const q = queries[String(values['query'])];
+        if (!q || typeof app.state[String(values['state'])] !== 'string')
+            throw Error('A map needs a declared query and text state.');
+        for (const key of ['lat', 'lon']) {
+            const property = q.properties.find((item) => item.id === values[key]);
+            if (!property || property.type !== 'number')
+                throw Error('Map coordinates must be number properties.');
+        }
+        const label = q.properties.find((item) => item.id === values['label']);
+        if (!label || !['title', 'text'].includes(label.type))
+            throw Error('A map label must be a text property.');
     }
     if (type === 'ui.select' &&
         !(definitionOnly && values['options'] === '') &&
@@ -9476,4 +9741,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(p.template==='explore'?load('./app-templates').planExploreInstall(p.existing||[]):load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym','explore'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():p.template==='explore'?load('./app-templates').exploreStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
