@@ -172,6 +172,17 @@ export const APP_COMPONENTS: Record<
     props: { label: { type: 'text', default: 'Filter' }, state: { type: 'text', default: '' } },
     slots: [],
   },
+  'ui.map': {
+    label: 'Place map',
+    props: {
+      query: { type: 'text', default: '' },
+      state: { type: 'text', default: '' },
+      lat: { type: 'text', default: 'lat' },
+      lon: { type: 'text', default: 'lon' },
+      label: { type: 'text', default: 'name' },
+    },
+    slots: [],
+  },
   'ui.select': {
     label: 'Shared select input',
     props: {
@@ -1016,6 +1027,19 @@ export function resolveAppNode(
       typeof app.state[String(values['state'])] !== 'string'
     )
       throw Error('Record selection needs a declared query and text state.');
+  }
+  if (type === 'ui.map' && !definitionOnly) {
+    const q = queries[String(values['query'])];
+    if (!q || typeof app.state[String(values['state'])] !== 'string')
+      throw Error('A map needs a declared query and text state.');
+    for (const key of ['lat', 'lon']) {
+      const property = q.properties.find((item) => item.id === values[key]);
+      if (!property || property.type !== 'number')
+        throw Error('Map coordinates must be number properties.');
+    }
+    const label = q.properties.find((item) => item.id === values['label']);
+    if (!label || !['title', 'text'].includes(label.type))
+      throw Error('A map label must be a text property.');
   }
   if (
     type === 'ui.select' &&

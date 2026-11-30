@@ -2,7 +2,7 @@ import { exportFile } from './lib/file-export';
 import { appFileName, type AppFileInfo } from './lib/app-file-policy';
 import { expenseStarter, type AppRecordChange } from './lib/app-records';
 import { APPS_PATH } from './lib/app-registry';
-import { planGymInstall } from './lib/app-templates';
+import { planExploreInstall, planGymInstall } from './lib/app-templates';
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { VaultService } from './vault.service';
@@ -47,6 +47,37 @@ export class AppCompositionService {
         await this.router.navigate(['/v', this.vault.name()], {
           queryParams:
             registry.active === 'gym' ? { screen: 'today', design: null, builder: null } : { builder: '1' },
+        });
+        return;
+      }
+      if (template === 'explore') {
+        const wanted = [
+          'Apps/Explore/Places.database.json',
+          'Apps/Explore/Trips.database.json',
+          'Components/Explore/Place title.app-component.json',
+          'Apps/Explore.app.json',
+          APPS_PATH,
+          'Mindspace.app.json',
+        ];
+        if (wanted.some((path) => this.vault.dirty(path)))
+          throw Error('Resolve drafts before installing an app.');
+        const existing = wanted
+          .filter((path) => this.vault.filePaths().includes(path))
+          .map((path) => ({
+            path,
+            text: this.vault.text(path),
+            revision: this.vault.revision(path),
+          }));
+        const ops = planExploreInstall(existing);
+        await this.commands.run(ops);
+        const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
+        if (existing.some((file) => file.path.endsWith('.database.json')))
+          this.vault.notice.set('Existing Explore databases were left unchanged. Notes were not edited.');
+        await this.router.navigate(['/v', this.vault.name()], {
+          queryParams:
+            registry.active === 'explore'
+              ? { screen: 'map', design: null, builder: null }
+              : { builder: '1' },
         });
         return;
       }

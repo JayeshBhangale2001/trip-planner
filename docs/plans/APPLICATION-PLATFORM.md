@@ -213,3 +213,9 @@ Two independent experiences must eventually be authored through the same contrac
 - A query can compare with `eq`, `lte`, or `gte`, keep a sorted window of 1–100 rows, and scale a sum by another numeric property. Totals multiply per-serving values by servings. The target is the latest goal on or before the diary date. No target is invented.
 - `prepare_gym_app_install` plans the create-only command. The MCP catalog is 129 tools. App tools accept an optional `.app.json` path and otherwise use the active app. See [APP-GYM.md](../connected-documents/APP-GYM.md). Screenshots: `docs/screenshots/app-gym-{desktop,mobile}.png`.
 - **Next:** workout templates, sessions, sets, and a persisted rest timer. Then measurements and charts, a study workspace, and trip/task templates. AP5 hardening stays after those slices. Full executable JSX stays gated.
+
+## Progress — Explore World app
+
+- An installable Explore World composition uses the shared renderer, a place-title preset, repeated place rows, place and trip databases, a wishlist filter, an OpenStreetMap map, and a Google Maps link. It does not edit notes such as `Places/Leh.md`.
+- `prepare_explore_app_install` plans the create-only command. The MCP catalog is 130 tools. The app registers in the vault app list and keeps another active app in place. Its theme inherits vault light and dark tokens. Publication preview stays read-only. See [APP-EXPLORE.md](../connected-documents/APP-EXPLORE.md). Screenshots: `docs/screenshots/app-explore-{desktop,mobile}.png`.
+- Remaining AP4 workout, measurement, study, and template slices, and AP5 hardening, are not part of this app.

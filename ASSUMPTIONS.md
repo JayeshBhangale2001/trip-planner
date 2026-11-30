@@ -527,3 +527,12 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - The food form's date has to match the diary-date filter or the save is refused. That is the existing action-query rule, not a second food store.
 - App read, query, record, structure, file, and definition tools take an optional app path. Omitted, they use the active app, then `Mindspace.app.json` when there is no app list. A vault move rewrites query paths in every `.app.json`.
 - Workout logging, rest timers, measurements, charts, and the study workspace are later AP4 slices. AP5 hardening is not started. Custom JSX stays on the existing declarative renderer.
+
+## Explore World app (2026-11-30)
+
+- The live Explore World vault is not stored in this repository. The app is an installable composition, the same pattern as Gym, so it can be added to that vault without a production write from this change.
+- New files are `Apps/Explore.app.json`, `Apps/Explore/Places.database.json`, `Apps/Explore/Trips.database.json`, and `Components/Explore/Place title.app-component.json`. Notes such as `Places/Leh.md` are named in the app text and are never install targets.
+- An existing database at one of those new paths is kept only when its property ids and types match. Rows are not rewritten. A mismatched file rejects the install.
+- The map uses OpenStreetMap tiles already used by connected documents. The Google Maps control is a normal search link built from latitude and longitude. No maps API key is added.
+- The app theme sets `useVault` and `colorScheme: inherit`, so light and dark follow `Mindspace.styles.json` when that file exists and the built-in palettes otherwise. The install does not create or replace the style file.
+- If the vault already has an app, it stays active. Switch to Explore World in the app header. Publication preview does not write. Remaining AP4 slices and AP5 are not started by this app.

@@ -5,7 +5,7 @@ import {
 import { prepareAppRecordSequence } from '../../src/app/mindspace/lib/app-action-sequence';
 import { createHash } from 'node:crypto';
 import { expenseStarter, prepareAppRecord } from '../../src/app/mindspace/lib/app-records';
-import { planGymInstall } from '../../src/app/mindspace/lib/app-templates';
+import { planExploreInstall, planGymInstall } from '../../src/app/mindspace/lib/app-templates';
 import { type Page } from '@playwright/test';
 import {
   compositionStarter,
@@ -21,13 +21,16 @@ export async function setup(
   configure?: (app: AppComposition, database: any) => void | { path: string; text: string }[],
 ) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
-  const c = template === 'expenses' ? expenseStarter() : template === 'gym' ? null : compositionStarter();
+  const expense = template === 'expenses' ? expenseStarter() : null;
+  const c = expense ?? (template === 'gym' || template === 'explore' ? null : compositionStarter());
   const starter = {
     manifest: { entries: c?.files[0].path ?? 'Fitness/Food diary.database.json' },
     operations:
       template === 'gym'
         ? planGymInstall([]).map((op) => ({ path: op.path, text: op.text }))
-        : c!.files.map((f) => ({ path: f.path, text: f.text })),
+        : template === 'explore'
+          ? planExploreInstall([]).map((op) => ({ path: op.path, text: op.text }))
+          : c!.files.map((f) => ({ path: f.path, text: f.text })),
   };
   if (template === 'gym') {
     const food = starter.operations.find((op) => op.path.endsWith('Food diary.database.json'))!;
@@ -62,6 +65,31 @@ export async function setup(
     ];
     food.text = JSON.stringify(foodDb);
     goals.text = JSON.stringify(goalDb);
+  } else if (template === 'explore') {
+    const places = starter.operations.find((op) => op.path.endsWith('Places.database.json'))!;
+    const db = JSON.parse(places.text);
+    db.rows = [
+      {
+        id: 'leh',
+        created: '2026-11-30',
+        updated: '2026-11-30',
+        values: {
+          name: 'Leh',
+          country: 'India',
+          region: 'Ladakh',
+          lat: 34.1526,
+          lon: 77.5771,
+          maps: 'https://www.google.com/maps/search/?api=1&query=34.1526,77.5771',
+          note: 'Places/Leh.md',
+          wishlist: true,
+        },
+      },
+    ];
+    places.text = JSON.stringify(db);
+    const appFile = starter.operations.find((op) => op.path.endsWith('Explore.app.json'))!;
+    const app = JSON.parse(appFile.text);
+    app.state.place = 'leh';
+    appFile.text = JSON.stringify(app);
   } else {
     const db = JSON.parse(starter.operations[0].text);
     if (template === 'hub')
@@ -336,9 +364,15 @@ export async function setup(
   }
   if (installed) {
     const headingName =
-      template === 'expenses' ? 'Your money, clearly.' : template === 'gym' ? 'Today' : 'Your personal hub';
+      template === 'expenses'
+        ? 'Your money, clearly.'
+        : template === 'gym'
+          ? 'Today'
+          : template === 'explore'
+            ? 'Places to explore'
+            : 'Your personal hub';
     const heading = page.getByRole('heading', { name: headingName });
-    if (template === 'gym') {
+    if (template === 'gym' || template === 'explore') {
       const back = page.getByRole('button', { name: 'Return to app', exact: true });
       await Promise.race([heading.waitFor(), back.waitFor()]);
       if (await back.isVisible()) await back.click();

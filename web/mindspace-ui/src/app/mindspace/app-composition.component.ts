@@ -255,6 +255,7 @@ export class AppCompositionComponent {
         this.react.createElement(this.view.CompositionApp, {
           key: context + ':' + account + ':' + active.id,
           source,
+          appPath: active.path,
           revision: this.vault.revision(active.path),
           revisions: Object.fromEntries(
             this.vault

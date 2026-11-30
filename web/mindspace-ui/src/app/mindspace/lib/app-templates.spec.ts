@@ -3,10 +3,15 @@ import { appQueries } from './app-composition';
 import { appStarter } from './diary-app';
 import { APPS_PATH } from './app-registry';
 import {
+  EXPLORE_APP_PATH,
+  EXPLORE_PLACES,
+  EXPLORE_PRESET,
   FOOD_DATABASE,
   GOAL_DATABASE,
   GYM_APP_PATH,
+  exploreStarter,
   gymStarter,
+  planExploreInstall,
   planGymInstall,
 } from './app-templates';
 
@@ -90,5 +95,32 @@ describe('gym composition template', () => {
     expect(target.rows[0].id).toBe('nov');
     expect(appQueries(starter.app, files, { date: '', page: 0, goalPage: 0 }).foods.count).toBe(0);
     expect(source).toContain('Gym');
+  });
+});
+
+describe('explore world template', () => {
+  it('adds an app without rewriting place notes or an existing places database', () => {
+    const starter = exploreStarter();
+    const places = JSON.parse(starter.files.find((file) => file.path === EXPLORE_PLACES)!.text);
+    places.rows = [row('leh', { name: 'Leh', country: 'India', lat: 34.1526, lon: 77.5771, wishlist: true, note: 'Places/Leh.md' })];
+    const kept = JSON.stringify(places);
+    const ops = planExploreInstall([
+      { path: 'Mindspace.app.json', text: '{"version":1}', revision: 2 },
+      { path: 'Places/Leh.md', text: '# Leh', revision: 4 },
+      { path: EXPLORE_PLACES, text: kept, revision: 3 },
+    ]);
+    expect(ops.some((op) => op.path === 'Places/Leh.md' || op.path === 'Mindspace.app.json')).toBe(false);
+    expect(ops.some((op) => op.path === EXPLORE_PLACES)).toBe(false);
+    expect(ops.map((op) => op.path)).toContain(EXPLORE_APP_PATH);
+    expect(ops.map((op) => op.path)).toContain(EXPLORE_PRESET);
+    const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
+    expect(registry.active).toBe('default');
+    expect(registry.apps.map((app: { id: string }) => app.id)).toContain('explore');
+    const app = JSON.parse(ops.find((op) => op.path === EXPLORE_APP_PATH)!.text);
+    expect(app.theme.colorScheme).toBe('inherit');
+    expect(app.theme.useVault).toBe(true);
+    expect(app.screens.some((screen: { root: { slots?: { content?: { component: string }[] } } }) =>
+      JSON.stringify(screen).includes('preset:place-title'),
+    )).toBe(true);
   });
 });

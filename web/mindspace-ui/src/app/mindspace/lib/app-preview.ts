@@ -54,7 +54,14 @@ export function previewPublication(input: {
   if (!target) throw Error('Choose an app or a page to preview.');
   const host: Scheme = input.hostScheme === 'dark' ? 'dark' : 'light';
   const files = input.files ?? {};
-  const path = target === 'app' ? 'Mindspace.app.json' : String(input.path ?? '');
+  const path =
+    target === 'app'
+      ? typeof input.path === 'string' &&
+        input.path.endsWith('.app.json') &&
+        !input.path.split('/').includes('..')
+        ? input.path
+        : 'Mindspace.app.json'
+      : String(input.path ?? '');
   if (target === 'page' && !pagePath(path)) throw Error('Page previews apply only to Markdown or native pages.');
   let title = path;
   let scheme: Scheme = host;
