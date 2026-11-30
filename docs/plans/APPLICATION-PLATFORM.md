@@ -196,6 +196,7 @@ Two independent experiences must eventually be authored through the same contrac
 
 ## Progress — AP3 publication previews
 
+- PR #58 squash-merged as `362c3c9` after checks and the APK job passed.
 - A publication preview renders desktop and 360×800 frames for an app or a page. It does not execute actions or write. A share snapshot is created only by an explicit action and is revoked by undo or by deleting `Previews/{id}.preview.json`.
 - MCP adds `preview_publication` and `prepare_preview_snapshot` (125 tools). Preparation does not write, and `share` must be true. See [APP-PREVIEWS.md](../connected-documents/APP-PREVIEWS.md). Local verification: 794 frontend tests, 189 backend tests, and the desktop/360×800 preview scenarios. Screenshots: `docs/screenshots/app-preview-{desktop,mobile}.png`.
 - **Next:** multiple apps per vault. AP4 real application builds and AP5 hardening remain after that.
