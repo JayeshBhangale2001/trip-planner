@@ -171,7 +171,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(119, tools.Length);
+        Assert.Equal(120, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "run_document_action");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_document_capabilities");
         foreach (var tool in tools)
@@ -227,6 +227,18 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         using var bobExchange=await Exchange(await Code("bob"));
         var bobToken=(await bobExchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
         Assert.True(Error(await Mcp(bobToken,"read_diary_day",new{vault=owner.name,date="2026-11-26"})));
+    }
+
+    [Fact]
+    public async Task Structure_MCP_and_HTTP_share_preparation_and_writer_account_boundaries()
+    {
+        var owner=await Vault("alice");using var exchange=await Exchange(await Code());var token=(await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var starter=DataEngine.Run("appCompositionStarter",new{});var install=starter.GetProperty("files").EnumerateArray().Select(f=>new{kind="create",path=f.GetProperty("path").GetString(),text=f.GetProperty("text").GetString()}).ToArray();Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="structure-install",operations_json=JsonSerializer.Serialize(install)})));
+        var edit=new{kind="insert",parent="overview-root",slot="content",node=new{id="extra",component="ui.text",props=new{text="Reusable notes"}}};
+        var reply=await Mcp(token,"prepare_app_structure",new{vault=owner.name,edit_json=JsonSerializer.Serialize(edit),expected_revision=1});Assert.False(Error(reply));var op=reply.GetProperty("result").GetProperty("structuredContent");if(op.TryGetProperty("result",out var inner))op=inner;
+        User("alice");using var http=await client.PostAsJsonAsync("/api/apps/structure/prepare",new{vault=owner.name,edit,expectedRevision=1});http.EnsureSuccessStatusCode();var httpOp=await http.Content.ReadFromJsonAsync<JsonElement>();Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(op.GetRawText()),System.Text.Json.Nodes.JsonNode.Parse(httpOp.GetRawText())));
+        using var reader=await Exchange(await Code("alice","vault:read"));var readToken=(await reader.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.False(Error(await Mcp(readToken,"prepare_app_structure",new{vault=owner.name,edit_json=JsonSerializer.Serialize(edit),expected_revision=1})));var operations="["+op.GetRawText()+"]";Assert.True(Error(await Mcp(readToken,"submit_vault_command",new{vault=owner.name,key="reader-structure",operations_json=operations})));Assert.False(Error(await Mcp(token,"submit_vault_command",new{vault=owner.name,key="structure-publish",operations_json=operations})));Assert.False(Error(await Mcp(token,"undo_vault_command",new{vault=owner.name,key="structure-publish"})));
+        using var bob=await Exchange(await Code("bob"));var bobToken=(await bob.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;Assert.True(Error(await Mcp(bobToken,"prepare_app_structure",new{vault=owner.name,edit_json=JsonSerializer.Serialize(edit),expected_revision=3})));
     }
 
     [Fact]

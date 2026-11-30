@@ -266,3 +266,7 @@ MCP uses **`prepare_app_record_sequence`** with the usual `change_json` (`action
 ## Native reusable presets
 
 App instances and variant bases can reference `preset:id`, backed by a vault `.app-component.json`. Promotion keeps native controls, live bindings and instance children while extracting static defaults into a versioned reusable definition. Latest follows publications; `release` can pin one of five retained versions. The builder includes promotion, source publication, definition selection and release pins, with the same receipt/undo flow and MCP preparation parity. See [native app component definitions](../APP-COMPONENT-DEFINITIONS.md) for the format, tools and first-slice limits.
+
+## Visual native component arrangement
+
+The builder now includes a screen outline, typed native insertion, destination slots, sibling/cross-screen moves, confirmed subtree removal and grid/stack layout controls. Native grids accept optional `mobileColumns` (1–2 below 768px, default 1), alongside desktop `columns` (1–4). Components retain stable IDs, bindings, overrides and native data behavior. The shared `prepare_app_structure` MCP tool and HTTP endpoint prepare the same validated root update. See [visual structure authoring](APP-STRUCTURE.md) for controls, edit payloads, revision/undo behavior and limits.

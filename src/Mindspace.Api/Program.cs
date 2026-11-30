@@ -154,6 +154,7 @@ app.MapPost("/api/apps/components/promote", (AppDefinitionPromotionRequest r, Ap
 app.MapGet("/api/apps/components", (string? vault, AppDefinitionService s, CancellationToken ct) => s.List(vault,ct));
 app.MapPost("/api/apps/actions/prepare", (AppActionRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareSequence(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
 app.MapPost("/api/apps/records/prepare", (AppRecordRequest r, AppCompositionService s, CancellationToken ct) => s.PrepareRecord(r.Change,r.AppRevision,r.DataRevision,r.Vault,ct));
+app.MapPost("/api/apps/structure/prepare", (AppStructureRequest r, AppCompositionService s, CancellationToken ct) => s.Structure(r.Edit,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/apps/composition/prepare", (AppCompositionRequest r, AppCompositionService s, CancellationToken ct) => s.Prepare(r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapSharedAuthEndpoints();
@@ -220,3 +221,5 @@ public sealed record AppActionRequest(System.Text.Json.JsonElement Change,long A
 
 public sealed record AppDefinitionRequest(string Path,string Source,long AppRevision,long? ExpectedRevision,string? Vault);
 public sealed record AppDefinitionPromotionRequest(string Node,string Path,string Id,string Name,long AppRevision,string? Vault);
+
+public sealed record AppStructureRequest(JsonElement Edit,long ExpectedRevision,string? Vault);
