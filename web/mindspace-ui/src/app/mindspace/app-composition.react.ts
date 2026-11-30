@@ -2,6 +2,7 @@ import { AppStyleAuthoring, styleAuthoringStyles } from './app-style-authoring.r
 import { AppStructureAuthoring, structureAuthoringStyles } from './app-structure-authoring.react';
 import { resolveAppStyle, nodeStyleVars } from './lib/app-styles';
 import { previewPublication, previewSnapshot, previewPath } from './lib/app-preview';
+import { parseAppRegistry, type VaultApp } from './lib/app-registry';
 import { editAppStructure } from './lib/app-structure';
 import { AppDefinitionAuthoring } from './app-definition-authoring.react';
 import { inspectAppDefinitions } from './lib/app-definition';
@@ -77,6 +78,11 @@ export interface CompositionProps {
   vaultStyles: string;
   saveStyles: (source: string) => Promise<void>;
   sharePreview: (path: string, text: string) => Promise<void>;
+  appsSource: string;
+  appSources: Record<string, string>;
+  appId: string;
+  switchApp: (id: string) => Promise<void>;
+  addApp: (title: string) => Promise<void>;
 }
 const display = (v: unknown) =>
   v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -665,6 +671,29 @@ export function CompositionApp(p: CompositionProps) {
             break;
           }
 
+          case 'ui.app-embed': {
+            const registry = parseAppRegistry(p.appsSource);
+            const target = registry.apps.find((app) => app.id === String(v['app']));
+            if (!target) throw Error('That app is not in this vault.');
+            if (target.id === p.appId) throw Error('An app cannot embed itself.');
+            const embedded = parseAppComposition(p.appSources[target.path] ?? '');
+            content = h(
+              'section',
+              {
+                className: 'node-card',
+                'aria-label': 'Embedded app ' + target.title,
+                'data-embedded-app': target.id,
+              },
+              h('p', null, 'Embedded read-only app'),
+              h('strong', null, embedded.title),
+              h(
+                'ul',
+                null,
+                ...embedded.screens.map((item) => h('li', { key: item.id }, item.title)),
+              ),
+            );
+            break;
+          }
           default:
             content = h('hr');
         }
@@ -758,6 +787,50 @@ export function CompositionApp(p: CompositionProps) {
             },
           },
           'Publication preview',
+        ),
+        ...(p.appsSource.trim()
+          ? [
+              h(
+                'label',
+                null,
+                'Switch app',
+                h(
+                  'select',
+                  {
+                    'aria-label': 'Switch app',
+                    value: p.appId,
+                    onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
+                      void p.switchApp(e.target.value).catch((err: Error) => setError(err.message));
+                    },
+                  },
+                  ...parseAppRegistry(p.appsSource).apps.map((app) =>
+                    h('option', { key: app.id, value: app.id }, app.title),
+                  ),
+                ),
+              ),
+            ]
+          : []),
+        h(
+          'form',
+          {
+            onSubmit: (e: React.FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              const title = String(new FormData(e.currentTarget).get('title') ?? '').trim();
+              if (!title) return;
+              void p.addApp(title).catch((err: Error) => setError(err.message));
+            },
+          },
+          h('input', {
+            name: 'title',
+            'aria-label': 'New app name',
+            placeholder: 'New app name',
+            disabled: !p.writable || p.busy || p.pending,
+          }),
+          h(
+            'button',
+            { type: 'submit', disabled: !p.writable || p.busy || p.pending },
+            'Add another app',
+          ),
         ),
         h(
           'button',

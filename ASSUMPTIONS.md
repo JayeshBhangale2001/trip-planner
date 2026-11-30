@@ -511,4 +511,10 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Opening a publication preview does not write, run record actions, or share anything. Desktop and 360×800 frames use the current published source.
 - A share snapshot exists only after an explicit action. It is one create of `Previews/{id}.preview.json` containing the preview's own sources and no account credential. Undo or deleting that file revokes it.
 - `preview_publication` is read-only. `prepare_preview_snapshot` refuses to prepare unless `share` is true. Readers can prepare and cannot submit. A contrast error is reported and is not repaired by a write.
-- Multiple apps per vault are not part of this slice. AP4 and AP5 remain later.
+- Multiple apps per vault are a later slice. AP4 and AP5 remain later.
+
+## Multiple apps (2026-11-30)
+
+- A missing `Mindspace.apps.json` still means the vault has one app at `Mindspace.app.json`. Adding an app creates a new `.app.json` and a registry entry. It does not rewrite the original app, its records, or its styles.
+- Switching changes only the registry's active id. An app with `access: "write"` is refused to someone who cannot edit the vault. `ui.app-embed` shows another app's title and screen names, rejects a self-embed, and has no write controls.
+- Desktop and phone use the same switcher in the app header. AP4 real application builds and AP5 hardening are not started.
