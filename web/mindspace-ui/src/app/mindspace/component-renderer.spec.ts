@@ -16,6 +16,7 @@ it('renders declared values in button labels without invoking the action or navi
   });
   const html = renderToStaticMarkup(node);
   expect(html).toContain('Save Trip');
+  expect(html).toContain('data-slot="button"');
   expect(run).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
 });
