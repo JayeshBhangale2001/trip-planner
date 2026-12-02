@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator('[data-app-node="detail"] strong')).toHaveText('Steady progress');
     await page.screenshot({ path: `../../docs/screenshots/app-rich-detail-${device}.png` });
     await page.getByRole('button', { name: 'Undo last change', exact: true }).click();
-    expect(JSON.parse(s.files.get(source)!).rows).toHaveLength(0);
+    await expect.poll(() => JSON.parse(s.files.get(source)!).rows.length).toBe(0);
   });
   test(`rich fields preserve advanced source, reject empty/oversize, and render inertly ${device}`, async ({
     page,

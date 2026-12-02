@@ -13,6 +13,7 @@ export function vaultMatcher(segments: UrlSegment[]): UrlMatchResult | null {
 }
 
 export const routes: Routes = [
+  { path: 'design/components', loadComponent: () => import('./mindspace/ui/gallery.component').then(m => m.ComponentGalleryComponent) },
   { path: 'connect/chatgpt', loadComponent: () => import('./mindspace/chatgpt-connection.component').then(m => m.ChatgptConnectionComponent) },
   { path: 'settings/connections', loadComponent: () => import('./mindspace/chatgpt-connection.component').then(m => m.ChatgptConnectionComponent) },
   { path: '', pathMatch: 'full', loadComponent: () => import('./mindspace/shell.component').then(m => m.ShellComponent) },

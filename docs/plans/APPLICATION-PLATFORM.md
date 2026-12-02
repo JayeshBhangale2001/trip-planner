@@ -2,6 +2,8 @@
 
 Status: implementation started · 26 November 2026
 
+The approved shadcn/ui visual system and full React authoring follow-up are tracked in [SHADCN-REACT-PLATFORM.md](SHADCN-REACT-PLATFORM.md). Its foundation preserves these app/data contracts; it does not enable arbitrary stored JavaScript.
+
 ## Product contract
 
 Mindspace is a daily workspace for writing, studying, organizing data and using personal applications. Apps are stored compositions of shared components, queries, state and actions. Gym, expenses, trips and tasks are templates, not special cases embedded in the platform renderer. Existing Markdown, canvas, databases and native documents remain supported.

@@ -1,3 +1,6 @@
+import { useUiDensity, setUiDensity } from './ui/preferences';
+import { Surface } from './ui/surface';
+import { Button } from './ui/primitives';
 import { AppStyleAuthoring, styleAuthoringStyles } from './app-style-authoring.react';
 import { AppStructureAuthoring, structureAuthoringStyles } from './app-structure-authoring.react';
 import { resolveAppStyle, nodeStyleVars } from './lib/app-styles';
@@ -186,6 +189,7 @@ function definitionSources(files: Record<string, string>) {
   );
 }
 export function CompositionApp(p: CompositionProps) {
+  const uiDensity = useUiDensity();
   const [draft, setDraft] = React.useState(() => parseAppComposition(p.source)),
     [base, setBase] = React.useState({ source: p.source, revision: p.revision }),
     [dirty, setDirty] = React.useState(false),
@@ -406,7 +410,7 @@ export function CompositionApp(p: CompositionProps) {
             assets: {},
             open: p.open,
             action: (id, label, key) =>
-              h('button', { key, disabled: p.design, onClick: () => action(id) }, label),
+              h(Button, { key, disabled: p.design, onClick: () => action(id) }, label),
           }),
           children,
         );
@@ -472,9 +476,9 @@ export function CompositionApp(p: CompositionProps) {
           }
           case 'ui.button':
             content = h(
-              'button',
+              Button,
               {
-                disabled: p.design || frames || !v['action'],
+                disabled: p.design || !!frames || !v['action'],
                 onClick: () => {
                   if (!frames) action(String(v['action']));
                 },
@@ -847,9 +851,10 @@ export function CompositionApp(p: CompositionProps) {
     styleError = (e as Error).message;
   }
   return h(
-    'div',
+    Surface,
     {
       className: 'composition-app',
+      scheme: published.scheme,
       'data-accent': published.accent,
       'data-style-scheme': published.scheme,
       ...(frames ? { 'data-publication-preview': frames } : {}),
@@ -875,8 +880,9 @@ export function CompositionApp(p: CompositionProps) {
       h(
         'div',
         { className: 'header-actions' },
+        h(Button, { variant: 'ghost', 'aria-label': 'Toggle compact density', 'aria-pressed': uiDensity === 'compact', onClick: () => setUiDensity(uiDensity === 'compact' ? 'comfortable' : 'compact') }, uiDensity === 'compact' ? 'Comfortable' : 'Compact'),
         h(
-          'button',
+          Button,
           {
             onClick: () => {
               if (definitionDirty) setError('Publish or discard the definition draft first.');
@@ -887,7 +893,7 @@ export function CompositionApp(p: CompositionProps) {
           p.design ? 'Preview app' : 'App builder',
         ),
         h(
-          'button',
+          Button,
           {
             onClick: () => {
               if (dirty || definitionDirty || formDirty.size)
@@ -939,13 +945,13 @@ export function CompositionApp(p: CompositionProps) {
             disabled: !p.writable || p.busy || p.pending,
           }),
           h(
-            'button',
+            Button,
             { type: 'submit', disabled: !p.writable || p.busy || p.pending },
             'Add another app',
           ),
         ),
         h(
-          'button',
+          Button,
           {
             onClick: () => {
               if (formDirty.size) setError('Save or cancel the open record form first.');
@@ -977,17 +983,17 @@ export function CompositionApp(p: CompositionProps) {
             }).dependencies.join(', '),
         ),
         h(
-          'button',
+          Button,
           { 'aria-pressed': frames === 'desktop', onClick: () => setFrames('desktop') },
           'Desktop frame',
         ),
         h(
-          'button',
+          Button,
           { 'aria-pressed': frames === 'phone', onClick: () => setFrames('phone') },
           'Phone frame',
         ),
         h(
-          'button',
+          Button,
           {
             disabled: !p.writable || p.busy || p.pending,
             onClick: async () => {
@@ -1013,14 +1019,14 @@ export function CompositionApp(p: CompositionProps) {
           },
           'Create share snapshot',
         ),
-        h('button', { onClick: () => setFrames('') }, 'Close publication preview'),
+        h(Button, { onClick: () => setFrames('') }, 'Close publication preview'),
       ),
     h(
       'nav',
       { 'aria-label': 'App screens' },
       ...draft.screens.map((s) =>
         h(
-          'button',
+          Button,
           {
             key: s.id,
             'aria-current': s.id === screen.id ? 'page' : undefined,
@@ -1052,15 +1058,15 @@ export function CompositionApp(p: CompositionProps) {
           { className: 'node-card' },
           h('p', null, 'A save is pending. Retry the same request to recover its receipt.'),
           h(
-            'button',
+            Button,
             { disabled: p.busy || !p.writable, onClick: p.retry },
             p.design ? 'Retry publication' : 'Retry save',
           ),
-          h('button', { disabled: p.busy, onClick: p.discardPending }, 'Clear pending request'),
+          h(Button, { disabled: p.busy, onClick: p.discardPending }, 'Clear pending request'),
         ),
       p.canUndo &&
         h(
-          'button',
+          Button,
           {
             disabled:
               !p.writable ||
@@ -1083,7 +1089,7 @@ export function CompositionApp(p: CompositionProps) {
           h('h2', null, 'Delete this record?'),
           h('p', null, 'You can undo this change if the database has no newer edits.'),
           h(
-            'button',
+            Button,
             {
               disabled: dataLocked,
               onClick: async () => {
@@ -1109,7 +1115,7 @@ export function CompositionApp(p: CompositionProps) {
             'Confirm delete',
           ),
           h(
-            'button',
+            Button,
             { disabled: p.busy || p.pending, onClick: () => setDeleting(null) },
             'Keep record',
           ),
@@ -1291,7 +1297,7 @@ export function CompositionApp(p: CompositionProps) {
                   }),
                 ),
                 h(
-                  'button',
+                  Button,
                   {
                     disabled: !p.writable || p.busy || p.pending || definitionDirty,
                     onClick: () => {
@@ -1318,7 +1324,7 @@ export function CompositionApp(p: CompositionProps) {
                   'Apply instance overrides',
                 ),
                 h(
-                  'button',
+                  Button,
                   {
                     disabled: !p.writable || p.busy || p.pending || definitionDirty,
                     onClick: () => {
@@ -1400,7 +1406,7 @@ export function CompositionApp(p: CompositionProps) {
                 }),
               ),
               h(
-                'button',
+                Button,
                 {
                   disabled: !p.writable || p.busy || p.pending || definitionDirty,
                   onClick: () => {
@@ -1423,7 +1429,7 @@ export function CompositionApp(p: CompositionProps) {
               'Only applied overrides are published. Raw field edits need Apply or Validate first.',
             ),
             h(
-              'button',
+              Button,
               {
                 className: 'primary',
                 disabled:
@@ -1441,7 +1447,7 @@ export function CompositionApp(p: CompositionProps) {
               p.busy ? 'Publishing…' : 'Publish app',
             ),
             h(
-              'button',
+              Button,
               {
                 disabled: p.busy || p.pending,
                 onClick: () => {
@@ -1460,7 +1466,7 @@ export function CompositionApp(p: CompositionProps) {
             ),
             p.canUndo &&
               h(
-                'button',
+                Button,
                 { disabled: !p.writable || p.busy || p.pending || dirty, onClick: p.undo },
                 'Undo publication',
               ),

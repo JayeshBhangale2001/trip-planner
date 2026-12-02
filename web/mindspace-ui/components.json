@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/shadcn.css",
+    "baseColor": "zinc",
+    "cssVariables": true,
+    "prefix": "ms"
+  },
+  "aliases": {
+    "components": "@mindspace/ui",
+    "ui": "@mindspace/ui",
+    "utils": "@mindspace/ui/utils",
+    "lib": "@mindspace/lib",
+    "hooks": "@mindspace/ui/hooks"
+  },
+  "iconLibrary": "lucide"
+}

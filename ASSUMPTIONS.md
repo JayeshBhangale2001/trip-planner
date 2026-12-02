@@ -536,3 +536,11 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - The map uses OpenStreetMap tiles already used by connected documents. The Google Maps control is a normal search link built from latitude and longitude. No maps API key is added.
 - The app theme sets `useVault` and `colorScheme: inherit`, so light and dark follow `Mindspace.styles.json` when that file exists and the built-in palettes otherwise. The install does not create or replace the style file.
 - If the vault already has an app, it stays active. Switch to Explore World in the app header. Publication preview does not write. Remaining AP4 slices and AP5 are not started by this app.
+
+## shadcn/ui rollout — 2026-12-02
+
+- Use source-owned open-source shadcn/ui patterns, Radix accessibility primitives and scoped Tailwind without preflight. Do not include paid Shadcnblocks assets.
+- Keep the Angular shell and lazy React mounts; TSX is enabled for repository components. Existing vault JSX remains declarative until the separate capability-isolated runtime is implemented.
+- Deliver this large rollout as sequential reviewable PRs. The foundation changes existing visual primitives and app controls, not owner data or file formats. Full runtime, expanded MCP/builder contracts and the remaining surface redesigns are tracked in docs/plans/SHADCN-REACT-PLATFORM.md.
+- Density is a device/browser preference; compact mode does not shrink mobile control heights. Vault/app theme overrides retain precedence.
+- Gallery examples are explicitly illustrative and cannot access vault services. Do not present the gallery as a completed live app redesign or an enabled custom React runtime.
