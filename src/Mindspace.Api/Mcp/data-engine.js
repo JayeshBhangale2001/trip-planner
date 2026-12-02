@@ -7887,6 +7887,8 @@ exports.COMPONENT_CATALOG = exports.COMPONENT_TAGS = void 0;
 exports.parseComponentTemplate = parseComponentTemplate;
 exports.templateValue = templateValue;
 exports.componentUrl = componentUrl;
+exports.componentTemplateElements = componentTemplateElements;
+exports.editComponentTemplate = editComponentTemplate;
 const formula_1 = require("./formula");
 exports.COMPONENT_TAGS = [
     'Card',
@@ -7900,22 +7902,154 @@ exports.COMPONENT_TAGS = [
     'Value',
     'Divider',
     'Link',
+    'CardHeader',
+    'CardTitle',
+    'CardDescription',
+    'CardContent',
+    'Alert',
+    'Skeleton',
 ];
 /** Built-in catalog. Custom tags stay rejected by the restricted parser. */
 exports.COMPONENT_CATALOG = [
-    { tag: 'Card', role: 'group', props: [], notes: 'Groups children. No event handlers.' },
-    { tag: 'Heading', role: 'heading', props: [{ name: 'level', kind: 'text', required: false }], notes: 'Level is 1, 2, or 3. Text is the accessible name.' },
-    { tag: 'Text', role: 'text', props: [], notes: 'Plain text or a formula expression. Expressions do not run JavaScript.' },
-    { tag: 'Badge', role: 'status', props: [{ name: 'tone', kind: 'text', required: false }], notes: 'Tone is neutral, good, warn, or bad.' },
-    { tag: 'Button', role: 'button', props: [{ name: 'action', kind: 'action', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'The action id is stored. Rendering the button does not run it.' },
-    { tag: 'Image', role: 'img', props: [{ name: 'src', kind: 'url', required: true }, { name: 'alt', kind: 'text', required: true }], notes: 'src must be an https or vault path. javascript: URLs are dropped.' },
-    { tag: 'Stack', role: 'group', props: [], notes: 'Vertical layout of children.' },
-    { tag: 'Columns', role: 'group', props: [], notes: 'Horizontal layout of children. It wraps on a narrow screen.' },
-    { tag: 'Value', role: 'text', props: [{ name: 'property', kind: 'property', required: true }], notes: 'Reads one declared page property. It does not write.' },
-    { tag: 'Divider', role: 'separator', props: [], notes: 'Visual separator with no text.' },
-    { tag: 'Link', role: 'link', props: [{ name: 'href', kind: 'url', required: true }, { name: 'label', kind: 'text', required: false }], notes: 'href must be https or a vault path.' },
+    {
+        tag: 'Card',
+        example: '<Card><Text>New card</Text></Card>',
+        role: 'group',
+        props: [],
+        notes: 'Groups children. No event handlers.',
+    },
+    {
+        tag: 'Heading',
+        example: '<Heading level="2">Heading</Heading>',
+        role: 'heading',
+        props: [{ name: 'level', kind: 'text', required: false, choices: ['1', '2', '3'] }],
+        notes: 'Level is 1, 2, or 3. Text is the accessible name.',
+    },
+    {
+        tag: 'Text',
+        example: '<Text>Your text</Text>',
+        role: 'text',
+        props: [],
+        notes: 'Plain text or a formula expression. Expressions do not run JavaScript.',
+    },
+    {
+        tag: 'Badge',
+        example: '<Badge tone="neutral">Status</Badge>',
+        role: 'status',
+        props: [
+            { name: 'tone', kind: 'text', required: false, choices: ['neutral', 'good', 'warn', 'bad'] },
+        ],
+        notes: 'Tone is neutral, good, warn, or bad.',
+    },
+    {
+        tag: 'Button',
+        example: '<Button action="choose-action" variant="default" size="default">Action</Button>',
+        role: 'button',
+        props: [
+            { name: 'action', kind: 'action', required: true },
+            { name: 'label', kind: 'text', required: false },
+            {
+                name: 'variant',
+                kind: 'text',
+                required: false,
+                choices: ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'],
+            },
+            { name: 'size', kind: 'text', required: false, choices: ['default', 'sm', 'lg'] },
+        ],
+        notes: 'The action id is stored. Rendering the button does not run it.',
+    },
+    {
+        tag: 'Image',
+        example: '<Image src="Assets/example.jpg" alt="Describe this image"/>',
+        role: 'img',
+        props: [
+            { name: 'src', kind: 'url', required: true },
+            { name: 'alt', kind: 'text', required: true },
+        ],
+        notes: 'src must be an https or vault path. javascript: URLs are dropped.',
+    },
+    {
+        tag: 'Stack',
+        example: '<Stack><Text>Content</Text></Stack>',
+        role: 'group',
+        props: [],
+        notes: 'Vertical layout of children.',
+    },
+    {
+        tag: 'Columns',
+        example: '<Columns><Text>First column</Text><Text>Second column</Text></Columns>',
+        role: 'group',
+        props: [],
+        notes: 'Horizontal layout of children. It wraps on a narrow screen.',
+    },
+    {
+        tag: 'Value',
+        example: '<Value property="Title"/>',
+        role: 'text',
+        props: [{ name: 'property', kind: 'property', required: true }],
+        notes: 'Reads one declared page property. It does not write.',
+    },
+    {
+        tag: 'Divider',
+        example: '<Divider/>',
+        role: 'separator',
+        props: [],
+        notes: 'Visual separator with no text.',
+    },
+    {
+        tag: 'Link',
+        example: '<Link href="Start Here.md">Open page</Link>',
+        role: 'link',
+        props: [
+            { name: 'href', kind: 'url', required: true },
+            { name: 'label', kind: 'text', required: false },
+        ],
+        notes: 'href must be https or a vault path.',
+    },
+    {
+        tag: 'CardHeader',
+        example: '<CardHeader><CardTitle>Card title</CardTitle><CardDescription>Supporting text</CardDescription></CardHeader>',
+        role: 'group',
+        props: [],
+        notes: 'Card heading and description container.',
+    },
+    {
+        tag: 'CardTitle',
+        example: '<CardTitle>Card title</CardTitle>',
+        role: 'heading',
+        props: [],
+        notes: 'A level-three card heading.',
+    },
+    {
+        tag: 'CardDescription',
+        example: '<CardDescription>Supporting text</CardDescription>',
+        role: 'text',
+        props: [],
+        notes: 'Muted supporting text for a card.',
+    },
+    {
+        tag: 'CardContent',
+        example: '<CardContent><Text>Card body</Text></CardContent>',
+        role: 'group',
+        props: [],
+        notes: 'Card body content with shared spacing.',
+    },
+    {
+        tag: 'Alert',
+        example: '<Alert><Text>Important information</Text></Alert>',
+        role: 'alert',
+        props: [],
+        notes: 'Important visible feedback. Does not execute actions.',
+    },
+    {
+        tag: 'Skeleton',
+        example: '<Skeleton/>',
+        role: 'presentation',
+        props: [],
+        notes: 'Decorative loading placeholder. Hidden from assistive technology.',
+    },
 ];
-function parseComponentTemplate(source) {
+function parseComponentTemplate(source, inspect) {
     if (source.length > 100000)
         throw Error('Component source exceeds 100 KB.');
     let pos = 0, count = 0;
@@ -7945,6 +8079,7 @@ function parseComponentTemplate(source) {
                 return out;
             }
             if (source[pos] === '<') {
+                const start = pos;
                 const m = /^<([A-Za-z]+)/.exec(source.slice(pos));
                 if (!m || !exports.COMPONENT_TAGS.includes(m[1]))
                     throw Error('Invalid component syntax at ' + pos);
@@ -7955,18 +8090,37 @@ function parseComponentTemplate(source) {
                 while (pos < source.length && !source.startsWith('/>', pos) && source[pos] !== '>') {
                     const a = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*("([^"]*)"|'([^']*)')/.exec(source.slice(pos));
                     if (!a ||
-                        !['action', 'href', 'src', 'alt', 'level', 'tone', 'property', 'label'].includes(a[1]))
+                        ![
+                            'action',
+                            'href',
+                            'src',
+                            'alt',
+                            'level',
+                            'tone',
+                            'property',
+                            'label',
+                            'variant',
+                            'size',
+                        ].includes(a[1]))
                         throw Error('Invalid component syntax at ' + pos);
-                    attrs[a[1]] = a[3] ?? a[4] ?? '';
+                    const name = a[1], value = a[3] ?? a[4] ?? '';
+                    if (name === 'variant' || name === 'size') {
+                        const schema = exports.COMPONENT_CATALOG.find((entry) => entry.tag === tag)?.props.find((prop) => prop.name === name);
+                        if (!schema?.choices?.includes(value))
+                            throw Error('Unsupported ' + name + ' for ' + tag + '.');
+                    }
+                    attrs[name] = value;
                     pos += a[0].length;
                     whitespace();
                 }
                 if (source.startsWith('/>', pos)) {
                     pos += 2;
+                    inspect?.({ tag, start, openingEnd: pos, attrs: { ...attrs } });
                     out.push({ tag, attrs, children: [] });
                 }
                 else if (source[pos] === '>') {
                     pos++;
+                    inspect?.({ tag, start, openingEnd: pos, attrs: { ...attrs } });
                     out.push({ tag, attrs, children: nodes(tag, depth + 1) });
                 }
                 else
@@ -8028,6 +8182,45 @@ function templateValue(expression, property) {
 }
 function componentUrl(value, image = false) {
     return /^(https?:\/\/)/i.test(value) || (image && /^blob:/i.test(value)) ? value : '';
+}
+/** Source ranges keep visual edits local: children, formulas and surrounding prose are untouched. */
+function componentTemplateElements(source) {
+    const elements = [];
+    parseComponentTemplate(source, (element) => elements.push(element));
+    return elements;
+}
+function editComponentTemplate(source, element, property, value) {
+    const target = componentTemplateElements(source)[element];
+    if (!target || !Number.isInteger(element))
+        throw Error('Choose an existing JSX element.');
+    const schema = exports.COMPONENT_CATALOG.find((entry) => entry.tag === target.tag)?.props.find((prop) => prop.name === property);
+    if (!schema)
+        throw Error('Unsupported property for ' + target.tag + '.');
+    if (value !== undefined && (typeof value !== 'string' || value.length > 10000))
+        throw Error('Property value is too long.');
+    if (value !== undefined && schema.choices && !schema.choices.includes(value))
+        throw Error('Choose a supported ' + property + '.');
+    const attrs = { ...target.attrs };
+    if (value === undefined)
+        delete attrs[property];
+    else
+        attrs[property] = value;
+    const quote = (text) => {
+        if (!text.includes('"'))
+            return '"' + text + '"';
+        if (!text.includes("'"))
+            return "'" + text + "'";
+        throw Error('Use child text for a label containing both quote styles.');
+    };
+    const opening = '<' +
+        target.tag +
+        Object.entries(attrs)
+            .map(([name, text]) => ' ' + name + '=' + quote(text))
+            .join('') +
+        (source.slice(target.start, target.openingEnd).endsWith('/>') ? '/>' : '>');
+    const next = source.slice(0, target.start) + opening + source.slice(target.openingEnd);
+    parseComponentTemplate(next);
+    return next;
 }
 
 },
@@ -9741,4 +9934,4 @@ function portableDocument(d, resolve) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(p.template==='explore'?load('./app-templates').planExploreInstall(p.existing||[]):load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym','explore'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():p.template==='explore'?load('./app-templates').exploreStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(p.template==='explore'?load('./app-templates').planExploreInstall(p.existing||[]):load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym','explore'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():p.template==='explore'?load('./app-templates').exploreStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentCatalog')return JSON.stringify(load('./component-template').COMPONENT_CATALOG);if(op==='componentTemplateEdit')return JSON.stringify({source:load('./component-template').editComponentTemplate(p.source,p.element,p.property,p.value??undefined)});if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases))));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

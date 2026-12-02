@@ -351,6 +351,41 @@ for (const mobile of [false, true]) {
     await expect(studio.locator('p[role="status"]')).toContainText('Published');
     expect(f.writes).toEqual(['Card.component.json']);
   });
+  test(`catalogue palette edits typed JSX properties without executing actions ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const f = await setup(page, mobile);
+    await f.open('Card.component.json');
+    await page.getByTestId('file-mode-edit').click();
+    const studio = page.locator('app-component-file');
+    const source = studio.getByLabel('JSX source', { exact: true });
+    await source.fill('<Card><Button action="increment">Add one</Button></Card>');
+    await studio.getByText('Component palette and visual properties', { exact: true }).click();
+    await studio.getByLabel('JSX element', { exact: true }).selectOption('1');
+    await studio.getByLabel('JSX variant', { exact: true }).selectOption('outline');
+    await studio.getByLabel('JSX size', { exact: true }).selectOption('sm');
+    await expect(source).toHaveValue(
+      '<Card><Button action="increment" variant="outline" size="sm">Add one</Button></Card>',
+    );
+    await studio.getByLabel('Insert component type', { exact: true }).selectOption('CardHeader');
+    await studio.getByRole('button', { name: 'Insert JSX component', exact: true }).click();
+    await expect(source).toHaveValue(/<CardHeader><CardTitle>Card title/);
+    expect(f.writes).toEqual([]);
+    await studio.getByRole('button', { name: 'Publish new version', exact: true }).click();
+    await expect(studio.locator('p[role="status"]')).toContainText('Published');
+    expect(f.writes).toEqual(['Card.component.json']);
+    expect(JSON.parse(f.files.get('Counter.mindpage.json')!).properties.Count).toBe(2);
+    await studio.getByLabel('JSX element', { exact: true }).selectOption('1');
+    await studio.getByText('Component palette and visual properties', { exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: `../../docs/screenshots/shadcn/jsx-authoring-${mobile ? 'mobile' : 'desktop'}.png`,
+    });
+    await source.fill('<Card>');
+    await expect(
+      studio.getByRole('button', { name: 'Insert JSX component', exact: true }),
+    ).toBeDisabled();
+    await expect(source).toHaveValue('<Card>');
+  });
   test(`viewer can read components but cannot publish or run writes ${mobile ? 'phone' : 'desktop'}`, async ({
     page,
   }) => {

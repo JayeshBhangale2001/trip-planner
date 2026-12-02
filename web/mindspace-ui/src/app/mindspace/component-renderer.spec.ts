@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Button } from './ui/primitives';
 import { ComponentRenderer } from './component-renderer.react';
 it('renders declared values in button labels without invoking the action or navigation', () => {
   const run = vi.fn(),
@@ -31,4 +32,25 @@ it('drops executable image URLs while keeping an accessible fallback', () => {
   expect(html).not.toContain('javascript:');
   expect(html).toContain('Photo unavailable');
   expect(html).not.toContain('src=""');
+});
+it('renders shared structured card parts and styles actions without changing their disabled state', () => {
+  const run = vi.fn();
+  for (const type of ['button', Button] as const) {
+    const html = renderToStaticMarkup(
+      ComponentRenderer({
+        source:
+          '<Card><CardHeader><CardTitle>Trip</CardTitle><CardDescription>Plan</CardDescription></CardHeader><CardContent><Alert>Check dates</Alert><Button action="save" variant="outline" size="sm">Save</Button></CardContent></Card>',
+        resolve: () => null,
+        assets: {},
+        action: (id, label, key) =>
+          React.createElement(type, { key, disabled: true, onClick: () => run(id) }, label),
+      }),
+    );
+    expect(html).toContain('data-slot="card-title"');
+    expect(html).toContain('ms-button-outline');
+    expect(html).toContain('ms-button-sm');
+    expect(html).toContain('disabled');
+    expect(html).toContain('role="alert"');
+  }
+  expect(run).not.toHaveBeenCalled();
 });
