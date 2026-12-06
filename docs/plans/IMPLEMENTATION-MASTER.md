@@ -265,6 +265,10 @@ The owner approved an application experience rather than another static gym dash
 
 F1 local validation passed: 527 frontend tests, 137 backend tests, production build, diagram converter and all 118 production-browser scenarios (including 12 new desktop/360×800 diary flows). Android CI is recorded on the PR for its final head. It does not claim durable offline form drafts, indexed large-history queries, workouts, charts, water logging or an external food catalog.
 
+## Fitness Pal — next product plan (6 Dec 2026)
+
+The owner wants a MyFitnessPal-style Android app, with ChatGPT logging food through MCP. That plan is [FITNESS-PAL.md](FITNESS-PAL.md). It replaces F2–F5 and the composed Gym app (#61) as the fitness product. Those screens stay in the repo until a later, reversible hide. The Explore app (#62) is not the fitness product and is not deleted by this plan. No fitness code is in the plan PR. Real logging waits on a move off the free Render Postgres (`mindspace-db`), which expires 13 Dec 2026.
+
 ## Generic application platform — active direction
 
 The owner requested a saved plan and implementation of apps composed from small reusable components, with inheritance and per-instance JSX customization. `docs/plans/APPLICATION-PLATFORM.md` is the ordered plan and delivery ledger. AP1 starts with stored compositions and a generic renderer/builder; AP2 expands typed record/forms/actions, AP3 definition authoring, AP4 real app compositions and AP5 hardening. Preserve v1 Gym and its data until an explicit validated conversion is available. App recipes are transitional, not the target architecture.
@@ -281,4 +285,4 @@ The three slices after rows are merged. Each main workflow passed checks and the
 - PR #58 (`362c3c9`) — read-only publication previews. Workflow [46351416867](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46351416867). Local evidence: 794 frontend tests, 189 backend tests, and desktop/360×800 preview scenarios.
 - PR #59 (`fa951c2`) — multiple apps per vault, with switching, write-limited apps, and a read-only embed. Workflow [46353149605](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46353149605).
 
-Real application builds (AP4) are in progress. The first slice is the Gym food and target composition: shared components, the existing food and goal schemas, and no rewrite of `Mindspace.app.json` or existing logs. An Explore World composition is a separate installable app: it references notes such as `Places/Leh.md` and does not rewrite them. Workout sessions, measurements, charts, the study workspace, trip and task templates, and AP5 hardening remain after it. Full executable JSX stays gated on capability isolation.
+Real application builds (AP4) delivered the Gym food composition (#61, `214dd0b`) and the Explore World composition (#62, `119ca02`). The owner paused further composition work on 6 Dec 2026. The next product plan is [FITNESS-PAL.md](FITNESS-PAL.md): a dedicated diary app, not another composed Gym screen. Study templates and AP5 hardening stay parked. Full executable JSX stays gated on capability isolation.

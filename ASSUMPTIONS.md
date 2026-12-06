@@ -536,3 +536,16 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - The map uses OpenStreetMap tiles already used by connected documents. The Google Maps control is a normal search link built from latitude and longitude. No maps API key is added.
 - The app theme sets `useVault` and `colorScheme: inherit`, so light and dark follow `Mindspace.styles.json` when that file exists and the built-in palettes otherwise. The install does not create or replace the style file.
 - If the vault already has an app, it stays active. Switch to Explore World in the app header. Publication preview does not write. Remaining AP4 slices and AP5 are not started by this app.
+
+## Fitness Pal plan (2026-12-06)
+
+These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FITNESS-PAL.md). This note does not build the app.
+
+- The product is a dedicated React diary, not a composed Gym or Explore screen. F2–F5 and the Gym composition (#61) are superseded as the fitness product. Their code stays until the owner confirms a later hide. The Explore app (#62) stays in the repo and is not installed into the new vault. Both server vaults were deleted on 6 Dec 2026, so there is no live diary to migrate.
+- The new vault is named **Fitness**. It is created empty after `DATABASE_URL` points at a free Neon Postgres. The free Render database `mindspace-db` expires 13 Dec 2026. The connection string is typed into the Render dashboard and is not written into the repo.
+- ChatGPT calls `log_food` once. The server writes when every item resolves to one food. If an item matches several foods, the tool returns candidates and writes nothing for that item. It does not pick a brand or a meal the user did not name. An unnamed meal is stored as snacks with `mealUnspecified`. "Today" is the device's local diary date, not a UTC instant.
+- A catalog miss is saved only when the caller sets `estimate: true` and sends the nutrient numbers. The diary shows it as needing a check. Exercise does not add calories back into the food budget.
+- Food sources stay free. USDA FoodData Central is public domain and needs a free API key in the environment, not in git. Open Food Facts is used for barcodes under its licence, with attribution. The full IFCT 2017 tables are not vendored until redistribution is confirmed. FP1 seeds a small staple list (roti, paneer, peanut butter, and a few others) as Mindspace foods. `roti` is a serving on the roti food, not a global unit. Global units are g, ml, piece, and cup.
+- No calorie goal is invented. Remaining calories appear only after the owner sets a goal. Water defaults to a 2000 ml target and a 250 ml quick add, shown as a personal setting rather than advice.
+- Tailwind and shadcn/ui render inside `#fitness-pal` with preflight off, so the Angular shell keeps its current CSS. Dark mode follows the existing theme preference. The phone layout is designed at 360×800, with a bottom tab bar and safe areas.
+- Each milestone is one reversible PR. Hiding the old "Create fitness diary" and "Create gym app" buttons is a later change, not a deletion of the commands.
