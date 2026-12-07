@@ -6,6 +6,20 @@ Jayesh's product is a diary he can talk to. He tells ChatGPT "today 100 g paneer
 
 The data stays in native Mindspace databases. The server stays the .NET API and the MCP endpoint. The phone stays the Capacitor APK.
 
+## UI mockups
+
+These are AI-generated concept mockups with synthetic sample data. The build follows their layout, style, and Android feel; it is not pixel-exact. Source files are in [fitness-pal-mockups/](fitness-pal-mockups/).
+
+| Dashboard | Diary |
+|:---------:|:-----:|
+| <img src="fitness-pal-mockups/01-dashboard.jpg" alt="Dashboard: calorie ring, macros, and today's meals" width="280"> | <img src="fitness-pal-mockups/02-diary.jpg" alt="Diary: meals grouped with a daily calorie total" width="280"> |
+| Dashboard — calorie ring, macros, and today's meals | Diary — meals grouped with a daily calorie total |
+
+| Add Food | Progress |
+|:--------:|:--------:|
+| <img src="fitness-pal-mockups/03-add-food.jpg" alt="Add Food: search, recents, and a serving picker" width="280"> | <img src="fitness-pal-mockups/04-progress.jpg" alt="Progress: weight, water, and weekly calories" width="280"> |
+| Add Food — search, recents, and a serving picker | Progress — weight, water, and weekly calories |
+
 ## 1. Goals and non-goals
 
 ### Goals
@@ -275,6 +289,7 @@ Each milestone is one PR. It merges only after the checks job and the Android AP
 
 ### FP2 — Shell, Dashboard, Diary
 
+- Design target: the [Dashboard and Diary mockups](#ui-mockups).
 - `#fitness-pal` root, scoped Tailwind, bottom tabs, safe areas, back button closes a sheet first.
 - Dashboard ring and macro bars. Diary grouped by meal.
 - Opening the Fitness vault with a diary file shows this app. `?builder=1` still opens the editor.
@@ -283,6 +298,7 @@ Each milestone is one PR. It merges only after the checks job and the Android AP
 
 ### FP3 — Search, detail, quick add
 
+- Design target: the [Add Food mockup](#ui-mockups).
 - Search with recents and favorites.
 - Serving picker and custom food.
 - Quick add and copy yesterday.
@@ -291,6 +307,7 @@ Each milestone is one PR. It merges only after the checks job and the Android AP
 
 ### FP4 — Goals, weight, water, exercise placeholder
 
+- Design target: the [Progress mockup](#ui-mockups).
 - `set_goals`, `log_weight`, `log_water`.
 - Progress list and an SVG weight line when at least two weights exist. No invented history.
 - Exercise rows display and do not change calories remaining.
