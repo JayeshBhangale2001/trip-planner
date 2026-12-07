@@ -549,3 +549,7 @@ These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FI
 - No calorie goal is invented. Remaining calories appear only after the owner sets a goal. Water defaults to a 2000 ml target and a 250 ml quick add, shown as a personal setting rather than advice.
 - Tailwind and shadcn/ui render inside `#fitness-pal` with preflight off, so the Angular shell keeps its current CSS. Dark mode follows the existing theme preference. The phone layout is designed at 360×800, with a bottom tab bar and safe areas.
 - Each milestone is one reversible PR. Hiding the old "Create fitness diary" and "Create gym app" buttons is a later change, not a deletion of the commands.
+
+## Fitness Pal UI mockups (2026-12-07)
+
+- The four images in [docs/plans/fitness-pal-mockups/](docs/plans/fitness-pal-mockups/) (Dashboard, Diary, Add Food, Progress) are the visual reference for FP2–FP4. They are AI-generated concept mockups with synthetic sample data. The build follows their layout, style, and Android feel; it is not pixel-exact.
