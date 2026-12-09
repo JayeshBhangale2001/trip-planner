@@ -1,4 +1,5 @@
 import {AppCompositionService} from './app-composition.service';
+import { FitnessPalService } from '../fitness/fitness-pal.service';
 import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
@@ -236,7 +237,7 @@ interface TreeRow {
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
               <button type="button" (click)="newConnectedDocument()">New connected page</button>
-              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button><button type="button" (click)="diaryAppInstall()">Create fitness diary app</button><button type="button" (click)="newGymApp()">Create gym app</button><button type="button" (click)="newExploreApp()">Create Explore World app</button><button type="button" (click)="newComposableApp()">Create composable app</button><button type="button" (click)="newExpenseApp()">Create expense tracker</button>
+              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button><button type="button" (click)="fitnessPalInstall()">Create Fitness Pal app</button><button type="button" (click)="diaryAppInstall()">Create fitness diary app</button><button type="button" (click)="newGymApp()">Create gym app</button><button type="button" (click)="newExploreApp()">Create Explore World app</button><button type="button" (click)="newComposableApp()">Create composable app</button><button type="button" (click)="newExpenseApp()">Create expense tracker</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
           </div>
@@ -375,6 +376,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected newGymApp(){this.newSheet.set(false);void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
   protected newExploreApp(){this.newSheet.set(false);void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
   protected newComposableApp(){this.newSheet.set(false);void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private readonly fitnessPal = inject(FitnessPalService);
+  protected fitnessPalInstall(){this.newSheet.set(false);void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message));}
   private readonly diaryApp=inject(DiaryAppService);
   protected diaryAppInstall(){this.newSheet.set(false);void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
   protected readonly vault = inject(VaultService);

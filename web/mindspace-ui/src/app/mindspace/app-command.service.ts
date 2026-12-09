@@ -63,11 +63,11 @@ export class AppCommandService {
     if (!this.vault.writable() || this.vault.kind() !== 'server')
       throw Error('Saving app records requires an editable server vault.');
   }
-  async run(operations: Parameters<VaultApi['submitCommand']>[2]): Promise<void> {
+  async run(operations: Parameters<VaultApi['submitCommand']>[2], key?: string): Promise<void> {
     this.writable();
     if (this.busy()) throw Error('A save is already running.');
     if (this.pending()) throw Error('Resolve the pending save before making another change.');
-    await this.send({ key: 'app-' + crypto.randomUUID(), operations });
+    await this.send({ key: key ?? 'app-' + crypto.randomUUID(), operations });
   }
   async retry() {
     const p = this.pending();

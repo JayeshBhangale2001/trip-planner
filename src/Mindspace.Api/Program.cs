@@ -41,6 +41,7 @@ builder.Services.AddScoped<VaultIndexService>();
 builder.Services.AddScoped<CommandService>();
 builder.Services.AddScoped<AiMapService>();
 builder.Services.AddHttpClient("map-ai", c => c.Timeout = TimeSpan.FromSeconds(90));
+builder.Services.AddHttpClient("fitness-nutrition", c => c.Timeout = TimeSpan.FromSeconds(12));
 builder.Services.AddScoped<OAuthService>();
 builder.Services.AddRateLimiter(options =>
 {
@@ -48,6 +49,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("account-auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("fitness-external", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
@@ -145,6 +149,7 @@ app.MapJsPrototypeEndpoints();
 app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
 app.MapConnectorEndpoints();
+app.MapFitnessEndpoints();
 app.MapContentEndpoints();
 app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));
 app.MapGet("/api/components", (string? vault, ComponentLibraryService s, CancellationToken ct) => s.List(vault, ct));
