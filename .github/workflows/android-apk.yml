@@ -52,6 +52,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: 'gradle'
 
       # ubuntu-latest already has the Android SDK. android-actions/setup-android@v3
       # still installs the removed "tools" package and fails before Gradle starts.

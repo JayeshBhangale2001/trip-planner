@@ -216,6 +216,7 @@ export class FitnessPalComponent {
           busy: this.fp.busy(),
           pending: !!this.fp.pending(),
           queuedCount: this.fp.queuedLogs().length,
+          queuedErrors: this.fp.queuedLogs().filter((q) => !!q.error).map((q) => ({ key: q.key, label: q.label, error: q.error! })),
           syncingQueue: this.fp.syncingQueue(),
           error: this.fp.error(),
           status: this.fp.status(),
@@ -246,6 +247,9 @@ export class FitnessPalComponent {
           },
           onSyncQueue: async () => {
             if (current()) await this.fp.flushOfflineQueue();
+          },
+          onDismissQueuedError: (key: string) => {
+            if (current()) this.fp.dismissQueuedError(key);
           },
           onSignOut: async () => {
             await this.fp.signOut();

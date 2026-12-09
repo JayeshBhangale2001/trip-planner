@@ -260,6 +260,8 @@ export class VaultApi {
       brand?: string;
       source: 'off';
       sourceId: string;
+      incomplete?: boolean;
+      missingNutrients?: string[];
       basis: 'per_100_g' | 'per_100_ml';
       calories: number;
       protein: number;

@@ -1,13 +1,22 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fitnessPalStarter, FITNESS_FILES, prepareSetGoals } from '../src/app/mindspace/lib/fitness-pal';
 
-async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
+async function setupFitnessVault(
+  page: Page,
+  mobile: boolean,
+  dark = false,
+  options: {
+    commandHandler?: (body: { key: string; operations: { kind: string; path: string; text: string }[] }) =>
+      | { status?: number; json: object }
+      | null;
+  } = {},
+) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const starter = fitnessPalStarter([]);
   const files = new Map<string, string>(
     starter.operations.map((o) => [o.path, o.text] as [string, string]),
   );
-  // Seed a realistic daily goal so the ring and macro progress bars render immediately
+  // Seed a synthetic daily goal so the ring and macro progress bars render immediately
   const goalOp = prepareSetGoals(
     { goals: files.get(FITNESS_FILES.goals) },
     1,
@@ -19,7 +28,7 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
   const revisions = new Map([...files.keys()].map((p) => [p, 1]));
   let cursor = 1;
   let pending: object[] = [];
-  const receipts = new Map<string, { before: Map<string, string | undefined> }>();
+  const receipts = new Map<string, { before: Map<string, string | undefined>; input: string }>();
 
   const info = (path: string) => ({
     path,
@@ -43,7 +52,7 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
     const v = { id: 'fitness', name: 'Fitness', revision: cursor, role: 'owner' };
 
     if (p === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
-    if (p === '/api/session') return route.fulfill({ json: { name: 'Jayesh', isAdmin: true } });
+    if (p === '/api/session') return route.fulfill({ json: { name: 'DemoUser', isAdmin: true } });
     if (p === '/api/vaults') return route.fulfill({ json: [{ ...v, files: files.size }] });
     if (p === '/api/vault/snapshot') {
       return route.fulfill({ json: { ...v, files: [...files.keys()].map(info) } });
@@ -71,24 +80,26 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
       }
       return route.fulfill({ json: { key: 'undo-' + key } });
     }
-    if (p === '/api/fitness/barcode/8901058000290') {
+    if (p === '/api/fitness/barcode/0000000000123') {
       return route.fulfill({
         json: {
           found: true,
-          barcode: '8901058000290',
+          barcode: '0000000000123',
           attribution: 'Open Food Facts (ODbL)',
           product: {
-            name: 'Masala Oats',
-            brand: 'Saffola',
+            name: 'Sample Grain Cereal',
+            brand: 'DemoFoods',
             source: 'off',
-            sourceId: '8901058000290',
+            sourceId: '0000000000123',
+            incomplete: true,
+            missingNutrients: ['fat'],
             basis: 'per_100_g',
-            calories: 385,
-            protein: 11.2,
-            carbs: 66.5,
-            fat: 7.4,
-            servingLabel: '1 packet',
-            servingGrams: 39,
+            calories: 375,
+            protein: 11.0,
+            carbs: 68.0,
+            fat: 0,
+            servingLabel: '1 bowl',
+            servingGrams: 40,
           },
         },
       });
@@ -98,7 +109,15 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
     }
     if (p === '/api/vault/commands' && req.method() === 'POST') {
       const b = req.postDataJSON();
-      if (receipts.has(b.key)) {
+      const custom = options.commandHandler?.(b);
+      if (custom) {
+        return route.fulfill({ status: custom.status ?? 200, json: custom.json });
+      }
+      const prev = receipts.get(b.key);
+      if (prev) {
+        if (prev.input !== JSON.stringify(b.operations)) {
+          return route.fulfill({ status: 400, json: { title: 'Different input for idempotency key' } });
+        }
         return route.fulfill({ json: { key: b.key, replayed: true } });
       }
       const before = new Map<string, string | undefined>();
@@ -106,7 +125,7 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
         before.set(op.path, files.get(op.path));
         save(op.path, op.text);
       }
-      receipts.set(b.key, { before });
+      receipts.set(b.key, { before, input: JSON.stringify(b.operations) });
       return route.fulfill({ json: { key: b.key, replayed: false } });
     }
     return route.fulfill({ json: {} });
@@ -136,7 +155,7 @@ async function setupFitnessVault(page: Page, mobile: boolean, dark = false) {
   await page.locator('#fitness-pal').waitFor();
 }
 
-test('Fitness Pal Dashboard, Diary, Serving Picker, and Progress work on 360x800 without overflow', async ({
+test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work on 360x800 without overflow', async ({
   page,
 }) => {
   await setupFitnessVault(page, true, false);
@@ -146,59 +165,71 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, and Progress work on 360x800
   await expect(page.getByTestId('fp-water-card')).toBeVisible();
   await expect(page.getByTestId('fp-steps-card')).toBeVisible();
 
-  // Verify no horizontal scroll or clipped shell at 360px
-  const overflow = await page.evaluate(() => {
-    const shell = document.querySelector('#fitness-pal .fp-shell') as HTMLElement | null;
-    return (
-      document.documentElement.scrollWidth > document.documentElement.clientWidth ||
-      (shell ? shell.scrollWidth > 360 : false)
-    );
-  });
-  expect(overflow).toBe(false);
+  const checkNoOverflow = async () => {
+    const overflow = await page.evaluate(() => {
+      const shell = document.querySelector('#fitness-pal .fp-shell') as HTMLElement | null;
+      return (
+        document.documentElement.scrollWidth > document.documentElement.clientWidth ||
+        (shell ? shell.scrollWidth > 360 : false)
+      );
+    });
+    expect(overflow).toBe(false);
+  };
+  await checkNoOverflow();
 
   // Add 250 ml water
   await page.getByRole('button', { name: 'Add 250 ml water (glass 1)' }).click();
   await expect(page.getByTestId('fp-water-card')).toContainText('1/8 glasses');
 
-  const shotDir = process.env['FP_SCREENSHOT_DIR'];
-  if (shotDir) await page.screenshot({ path: `${shotDir}/fp-dashboard-mobile-light.png` });
-
-  // Open Add Food sheet -> Serving Picker -> add 2 rotis to Lunch
+  // Open Add Food sheet -> verify Escape closes it and focus stays trapped inside when open
   await page.getByRole('button', { name: 'Add food' }).click();
-  await page.getByTestId('fp-add-food-sheet').waitFor();
+  const addSheet = page.getByTestId('fp-add-food-sheet');
+  await addSheet.waitFor();
+  await page.keyboard.press('Escape');
+  await expect(addSheet).toBeHidden();
+
+  // Re-open Add Food -> Serving Picker -> add 2 rotis to Lunch
+  await page.getByRole('button', { name: 'Add food' }).click();
+  await addSheet.waitFor();
   await page.getByLabel('Search foods').fill('roti');
   await page.getByRole('button', { name: /Roti/i }).first().click();
   await page.getByTestId('fp-serving-picker').waitFor();
   await page.getByRole('button', { name: 'Increase quantity' }).click(); // 1 -> 1.5
   await page.getByRole('button', { name: 'Increase quantity' }).click(); // 1.5 -> 2
-  if (shotDir) await page.screenshot({ path: `${shotDir}/fp-serving-picker-mobile.png` });
   await page.getByRole('button', { name: 'Add to Lunch' }).click();
 
-  // Switch to Diary and verify Roti logged
+  const shotDir = process.env['FP_SCREENSHOT_DIR'];
+  if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-mobile.png` });
+
+  // Switch to Diary and verify Roti logged + zero horizontal overflow at 360px
   await page.getByRole('button', { name: 'Diary' }).click();
   await expect(page.getByTestId('fp-meal-lunch')).toContainText('Roti');
   await expect(page.getByTestId('fp-meal-lunch')).toContainText('208');
-  if (shotDir) await page.screenshot({ path: `${shotDir}/fp-diary-mobile-light.png` });
+  await checkNoOverflow();
+  if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-diary-mobile.png` });
 
-  // Switch to Progress and verify Goals + Weight
+  // Barcode lookup -> opens Serving Picker with Incomplete notice -> Add to Lunch
+  await page.getByRole('button', { name: 'Add food', exact: true }).click();
+  await addSheet.waitFor();
+  await page.getByRole('button', { name: 'Barcode lookup' }).click();
+  await page.getByTestId('fp-barcode-sheet').waitFor();
+  await page.getByPlaceholder('e.g. 8901058000290').fill('0000000000123');
+  await page.getByRole('button', { name: 'Look up product' }).click();
+  await page.getByTestId('fp-serving-picker').waitFor();
+  await expect(page.getByTestId('fp-serving-picker')).toContainText('missing some nutrients');
+  await page.getByRole('button', { name: 'Add to Lunch' }).click();
+  await expect(page.getByTestId('fp-meal-lunch')).toContainText('Sample Grain Cereal');
+
+  // Switch to Progress and verify Goals + Weight + fixed-height weekly chart
   await page.getByRole('button', { name: 'Progress' }).click();
   await expect(page.getByRole('heading', { name: 'Progress' })).toBeVisible();
   await page.getByRole('button', { name: 'Log weight' }).click();
   await page.getByLabel(/Weight on/i).fill('72.4');
   await page.getByRole('button', { name: 'Save weight' }).click();
   await expect(page.getByText('72.4 kg').first()).toBeVisible();
+  if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-progress-mobile.png` });
 
-  // Barcode lookup -> Open Food Facts caches & logs
-  await page.getByRole('button', { name: 'Add food' }).click();
-  await page.getByTestId('fp-add-food-sheet').waitFor();
-  await page.getByRole('button', { name: 'Barcode lookup' }).click();
-  await page.getByTestId('fp-barcode-sheet').waitFor();
-  await page.getByPlaceholder('e.g. 8901058000290').fill('8901058000290');
-  await page.getByRole('button', { name: 'Look up product' }).click();
-  await page.getByRole('button', { name: 'Diary' }).click();
-  await expect(page.getByTestId('fp-meal-lunch')).toContainText('Masala Oats');
-
-  // Escape hatch: More -> Vault files -> Return to Fitness Pal
+  // Escape hatch: More -> Sign out visible + Vault files -> Return to Fitness Pal
   await page.getByRole('button', { name: 'More' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByRole('button', { name: 'Vault files' }).click();
@@ -206,27 +237,64 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, and Progress work on 360x800
   await expect(page.locator('#fitness-pal')).toBeVisible();
 });
 
-test('Fitness Pal offline queue replays once on reconnect', async ({ page, context }) => {
-  await setupFitnessVault(page, true, false);
+test('Fitness Pal offline queue resends exact request, treats already-exists as saved, shows errors, and never blocks remaining items', async ({
+  page,
+  context,
+}) => {
+  let callIndex = 0;
+  const seenKeys: string[] = [];
+  await setupFitnessVault(page, true, false, {
+    commandHandler: (body) => {
+      if (!body.key.startsWith('fp-')) return null;
+      seenKeys.push(body.key);
+      callIndex++;
+      // 1st queued item: simulates a failure error (must be shown and must not block 2nd & 3rd items!)
+      if (callIndex === 1) {
+        return { status: 400, json: { title: 'Sample validation error on item 1' } };
+      }
+      // 2nd queued item: server reports entry already exists -> treated as saved and dequeued
+      if (callIndex === 2) {
+        return { status: 409, json: { title: 'Entry already exists.' } };
+      }
+      // 3rd queued item falls through to normal save
+      return null;
+    },
+  });
+
   await context.setOffline(true);
-  await page.getByRole('button', { name: 'Add food' }).click();
-  await page.getByTestId('fp-add-food-sheet').waitFor();
-  await page.getByRole('button', { name: 'Quick add Paneer' }).click();
-  await page.getByTestId('fp-offline-banner').waitFor();
+  for (const food of ['Paneer', 'Roti', 'Poha']) {
+    await page.getByRole('button', { name: 'Add food' }).click();
+    await page.getByTestId('fp-add-food-sheet').waitFor();
+    await page.getByRole('button', { name: `Quick add ${food}`, exact: true }).click();
+  }
+
+  await expect(page.getByTestId('fp-offline-banner')).toContainText('3 offline food logs');
+
+  // Reconnect triggers replay of all 3 items using their exact saved keys
+  await context.setOffline(false);
+  await expect(page.getByRole('alert').first()).toContainText('Sample validation error on item 1');
+  // Item 2 ("already exists") and Item 3 (saved) were both processed without being blocked by Item 1!
+  expect(seenKeys).toHaveLength(3);
   await expect(page.getByTestId('fp-offline-banner')).toContainText('1 offline food log');
 
-  await expect(page.getByRole('button', { name: 'Sync queued' })).toBeVisible();
-
-  await context.setOffline(false);
-  await expect(page.getByTestId('fp-offline-banner')).toBeHidden();
   await page.getByRole('button', { name: 'Diary' }).click();
-  await expect(page.getByTestId('fp-meal-lunch')).toContainText('Paneer');
+  await expect(page.getByTestId('fp-meal-lunch')).toContainText('Poha');
 });
 
 test('Fitness Pal desktop layout and dark mode render cleanly', async ({ page }) => {
-  await setupFitnessVault(page, false, true);
-  await expect(page.locator('#fitness-pal.dark')).toBeVisible();
-  await expect(page.getByTestId('fp-ring-value')).toHaveText('2,000');
+  await setupFitnessVault(page, false, false);
+  // Log one item and water so desktop screenshot shows active ring & macro bars
+  await page.getByRole('button', { name: 'Add 250 ml water (glass 1)' }).click();
+  await page.getByRole('button', { name: 'Add food' }).click();
+  await page.getByTestId('fp-add-food-sheet').waitFor();
+  await page.getByRole('button', { name: 'Quick add Paneer', exact: true }).click();
+  await expect(page.getByTestId('fp-ring-value')).toHaveText('1,735');
   const shotDir = process.env['FP_SCREENSHOT_DIR'];
-  if (shotDir) await page.screenshot({ path: `${shotDir}/fp-dashboard-desktop-dark.png` });
+  if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-desktop.png` });
+
+  // Switch theme to Dark in More and verify #fitness-pal.dark
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('tab', { name: 'Dark' }).click();
+  await expect(page.locator('#fitness-pal.dark')).toBeVisible();
+  if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-desktop-dark.png` });
 });

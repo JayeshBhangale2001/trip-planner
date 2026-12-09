@@ -553,3 +553,10 @@ These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FI
 ## Fitness Pal UI mockups (2026-12-07)
 
 - The four images in [docs/plans/fitness-pal-mockups/](docs/plans/fitness-pal-mockups/) (Dashboard, Diary, Add Food, Progress) are the visual reference for FP2–FP4. They are AI-generated concept mockups with synthetic sample data. The build follows their layout, style, and Android feel; it is not pixel-exact.
+
+## Fitness Pal implementation (2026-12-09)
+
+- **One-time PR exception:** FP1–FP5 are delivered together in PR #67 (rather than five separate PRs) to conserve coding usage. This is a one-time exception to the one-PR-per-stage rule; future stage 6 (optional shadcn shell restyle) remains a separate PR.
+- **Food matching & estimates:** `log_food` and `search_foods` match whole words only and auto-pick only on a unique exact name or exact alias match. Any other word match (such as `milk`, `cheese`, or `tea`) returns candidates without writing. When `estimate: true` is sent with all four nutrient fields (`calories`, `protein`, `carbs`, `fat`), the estimate is logged directly with `source: "estimate"`; updating an estimate's `quantity` rescales its nutrients proportionally.
+- **Tool contract & first-use setup:** `date` is required in the user's local date (`Asia/Kolkata`, `YYYY-MM-DD`) and tool descriptions target `vault: Fitness`. `log_food` initializes any missing `Fitness/*.database.json` starter files atomically on first successful write.
+- **Offline queue & barcodes:** Offline `log_food` items freeze their exact `CommandOperation[]` payload and `idempotencyKey`, resend the exact saved request on reconnect, treat `"already exists"` responses as saved, surface non-network errors, and continue flushing remaining queued items without blocking. Open Food Facts barcode lookups (`/api/fitness/barcode/{code}`) convert kJ to kcal when kcal is missing, flag missing nutrients as `incomplete`, send a contact `User-Agent`, and use in-memory caching plus a 20 req/min rate limit (`fitness-external`).

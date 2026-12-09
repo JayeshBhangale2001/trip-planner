@@ -25,7 +25,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     ];
 
     [McpServerTool(Name = "init_fitness_pal", Destructive = false, UseStructuredContent = true)]
-    [Description("Initialize missing Fitness Pal native database files and seed staples in the approved vault. Never overwrites existing files.")]
+    [Description("Initialize missing Fitness Pal native database files and seed staples. Always pass vault: Fitness unless targeting another vault. Never overwrites existing files.")]
     public async Task<JsonElement> Init(string idempotency_key, string? vault = null, CancellationToken cancellationToken = default)
     {
         var reqJson = JsonSerializer.Serialize(new { op = "init_fitness_pal", vault = vault ?? "" });
@@ -52,10 +52,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "search_foods", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
-    [Description("Search the Fitness Pal food catalog and household servings without writing.")]
+    [Description("Search the Fitness Pal food catalog and household servings without writing (whole-word matching). Pass vault: Fitness.")]
     public async Task<JsonElement> SearchFoods(string query, int limit = 20, string? vault = null, CancellationToken cancellationToken = default)
     {
-        var (files, _) = await ReadFilesAsync(vault, ["Fitness/Foods.database.json", "Fitness/Servings.database.json"], cancellationToken);
+        var (files, _, _) = await ReadFilesAsync(vault, ["Fitness/Foods.database.json", "Fitness/Servings.database.json"], cancellationToken);
         return DataEngine.Run("fitnessSearchFoods", new
         {
             foods = files.GetValueOrDefault("Fitness/Foods.database.json"),
@@ -66,10 +66,11 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "get_day_summary", ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true)]
-    [Description("Read one local YYYY-MM-DD Fitness Pal summary: entries by meal, snapshot totals, effective goal, remaining calories when a goal exists, water ml, weight, and exercise rows.")]
+    [Description("Read one YYYY-MM-DD Fitness Pal summary for the user's local date (Asia/Kolkata): entries by meal, snapshot totals, effective goal, remaining calories when a goal exists, water ml, weight, and exercise rows. Date is required. Pass vault: Fitness.")]
     public async Task<JsonElement> GetDaySummary(string date, string? vault = null, CancellationToken cancellationToken = default)
     {
-        var (files, _) = await ReadFilesAsync(vault, AllPaths, cancellationToken);
+        RequireDate(date);
+        var (files, _, _) = await ReadFilesAsync(vault, AllPaths, cancellationToken);
         return DataEngine.Run("fitnessDaySummary", new
         {
             files = ToPayloadFiles(files),
@@ -78,9 +79,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "log_food", Destructive = true, UseStructuredContent = true)]
-    [Description("Log one or more foods in a single atomic, idempotent call. items_json is an array of {text?, food_id?, quantity, unit ('g'|'ml'|'piece'|'cup'), meal? ('breakfast'|'lunch'|'dinner'|'snacks'), estimate?, calories?, protein?, carbs?, fat?, note?}. Writes nothing if any item is ambiguous or unresolved.")]
+    [Description("Log one or more foods in a single atomic, idempotent call and initialize vault: Fitness on first use. date is required and must be the user's local date (Asia/Kolkata) as YYYY-MM-DD. items_json is an array of {text?, food_id?, quantity, unit ('g'|'ml'|'piece'|'cup'), meal? ('breakfast'|'lunch'|'dinner'|'snacks'), estimate?, calories?, protein?, carbs?, fat?, note?}. Writes nothing if any item is ambiguous or unresolved. Pass vault: Fitness.")]
     public async Task<JsonElement> LogFood(string idempotency_key, string date, string items_json, string? vault = null, CancellationToken cancellationToken = default)
     {
+        RequireDate(date);
         var items = JsonSerializer.Deserialize<JsonElement>(items_json);
         var reqJson = JsonSerializer.Serialize(new { op = "log_food", vault = vault ?? "", date, items });
 
@@ -90,7 +92,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault,
+                var (files, revisions, existingPaths) = await ReadFilesAsync(vault,
                 [
                     "Fitness/Foods.database.json",
                     "Fitness/Servings.database.json",
@@ -108,7 +110,12 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
                     },
                     input = new { date, items },
                     now = DateTimeOffset.UtcNow.ToString("O"),
-                    options = new { allowCustomServingLabel = false },
+                    options = new
+                    {
+                        allowCustomServingLabel = false,
+                        createMissingStarter = true,
+                        existingPaths,
+                    },
                 });
 
                 var ops = res.GetProperty("operations").Deserialize<List<CommandOperation>>(McpJson.Serializer) ?? [];
@@ -125,7 +132,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "update_diary_entry", Destructive = true, UseStructuredContent = true)]
-    [Description("Update an existing diary row by id (meal, quantity, unit, food_id, note, or estimate nutrients). Recomputes the nutrient snapshot when quantity, unit, or food changes.")]
+    [Description("Update an existing diary row by id (meal, quantity, unit, food_id, note, or estimate nutrients). Recomputes or rescales nutrient snapshots when quantity, unit, or food changes. Pass vault: Fitness.")]
     public async Task<JsonElement> UpdateDiaryEntry(string idempotency_key, string id, string patch_json, string? vault = null, CancellationToken cancellationToken = default)
     {
         var patch = JsonNode.Parse(patch_json)?.AsObject() ?? throw new VaultException("patch_json must be a JSON object.");
@@ -138,7 +145,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault,
+                var (files, revisions, _) = await ReadFilesAsync(vault,
                 [
                     "Fitness/Foods.database.json",
                     "Fitness/Servings.database.json",
@@ -162,7 +169,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "delete_diary_entry", Destructive = true, UseStructuredContent = true)]
-    [Description("Delete a diary row by id using an idempotency_key.")]
+    [Description("Delete a diary row by id using an idempotency_key. Pass vault: Fitness.")]
     public async Task<JsonElement> DeleteDiaryEntry(string idempotency_key, string id, string? vault = null, CancellationToken cancellationToken = default)
     {
         var reqJson = JsonSerializer.Serialize(new { op = "delete_diary_entry", vault = vault ?? "", id });
@@ -172,7 +179,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, ["Fitness/Diary.database.json"], cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Diary.database.json"], cancellationToken);
                 var op = DataEngine.Run("fitnessDeleteDiary", new
                 {
                     files = ToPayloadFiles(files),
@@ -189,9 +196,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "set_goals", Destructive = true, UseStructuredContent = true)]
-    [Description("Set explicit daily nutrition targets (calories, protein, carbs, fat) effective from a YYYY-MM-DD date.")]
+    [Description("Set explicit daily nutrition targets (calories, protein, carbs, fat) effective from the required YYYY-MM-DD user's local date (Asia/Kolkata). Pass vault: Fitness.")]
     public async Task<JsonElement> SetGoals(string idempotency_key, string date, double calories, double protein, double carbs, double fat, string? vault = null, CancellationToken cancellationToken = default)
     {
+        RequireDate(date);
         var reqJson = JsonSerializer.Serialize(new { op = "set_goals", vault = vault ?? "", date, calories, protein, carbs, fat });
         var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
             vault,
@@ -199,7 +207,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, ["Fitness/Goals.database.json"], cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Goals.database.json"], cancellationToken);
                 var op = DataEngine.Run("fitnessSetGoals", new
                 {
                     files = ToPayloadFiles(files),
@@ -217,9 +225,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "log_weight", Destructive = true, UseStructuredContent = true)]
-    [Description("Log body weight in kg for a YYYY-MM-DD date.")]
+    [Description("Log body weight in kg for the required YYYY-MM-DD user's local date (Asia/Kolkata). Pass vault: Fitness.")]
     public async Task<JsonElement> LogWeight(string idempotency_key, string date, double kg, string? vault = null, CancellationToken cancellationToken = default)
     {
+        RequireDate(date);
         var reqJson = JsonSerializer.Serialize(new { op = "log_weight", vault = vault ?? "", date, kg });
         var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
             vault,
@@ -227,7 +236,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, ["Fitness/Weight.database.json"], cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Weight.database.json"], cancellationToken);
                 var op = DataEngine.Run("fitnessLogWeight", new
                 {
                     files = ToPayloadFiles(files),
@@ -245,9 +254,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "log_water", Destructive = true, UseStructuredContent = true)]
-    [Description("Append water intake in ml for a YYYY-MM-DD date.")]
+    [Description("Append water intake in ml for the required YYYY-MM-DD user's local date (Asia/Kolkata). Pass vault: Fitness.")]
     public async Task<JsonElement> LogWater(string idempotency_key, string date, double ml, string? vault = null, CancellationToken cancellationToken = default)
     {
+        RequireDate(date);
         var reqJson = JsonSerializer.Serialize(new { op = "log_water", vault = vault ?? "", date, ml });
         var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
             vault,
@@ -255,7 +265,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, ["Fitness/Water.database.json"], cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Water.database.json"], cancellationToken);
                 var op = DataEngine.Run("fitnessLogWater", new
                 {
                     files = ToPayloadFiles(files),
@@ -273,7 +283,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "create_custom_food", Destructive = true, UseStructuredContent = true)]
-    [Description("Create a custom food (per 100 g/ml nutrients) and one serving in the Fitness Pal catalog.")]
+    [Description("Create a custom food (per 100 g/ml nutrients) and one serving in the Fitness Pal catalog. Pass vault: Fitness.")]
     public async Task<JsonElement> CreateCustomFood(string idempotency_key, string name, double calories, double protein, double carbs, double fat, string serving_label, double serving_grams, string? brand = null, string basis = "per_100_g", string? vault = null, CancellationToken cancellationToken = default)
     {
         var reqJson = JsonSerializer.Serialize(new { op = "create_custom_food", vault = vault ?? "", name, brand = brand ?? "", basis, calories, protein, carbs, fat, serving_label, serving_grams });
@@ -283,7 +293,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, ["Fitness/Foods.database.json", "Fitness/Servings.database.json"], cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Foods.database.json", "Fitness/Servings.database.json"], cancellationToken);
                 var ops = DataEngine.Run("fitnessCreateCustomFood", new
                 {
                     files = ToPayloadFiles(files),
@@ -305,9 +315,10 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "log_recipe", Destructive = true, UseStructuredContent = true)]
-    [Description("Expand a saved Fitness Pal recipe into diary entries for the chosen date and meal.")]
+    [Description("Expand a saved Fitness Pal recipe into diary entries for the required YYYY-MM-DD user's local date (Asia/Kolkata) and meal. Pass vault: Fitness.")]
     public async Task<JsonElement> LogRecipe(string idempotency_key, string recipe_id, string date, string meal = "lunch", double servings_multiplier = 1, string? vault = null, CancellationToken cancellationToken = default)
     {
+        RequireDate(date);
         var reqJson = JsonSerializer.Serialize(new { op = "log_recipe", vault = vault ?? "", recipe_id, date, meal, servings_multiplier });
         var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
             vault,
@@ -315,7 +326,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             reqJson,
             async () =>
             {
-                var (files, revisions) = await ReadFilesAsync(vault, AllPaths, cancellationToken);
+                var (files, revisions, _) = await ReadFilesAsync(vault, AllPaths, cancellationToken);
                 var res = DataEngine.Run("fitnessLogRecipe", new
                 {
                     files = ToPayloadFiles(files),
@@ -341,11 +352,19 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
     }
 
     [McpServerTool(Name = "undo_last_fitness_write", Destructive = true, UseStructuredContent = true)]
-    [Description("Undo a previous Fitness Pal write using its idempotency_key. Blocked if a newer edit modified the target file.")]
+    [Description("Undo a previous Fitness Pal write using its idempotency_key. Blocked if a newer edit modified the target file. Pass vault: Fitness.")]
     public Task<CommandResult> UndoLastWrite(string idempotency_key, string? vault = null, CancellationToken cancellationToken = default)
         => commands.Undo(vault, idempotency_key, cancellationToken);
 
-    private async Task<(Dictionary<string, string?> Files, Dictionary<string, long> Revisions)> ReadFilesAsync(
+    private static void RequireDate(string date)
+    {
+        if (string.IsNullOrWhiteSpace(date))
+        {
+            throw new VaultException("date is required (user's local date Asia/Kolkata as YYYY-MM-DD).");
+        }
+    }
+
+    private async Task<(Dictionary<string, string?> Files, Dictionary<string, long> Revisions, string[] ExistingPaths)> ReadFilesAsync(
         string? vault,
         IEnumerable<string> paths,
         CancellationToken ct)
@@ -368,7 +387,7 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
             files[path] = file.Text;
             revisions[path] = file.Revision;
         }
-        return (files, revisions);
+        return (files, revisions, tree.ToArray());
     }
 
     private static object ToPayloadFiles(Dictionary<string, string?> files) => new

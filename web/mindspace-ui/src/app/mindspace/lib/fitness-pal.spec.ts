@@ -309,4 +309,101 @@ describe('fitness-pal shared engine', () => {
     const exDel = prepareDeleteExercise(files, 2, exId);
     expect(JSON.parse(exDel.text).rows).toHaveLength(0);
   });
+
+  it('matches whole words only, returns choices for milk, cheese, and tea, and checks curd values', () => {
+    const files = makeFiles();
+    const curd = searchFoods(files.foods, files.servings, 'Plain curd').results[0]!;
+    expect(curd.calories_per_100).toBe(60);
+    expect(curd.protein_per_100).toBe(3.1);
+    expect(curd.carbs_per_100).toBe(4.7);
+    expect(curd.fat_per_100).toBe(3.3);
+
+    // "tea" must NOT match "steamed rice" and must return tea choices instead of auto-picking
+    const teaSearch = searchFoods(files.foods, files.servings, 'tea').results;
+    expect(teaSearch.some((r) => r.name.toLowerCase().includes('rice'))).toBe(false);
+    expect(teaSearch.length).toBeGreaterThanOrEqual(2);
+
+    for (const query of ['milk', 'cheese', 'tea']) {
+      const res = resolveAndPrepareLogFood(
+        files,
+        { diary: 1, recents: 1 },
+        { date: '2026-12-07', items: [{ text: query, quantity: 1, unit: 'cup', meal: 'snacks' }] },
+        NOW,
+      );
+      expect(res.status).toBe('needs_input');
+      expect(res.wrote).toBe(false);
+      if (res.status === 'needs_input') {
+        expect(res.items[0]?.status).toBe('ambiguous');
+      }
+    }
+
+    // Exact alias match still auto-picks uniquely
+    const chapatiRes = resolveAndPrepareLogFood(
+      files,
+      { diary: 1, recents: 1 },
+      { date: '2026-12-07', items: [{ text: 'chapati', quantity: 2, unit: 'piece', meal: 'lunch' }] },
+      NOW,
+    );
+    expect(chapatiRes.status).toBe('logged');
+  });
+
+  it('respects full estimate nutrients even when text matches catalog words, and rescales on quantity update', () => {
+    let files = makeFiles();
+    const est = resolveAndPrepareLogFood(
+      files,
+      { diary: 1, recents: 1 },
+      {
+        date: '2026-12-07',
+        items: [
+          {
+            text: 'paneer curry',
+            quantity: 1,
+            unit: 'cup',
+            meal: 'dinner',
+            estimate: true,
+            calories: 320,
+            protein: 16,
+            carbs: 12,
+            fat: 24,
+          },
+        ],
+      },
+      NOW,
+    );
+    expect(est.status).toBe('logged');
+    if (est.status !== 'logged') return;
+    expect(est.entries[0]?.estimate).toBe(true);
+    expect(est.entries[0]?.calories).toBe(320);
+
+    files = { ...files, diary: est.operations[0]!.text };
+    const upd = prepareUpdateDiaryEntry(
+      files,
+      2,
+      { id: est.entries[0]!.id, quantity: 2.5 },
+      NOW,
+    );
+    files = { ...files, diary: upd.text };
+    const summary = getDaySummary(files, '2026-12-07');
+    expect(summary.entries[0]?.estimate).toBe(true);
+    expect(summary.entries[0]?.calories).toBe(800);
+    expect(summary.entries[0]?.protein).toBe(40);
+    expect(summary.entries[0]?.carbs).toBe(30);
+    expect(summary.entries[0]?.fat).toBe(60);
+  });
+
+  it('auto-creates missing Fitness starter databases on first log_food write', () => {
+    const res = resolveAndPrepareLogFood(
+      {},
+      {},
+      {
+        date: '2026-12-07',
+        items: [{ text: 'paneer', quantity: 100, unit: 'g', meal: 'lunch' }],
+      },
+      NOW,
+      { createMissingStarter: true, existingPaths: [] },
+    );
+    expect(res.status).toBe('logged');
+    expect(res.operations).toHaveLength(11);
+    expect(res.operations.every((o) => o.kind === 'create')).toBe(true);
+  });
 });

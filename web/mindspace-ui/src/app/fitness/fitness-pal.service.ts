@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { AppCommandService } from '../mindspace/app-command.service';
 import { AuthService } from '../mindspace/auth.service';
+import { isNativeApp } from '../mindspace/lib/platform';
 import { VaultApi } from '../mindspace/vault-api';
 import { VaultService } from '../mindspace/vault.service';
 import {
@@ -45,24 +46,19 @@ export interface LogFoodCallInput {
 
 export interface QueuedLogFood {
   key: string;
-  input: LogFoodCallInput;
+  operations: FitnessOperation[];
+  label: string;
   queuedAt: string;
+  error?: string;
 }
 
-function triggerLightHaptic() {
+async function triggerLightHaptic() {
+  if (!isNativeApp()) return;
   try {
-    const cap = (
-      window as unknown as {
-        Capacitor?: {
-          Plugins?: {
-            Haptics?: { impact: (opts: { style: string }) => Promise<void> };
-          };
-        };
-      }
-    ).Capacitor;
-    void cap?.Plugins?.Haptics?.impact({ style: 'LIGHT' }).catch(() => {});
+    const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+    await Haptics.impact({ style: ImpactStyle.Light });
   } catch {
-    /* Skip haptics when unavailable (desktop). */
+    /* Skip haptics when plugin is unavailable. */
   }
 }
 
@@ -99,7 +95,11 @@ export class FitnessPalService {
     try {
       const raw = localStorage.getItem(this.queueKey());
       const parsed = raw ? (JSON.parse(raw) as QueuedLogFood[]) : [];
-      this.queuedLogs.set(Array.isArray(parsed) ? parsed : []);
+      this.queuedLogs.set(
+        Array.isArray(parsed)
+          ? parsed.filter((q) => typeof q?.key === 'string' && Array.isArray(q?.operations))
+          : [],
+      );
     } catch {
       this.queuedLogs.set([]);
     }
@@ -113,6 +113,10 @@ export class FitnessPalService {
     } catch {
       /* ignore quota errors */
     }
+  }
+
+  dismissQueuedError(key: string) {
+    this.saveQueue(this.queuedLogs().filter((q) => q.key !== key));
   }
 
   async activate() {
@@ -169,15 +173,18 @@ export class FitnessPalService {
     return op;
   }
 
-  private async runOps(rawOps: FitnessOperation[], key?: string) {
+  private buildFullOps(rawOps: FitnessOperation[]): FitnessOperation[] {
     const missingStarter = fitnessPalStarter(this.vault.filePaths()).operations.filter(
       (o) => !rawOps.some((r) => r.path === o.path),
     );
-    const ops = [
+    return [
       ...missingStarter.map((o) => ({ kind: 'create' as const, path: o.path, text: o.text })),
       ...rawOps.map((o) => this.ensureCreateOrUpdate(o)),
     ];
-    await this.commands.run(ops, key);
+  }
+
+  private async runOps(rawOps: FitnessOperation[], key?: string) {
+    await this.commands.run(this.buildFullOps(rawOps), key);
   }
 
   async install() {
@@ -215,24 +222,33 @@ export class FitnessPalService {
       const firstIssue = res.items.find((i) => i.status !== 'resolved');
       throw Error(firstIssue && 'message' in firstIssue ? firstIssue.message : 'Choose a specific food item.');
     }
-    return res.operations;
+    return {
+      operations: this.buildFullOps(res.operations),
+      label: res.entries.map((e) => e.label).join(', ') || 'Food log',
+    };
   }
 
   async logFood(input: LogFoodCallInput) {
-    const ops = this.prepareLogOps(input);
+    const { operations, label } = this.prepareLogOps(input);
     const key = 'fp-' + crypto.randomUUID();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      this.saveQueue([...this.queuedLogs(), { key, input, queuedAt: new Date().toISOString() }]);
+      this.saveQueue([
+        ...this.queuedLogs(),
+        { key, operations, label, queuedAt: new Date().toISOString() },
+      ]);
       this.status.set('Offline: queued food log to send once when online.');
       return;
     }
     try {
-      await this.runOps(ops, key);
-      triggerLightHaptic();
+      await this.commands.run(operations, key);
+      void triggerLightHaptic();
     } catch (e) {
       if (isNetworkFailure(e)) {
         if (this.pending()?.key === key) await this.commands.forget();
-        this.saveQueue([...this.queuedLogs(), { key, input, queuedAt: new Date().toISOString() }]);
+        this.saveQueue([
+          ...this.queuedLogs(),
+          { key, operations, label, queuedAt: new Date().toISOString() },
+        ]);
         this.error.set('');
         this.status.set('Connection unavailable: queued food log to send once when online.');
         return;
@@ -245,16 +261,44 @@ export class FitnessPalService {
     if (this.syncingQueue() || this.busy() || this.queuedLogs().length === 0) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     this.syncingQueue.set(true);
+    const errors: string[] = [];
+    let anySaved = false;
     try {
-      let remaining = [...this.queuedLogs()];
-      while (remaining.length > 0) {
-        const next = remaining[0]!;
-        const ops = this.prepareLogOps(next.input);
-        await this.runOps(ops, next.key);
-        remaining = remaining.slice(1);
-        this.saveQueue(remaining);
+      const snapshot = [...this.queuedLogs()];
+      const nextQueue: QueuedLogFood[] = [];
+      for (let idx = 0; idx < snapshot.length; idx++) {
+        const item = snapshot[idx]!;
+        try {
+          await this.api.submitCommand(this.vault.name(), item.key, item.operations);
+          anySaved = true;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (/already exists/i.test(msg)) {
+            anySaved = true;
+            continue;
+          }
+          if (isNetworkFailure(err)) {
+            errors.push(`${item.label}: ${msg}`);
+            nextQueue.push({ ...item, error: msg });
+            // Keep remaining items in queue as-is when offline drops again
+            for (let j = idx + 1; j < snapshot.length; j++) nextQueue.push(snapshot[j]!);
+            break;
+          }
+          // Non-network error: show error and continue flushing the remaining items
+          errors.push(`${item.label}: ${msg}`);
+          nextQueue.push({ ...item, error: msg });
+        }
       }
-      triggerLightHaptic();
+      this.saveQueue(nextQueue);
+      if (anySaved) {
+        await this.vault.refresh();
+        this.completion.update((n) => n + 1);
+        this.status.set('Synced offline food logs.');
+        void triggerLightHaptic();
+      }
+      if (errors.length > 0) {
+        this.error.set(errors.join(' · '));
+      }
     } finally {
       this.syncingQueue.set(false);
     }
@@ -302,7 +346,7 @@ export class FitnessPalService {
       : 1;
     const op = prepareLogWater(this.files(), rev, { date, ml }, new Date().toISOString());
     await this.runOps([op]);
-    triggerLightHaptic();
+    void triggerLightHaptic();
   }
 
   async logWeight(date: string, kg: number) {
@@ -311,7 +355,7 @@ export class FitnessPalService {
       : 1;
     const op = prepareLogWeight(this.files(), rev, { date, kg }, new Date().toISOString());
     await this.runOps([op]);
-    triggerLightHaptic();
+    void triggerLightHaptic();
   }
 
   async logExercise(input: { date: string; name: string; minutes: number; calories?: number | null }) {
@@ -320,7 +364,7 @@ export class FitnessPalService {
       : 1;
     const op = prepareLogExercise(this.files(), rev, input, new Date().toISOString());
     await this.runOps([op]);
-    triggerLightHaptic();
+    void triggerLightHaptic();
   }
 
   async deleteExercise(id: string) {
@@ -392,10 +436,10 @@ export class FitnessPalService {
       throw Error('Could not resolve recipe ingredients.');
     }
     await this.runOps(res.operations);
-    triggerLightHaptic();
+    void triggerLightHaptic();
   }
 
-  async lookupAndCacheBarcode(code: string): Promise<{ found: boolean; foodId?: string }> {
+  async lookupAndCacheBarcode(code: string): Promise<{ found: boolean; foodId?: string; incomplete?: boolean }> {
     const res = await this.api.lookupBarcode(code);
     if (!res.found || !res.product) return { found: false };
     const foodsRev = this.vault.text(FITNESS_FILES.foods)
@@ -413,7 +457,7 @@ export class FitnessPalService {
     if (cached.operations.length > 0) {
       await this.runOps(cached.operations);
     }
-    return { found: true, foodId: cached.foodId };
+    return { found: true, foodId: cached.foodId, incomplete: Boolean(res.product.incomplete) };
   }
 
   async searchUsda(query: string) {
@@ -425,6 +469,7 @@ export class FitnessPalService {
     brand?: string;
     source: 'usda' | 'off';
     sourceId: string;
+    incomplete?: boolean;
     basis?: FoodBasis;
     calories: number;
     protein: number;

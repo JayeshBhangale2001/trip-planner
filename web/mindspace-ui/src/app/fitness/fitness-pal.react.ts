@@ -55,6 +55,7 @@ export interface FitnessPalProps {
   busy: boolean;
   pending: boolean;
   queuedCount: number;
+  queuedErrors: { key: string; label: string; error: string }[];
   syncingQueue: boolean;
   error: string;
   status: string;
@@ -77,6 +78,7 @@ export interface FitnessPalProps {
   onOpenVaultFiles: () => void;
   onRefresh: () => Promise<void>;
   onSyncQueue: () => Promise<void>;
+  onDismissQueuedError: (key: string) => void;
   onSignOut: () => Promise<void>;
   onLogFood: (input: {
     date: string;
@@ -390,6 +392,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
   // Barcode & USDA state
   const [barcodeInput, setBarcodeInput] = React.useState('');
   const [barcodeBusy, setBarcodeBusy] = React.useState(false);
+  const [pendingPickFoodId, setPendingPickFoodId] = React.useState<string | null>(null);
   const [usdaResults, setUsdaResults] = React.useState<UsdaResult[]>([]);
   const [usdaStatus, setUsdaStatus] = React.useState('');
 
@@ -486,6 +489,15 @@ export function FitnessPalApp(p: FitnessPalProps) {
     setSelectedFood(food);
   };
 
+  React.useEffect(() => {
+    if (!pendingPickFoodId) return;
+    const found = catalog.foods.find((f) => f.id === pendingPickFoodId);
+    if (found) {
+      setPendingPickFoodId(null);
+      openFoodPicker(found);
+    }
+  }, [pendingPickFoodId, catalog.foods]);
+
   const openEntryEditor = (entry: DiaryRow) => {
     setLocalError('');
     setServingUnit(entry.unit);
@@ -549,12 +561,23 @@ export function FitnessPalApp(p: FitnessPalProps) {
     };
   };
 
+  const panelScrollTop = (target: EventTarget | null): number => {
+    const el = target instanceof HTMLElement ? target : null;
+    const scroller = el?.closest('app-fitness-pal') ?? el?.parentElement;
+    return scroller ? scroller.scrollTop : window.scrollY;
+  };
+
   const onTouchStart = (e: React.TouchEvent) => {
-    if (hasSheetOpen || window.scrollY > 0) return;
+    if (hasSheetOpen || panelScrollTop(e.currentTarget) > 0) return;
     pullStartY.current = e.touches[0]?.clientY ?? null;
   };
   const onTouchMove = (e: React.TouchEvent) => {
     if (pullStartY.current === null || hasSheetOpen) return;
+    if (panelScrollTop(e.currentTarget) > 0) {
+      pullStartY.current = null;
+      setPullOffset(0);
+      return;
+    }
     const dy = (e.touches[0]?.clientY ?? 0) - pullStartY.current;
     if (dy > 0) setPullOffset(Math.min(84, dy));
   };
@@ -575,21 +598,37 @@ export function FitnessPalApp(p: FitnessPalProps) {
   const offlineBanner = p.queuedCount > 0 &&
     h(
       'div',
-      { className: 'fp-alert fp-alert-info', role: 'status', 'data-testid': 'fp-offline-banner' },
+      { style: { display: 'grid', gap: '8px' }, 'data-testid': 'fp-offline-banner' },
       h(
-        'span',
-        null,
-        `${p.queuedCount} offline food log${p.queuedCount === 1 ? '' : 's'} queued to send once when online.`,
+        'div',
+        { className: 'fp-alert fp-alert-info', role: 'status' },
+        h(
+          'span',
+          null,
+          `${p.queuedCount} offline food log${p.queuedCount === 1 ? '' : 's'} queued to send once when online.`,
+        ),
+        h(
+          Button,
+          {
+            size: 'sm',
+            variant: 'primary',
+            disabled: p.syncingQueue || p.busy,
+            onClick: () => void runAction(p.onSyncQueue),
+          },
+          p.syncingQueue ? 'Syncing…' : 'Sync queued',
+        ),
       ),
-      h(
-        Button,
-        {
-          size: 'sm',
-          variant: 'primary',
-          disabled: p.syncingQueue || p.busy,
-          onClick: () => void runAction(p.onSyncQueue),
-        },
-        p.syncingQueue ? 'Syncing…' : 'Sync queued',
+      ...p.queuedErrors.map((qe) =>
+        h(
+          'div',
+          { key: qe.key, className: 'fp-alert fp-alert-error', role: 'alert' },
+          h('span', null, `${qe.label}: ${qe.error}`),
+          h(
+            Button,
+            { size: 'sm', onClick: () => p.onDismissQueuedError(qe.key) },
+            'Dismiss',
+          ),
+        ),
       ),
     );
 
@@ -911,17 +950,20 @@ export function FitnessPalApp(p: FitnessPalProps) {
         ),
         h(
           'div',
-          { style: { display: 'flex', alignItems: 'center', gap: '4px' } },
-          h('input', {
-            type: 'date',
-            className: 'fp-input',
-            style: { width: '116px', minHeight: '44px', padding: '6px 8px', fontSize: '13px' },
-            'aria-label': 'Diary date',
-            value: p.date,
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-              if (e.target.value) p.onNavigate('diary', e.target.value);
-            },
-          }),
+          { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+          h(
+            'div',
+            { className: 'fp-date-picker-btn', title: 'Choose date' },
+            h(SvgIcon, { name: 'diary', size: 18 }),
+            h('input', {
+              type: 'date',
+              'aria-label': 'Diary date',
+              value: p.date,
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+                if (e.target.value) p.onNavigate('diary', e.target.value);
+              },
+            }),
+          ),
           h(
             Button,
             {
@@ -1180,17 +1222,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
         ),
         h(
           'div',
-          {
-            style: {
-              display: 'grid',
-              gridTemplateColumns: 'repeat(7, 1fr)',
-              gap: '8px',
-              alignItems: 'end',
-              height: '110px',
-              position: 'relative',
-              paddingTop: '12px',
-            },
-          },
+          { className: 'fp-weekly-chart' },
           goalLinePct !== null &&
             h('div', {
               'aria-hidden': true,
@@ -1198,30 +1230,32 @@ export function FitnessPalApp(p: FitnessPalProps) {
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                bottom: `calc(18px + ${goalLinePct}% * 0.78)`,
+                bottom: `${22 + Math.round((goalLinePct / 100) * 96)}px`,
                 borderTop: '2px dashed var(--fp-muted)',
                 opacity: 0.45,
                 pointerEvents: 'none',
               },
             }),
           ...progress.weeklyDays.map((d) => {
-            const pct = Math.max(4, Math.min(100, (d.calories / maxBar) * 100));
+            const barPx = d.calories > 0 ? Math.max(4, Math.min(96, Math.round((d.calories / maxBar) * 96))) : 4;
             const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(
               new Date(d.date + 'T12:00:00'),
             );
             return h(
               'div',
-              { key: d.date, style: { display: 'grid', justifyItems: 'center', gap: '4px', height: '100%', alignContent: 'end' } },
-              h('div', {
-                title: `${d.date}: ${d.calories} kcal`,
-                style: {
-                  width: '100%',
-                  maxWidth: '28px',
-                  height: `${d.calories > 0 ? pct : 6}%`,
-                  borderRadius: '6px 6px 2px 2px',
-                  background: d.calories > 0 ? 'var(--fp-primary)' : 'var(--fp-ring-track)',
-                },
-              }),
+              { key: d.date, className: 'fp-weekly-col' },
+              h(
+                'div',
+                { className: 'fp-weekly-track' },
+                h('div', {
+                  className: 'fp-weekly-bar',
+                  title: `${d.date}: ${d.calories} kcal`,
+                  style: {
+                    height: `${barPx}px`,
+                    background: d.calories > 0 ? 'var(--fp-primary)' : 'var(--fp-ring-track)',
+                  },
+                }),
+              ),
               h('span', { style: { fontSize: '11px', color: 'var(--fp-muted)' } }, dayName),
             );
           }),
@@ -1641,7 +1675,13 @@ export function FitnessPalApp(p: FitnessPalProps) {
                 style: { flex: 1, textAlign: 'left', minHeight: '44px' },
                 onClick: () => openFoodPicker(full),
               },
-              h('div', { style: { fontWeight: 650 } }, item.name, item.brand ? ` · ${item.brand}` : ''),
+              h(
+                'div',
+                { style: { fontWeight: 650, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
+                item.name,
+                item.brand ? ` · ${item.brand}` : '',
+                item.incomplete && h(Badge, { tone: 'warn' }, 'Incomplete'),
+              ),
               h(
                 'div',
                 { style: { fontSize: '13px', color: 'var(--fp-muted)' } },
@@ -1706,6 +1746,12 @@ export function FitnessPalApp(p: FitnessPalProps) {
         h(
           React.Fragment,
           null,
+          selectedFood.incomplete &&
+            h(
+              'div',
+              { className: 'fp-alert fp-alert-info', role: 'status' },
+              h('span', null, 'Open Food Facts was missing some nutrients for this product.'),
+            ),
           h(
             'div',
             { style: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', alignItems: 'end' } },
@@ -1827,16 +1873,9 @@ export function FitnessPalApp(p: FitnessPalProps) {
                   return;
                 }
                 setBarcodeOpen(false);
-                // Re-read foods from updated props on next render or log 100g immediately if not yet in memo
                 const found = catalog.foods.find((f) => f.id === res.foodId);
                 if (found) openFoodPicker(found);
-                else {
-                  await p.onLogFood({
-                    date: p.date,
-                    items: [{ food_id: res.foodId, quantity: 100, unit: 'g', meal: addSheetMeal ?? 'snacks' }],
-                  });
-                  setAddSheetMeal(null);
-                }
+                else setPendingPickFoodId(res.foodId);
               } finally {
                 setBarcodeBusy(false);
               }

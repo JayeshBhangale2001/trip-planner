@@ -31,7 +31,7 @@ export const FITNESS_PAL_CSS = `
   box-sizing: border-box;
   overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
-  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
 #fitness-pal.dark {
@@ -78,6 +78,7 @@ export const FITNESS_PAL_CSS = `
   background: transparent;
   border: 0;
   padding: 0;
+  transition: none;
 }
 
 #fitness-pal button:disabled {
@@ -95,9 +96,9 @@ export const FITNESS_PAL_CSS = `
   max-width: 480px;
   min-width: 0;
   margin: 0 auto;
-  padding: 14px 16px 24px;
+  padding: 12px 16px 28px;
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 #fitness-pal .fp-shell > * {
@@ -175,7 +176,7 @@ export const FITNESS_PAL_CSS = `
   border-radius: 12px;
   font-weight: 600;
   font-size: 14px;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  transition: opacity 0.15s ease;
 }
 
 #fitness-pal .fp-btn-primary {
@@ -464,8 +465,59 @@ export const FITNESS_PAL_CSS = `
 #fitness-pal .fp-date-pill-label {
   font-weight: 650;
   font-size: 13px;
-  padding: 0 4px;
+  padding: 0 6px;
   white-space: nowrap;
+}
+
+#fitness-pal .fp-date-picker-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--fp-line);
+  background: var(--fp-card);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+#fitness-pal .fp-date-picker-btn input[type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#fitness-pal .fp-weekly-chart {
+  position: relative;
+  height: 124px;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+#fitness-pal .fp-weekly-col {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+#fitness-pal .fp-weekly-track {
+  width: 100%;
+  height: 96px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+#fitness-pal .fp-weekly-bar {
+  width: 100%;
+  max-width: 28px;
+  border-radius: 6px 6px 2px 2px;
 }
 
 #fitness-pal .fp-eq-grid {
@@ -584,7 +636,8 @@ export const FITNESS_PAL_CSS = `
 /* Segmented Tabs */
 #fitness-pal .fp-seg-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   background: var(--fp-card);
   border: 1px solid var(--fp-line);
   border-radius: 12px;

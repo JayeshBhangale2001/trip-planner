@@ -1371,15 +1371,84 @@ const SEED_FOODS = [
     {
         id: 'food-curd',
         name: 'Plain curd',
-        calories: 97,
-        protein: 9,
-        carbs: 3.6,
-        fat: 5,
-        aliases: 'curd,dahi,greek yogurt,yogurt',
+        calories: 60,
+        protein: 3.1,
+        carbs: 4.7,
+        fat: 3.3,
+        aliases: 'curd,dahi,yogurt',
         servings: [
             { label: 'cup', grams: 200 },
             { label: 'bowl', grams: 150 },
             { label: '100 g', grams: 100 },
+        ],
+    },
+    {
+        id: 'food-milk',
+        name: 'Whole milk',
+        basis: 'per_100_ml',
+        calories: 61,
+        protein: 3.2,
+        carbs: 4.8,
+        fat: 3.3,
+        aliases: 'cow milk,dairy milk',
+        servings: [
+            { label: 'cup', grams: 240 },
+            { label: '100 ml', grams: 100 },
+        ],
+    },
+    {
+        id: 'food-toned-milk',
+        name: 'Toned milk',
+        basis: 'per_100_ml',
+        calories: 59,
+        protein: 3.0,
+        carbs: 4.7,
+        fat: 3.0,
+        aliases: 'low fat milk',
+        servings: [
+            { label: 'cup', grams: 240 },
+            { label: '100 ml', grams: 100 },
+        ],
+    },
+    {
+        id: 'food-cheddar',
+        name: 'Cheddar cheese',
+        calories: 403,
+        protein: 25,
+        carbs: 1.3,
+        fat: 33,
+        aliases: 'cheddar',
+        servings: [
+            { label: 'piece', grams: 28 },
+            { label: '100 g', grams: 100 },
+        ],
+    },
+    {
+        id: 'food-black-tea',
+        name: 'Black tea',
+        basis: 'per_100_ml',
+        calories: 1,
+        protein: 0,
+        carbs: 0.3,
+        fat: 0,
+        aliases: 'plain tea,unsweetened tea',
+        servings: [
+            { label: 'cup', grams: 200 },
+            { label: '100 ml', grams: 100 },
+        ],
+    },
+    {
+        id: 'food-green-tea',
+        name: 'Green tea',
+        basis: 'per_100_ml',
+        calories: 1,
+        protein: 0,
+        carbs: 0.2,
+        fat: 0,
+        aliases: 'herbal green tea',
+        servings: [
+            { label: 'cup', grams: 200 },
+            { label: '100 ml', grams: 100 },
         ],
     },
     {
@@ -1438,6 +1507,7 @@ function buildStarterDatabases() {
                 source: 'mindspace',
                 sourceId: spec.id,
                 verified: true,
+                incomplete: false,
                 basis: spec.basis ?? 'per_100_g',
                 calories: spec.calories,
                 protein: spec.protein,
@@ -1466,6 +1536,7 @@ function buildStarterDatabases() {
         { id: 'source', name: 'Source', type: 'select', options: ['mindspace', 'usda', 'off', 'custom'] },
         { id: 'sourceId', name: 'Source ID', type: 'text' },
         { id: 'verified', name: 'Verified', type: 'checkbox' },
+        { id: 'incomplete', name: 'Incomplete', type: 'checkbox' },
         { id: 'basis', name: 'Basis', type: 'select', options: ['per_100_g', 'per_100_ml'] },
         { id: 'calories', name: 'Calories', type: 'number' },
         { id: 'protein', name: 'Protein', type: 'number' },
@@ -1596,6 +1667,7 @@ function parseFoods(foodsSource, servingsSource) {
             source: String(r.values['source'] ?? 'mindspace') || 'mindspace',
             sourceId: String(r.values['sourceId'] ?? r.id),
             verified: Boolean(r.values['verified']),
+            incomplete: Boolean(r.values['incomplete']),
             basis: r.values['basis'] === 'per_100_ml' ? 'per_100_ml' : 'per_100_g',
             calories: Number(r.values['calories'] ?? 0),
             protein: Number(r.values['protein'] ?? 0),
@@ -1620,16 +1692,22 @@ function parseFoods(foodsSource, servingsSource) {
     }
     return { foods, servings };
 }
+function wordsOf(text) {
+    return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
 function searchFoods(foodsSource, servingsSource, query, limit = 20) {
     const clamped = Math.max(1, Math.min(20, Math.floor(limit || 20)));
     const q = (query ?? '').trim().toLowerCase();
+    const qWords = wordsOf(q);
     const { foods, servings } = parseFoods(foodsSource, servingsSource);
     const servingsFor = (id) => servings.filter((s) => s.foodId === id);
     const scored = foods
         .map((f) => {
         const nameL = f.name.toLowerCase();
-        const brandL = f.brand.toLowerCase();
         const aliasL = f.aliases.map((a) => a.toLowerCase());
+        const nameWords = new Set(wordsOf(f.name));
+        const aliasWords = new Set(f.aliases.flatMap(wordsOf));
+        const allWords = new Set([...nameWords, ...wordsOf(f.brand), ...aliasWords]);
         let score = 0;
         if (!q)
             score = 1;
@@ -1637,20 +1715,12 @@ function searchFoods(foodsSource, servingsSource, query, limit = 20) {
             score = 100;
         else if (aliasL.includes(q))
             score = 90;
-        else if (nameL.startsWith(q))
+        else if (qWords.length > 0 && qWords.every((w) => nameWords.has(w)))
             score = 70;
-        else if (nameL.includes(q))
+        else if (qWords.length > 0 && qWords.every((w) => aliasWords.has(w)))
             score = 50;
-        else if (aliasL.some((a) => a.includes(q)))
-            score = 40;
-        else if (brandL.includes(q))
+        else if (qWords.length > 0 && qWords.every((w) => allWords.has(w)))
             score = 30;
-        else {
-            const tokens = q.split(/\s+/).filter(Boolean);
-            const hay = `${nameL} ${brandL} ${aliasL.join(' ')}`;
-            if (tokens.length > 1 && tokens.every((t) => hay.includes(t)))
-                score = 25;
-        }
         return { food: f, score };
     })
         .filter((x) => x.score > 0)
@@ -1664,6 +1734,7 @@ function searchFoods(foodsSource, servingsSource, query, limit = 20) {
             brand: food.brand || null,
             source: food.source,
             verified: food.verified,
+            incomplete: food.incomplete,
             basis: food.basis,
             calories_per_100: food.calories,
             protein_per_100: food.protein,
@@ -1687,15 +1758,16 @@ function resolveFoodMatch(foods, text) {
         return { status: 'clear', food: exactAlias[0] };
     if (exactAlias.length > 1)
         return { status: 'ambiguous', candidates: exactAlias.slice(0, 8) };
-    const tokens = q.split(/\s+/).filter(Boolean);
+    const qWords = wordsOf(q);
+    if (qWords.length === 0)
+        return { status: 'unresolved' };
     const hits = foods.filter((f) => {
-        const hay = `${f.name} ${f.brand} ${f.aliases.join(' ')}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
+        const wordSet = new Set(wordsOf(`${f.name} ${f.brand} ${f.aliases.join(' ')}`));
+        return qWords.every((w) => wordSet.has(w));
     });
     if (hits.length === 0)
         return { status: 'unresolved' };
-    if (hits.length === 1)
-        return { status: 'clear', food: hits[0] };
+    // Only exact name or exact alias matches auto-pick; any other whole-word match returns choices.
     return { status: 'ambiguous', candidates: hits.slice(0, 8) };
 }
 function resolveUnitGrams(food, servings, quantity, unitRaw, allowCustomServingLabel) {
@@ -1789,6 +1861,68 @@ function resolveAndPrepareLogFood(files, revisions, input, now, options = {}) {
                 continue;
             }
         }
+        else if (item.estimate) {
+            const hasAllNutrients = typeof item.calories === 'number' &&
+                Number.isFinite(item.calories) &&
+                item.calories >= 0 &&
+                typeof item.protein === 'number' &&
+                Number.isFinite(item.protein) &&
+                item.protein >= 0 &&
+                typeof item.carbs === 'number' &&
+                Number.isFinite(item.carbs) &&
+                item.carbs >= 0 &&
+                typeof item.fat === 'number' &&
+                Number.isFinite(item.fat) &&
+                item.fat >= 0;
+            if (!hasAllNutrients) {
+                resolvedEntries.push({
+                    index: i,
+                    status: 'error',
+                    text: labelText,
+                    message: 'Estimate rows require estimate: true and all four nutrients (calories, protein, carbs, fat).',
+                });
+                continue;
+            }
+            const calories = num(item.calories, 'Estimate calories', 10000);
+            const protein = num(item.protein, 'Estimate protein', 1000);
+            const carbs = num(item.carbs, 'Estimate carbs', 1000);
+            const fat = num(item.fat, 'Estimate fat', 1000);
+            const u = (item.unit ?? '').trim().toLowerCase();
+            if (!options.allowCustomServingLabel && !exports.FP_API_UNITS.includes(u)) {
+                resolvedEntries.push({
+                    index: i,
+                    status: 'error',
+                    text: labelText,
+                    message: `Unsupported unit "${item.unit}". Use g, ml, piece, or cup.`,
+                });
+                continue;
+            }
+            const id = nextId('d', now, i, existingIds);
+            resolvedEntries.push({
+                index: i,
+                status: 'clear',
+                text: labelText,
+                entry: {
+                    id,
+                    date,
+                    meal,
+                    mealUnspecified,
+                    foodId: null,
+                    label: labelText || 'Estimated food',
+                    quantity: qty,
+                    unit: u || 'piece',
+                    grams: 0,
+                    calories: round0(calories),
+                    protein: round1(protein),
+                    carbs: round1(carbs),
+                    fat: round1(fat),
+                    source: 'estimate',
+                    estimate: true,
+                    note: (item.note ?? '').trim(),
+                },
+            });
+            continue;
+        }
         else {
             const match = resolveFoodMatch(foods, labelText);
             if (match.status === 'ambiguous') {
@@ -1806,68 +1940,6 @@ function resolveAndPrepareLogFood(files, revisions, input, now, options = {}) {
                 continue;
             }
             if (match.status === 'unresolved') {
-                if (item.estimate) {
-                    const hasAllNutrients = typeof item.calories === 'number' &&
-                        Number.isFinite(item.calories) &&
-                        item.calories >= 0 &&
-                        typeof item.protein === 'number' &&
-                        Number.isFinite(item.protein) &&
-                        item.protein >= 0 &&
-                        typeof item.carbs === 'number' &&
-                        Number.isFinite(item.carbs) &&
-                        item.carbs >= 0 &&
-                        typeof item.fat === 'number' &&
-                        Number.isFinite(item.fat) &&
-                        item.fat >= 0;
-                    if (!hasAllNutrients) {
-                        resolvedEntries.push({
-                            index: i,
-                            status: 'error',
-                            text: labelText,
-                            message: 'Estimate rows require estimate: true and all four nutrients (calories, protein, carbs, fat).',
-                        });
-                        continue;
-                    }
-                    const calories = num(item.calories, 'Estimate calories', 10000);
-                    const protein = num(item.protein, 'Estimate protein', 1000);
-                    const carbs = num(item.carbs, 'Estimate carbs', 1000);
-                    const fat = num(item.fat, 'Estimate fat', 1000);
-                    const u = (item.unit ?? '').trim().toLowerCase();
-                    if (!options.allowCustomServingLabel && !exports.FP_API_UNITS.includes(u)) {
-                        resolvedEntries.push({
-                            index: i,
-                            status: 'error',
-                            text: labelText,
-                            message: `Unsupported unit "${item.unit}". Use g, ml, piece, or cup.`,
-                        });
-                        continue;
-                    }
-                    const id = nextId('d', now, i, existingIds);
-                    resolvedEntries.push({
-                        index: i,
-                        status: 'clear',
-                        text: labelText,
-                        entry: {
-                            id,
-                            date,
-                            meal,
-                            mealUnspecified,
-                            foodId: null,
-                            label: labelText || 'Estimated food',
-                            quantity: qty,
-                            unit: u || 'piece',
-                            grams: 0,
-                            calories: round0(calories),
-                            protein: round1(protein),
-                            carbs: round1(carbs),
-                            fat: round1(fat),
-                            source: 'estimate',
-                            estimate: true,
-                            note: (item.note ?? '').trim(),
-                        },
-                    });
-                    continue;
-                }
                 resolvedEntries.push({
                     index: i,
                     status: 'unresolved',
@@ -1945,7 +2017,9 @@ function resolveAndPrepareLogFood(files, revisions, input, now, options = {}) {
             operations: [],
         };
     }
-    if (!Number.isInteger(revisions.diary) || (revisions.diary ?? 0) < 1) {
+    const diaryMissing = !files.diary || !files.diary.trim();
+    const recentsMissing = !files.recents || !files.recents.trim();
+    if (!diaryMissing && (!Number.isInteger(revisions.diary) || (revisions.diary ?? 0) < 1)) {
         throw Error('Current diary file revision is required.');
     }
     const newRows = resolvedEntries.map((r) => {
@@ -1974,19 +2048,35 @@ function resolveAndPrepareLogFood(files, revisions, input, now, options = {}) {
         };
     });
     diaryDb.rows = [...diaryDb.rows, ...newRows];
-    const operations = [
-        {
+    const operations = [];
+    if (options.createMissingStarter) {
+        const existingSet = new Set(options.existingPaths ?? []);
+        const starterOps = fitnessPalStarter([...existingSet]).operations;
+        for (const sop of starterOps) {
+            if (sop.path !== exports.FITNESS_FILES.diary && sop.path !== exports.FITNESS_FILES.recents) {
+                operations.push(sop);
+            }
+        }
+    }
+    operations.push(diaryMissing
+        ? {
+            kind: 'create',
+            path: exports.FITNESS_FILES.diary,
+            text: (0, database_1.serializeDatabase)(diaryDb),
+        }
+        : {
             kind: 'update',
             path: exports.FITNESS_FILES.diary,
             text: (0, database_1.serializeDatabase)(diaryDb),
             expectedRevision: revisions.diary,
-        },
-    ];
-    // Update recents when recents revision is known and catalog foods were logged
+        });
+    // Update recents when recents file exists (or is being initialized) and catalog foods were logged
     const loggedFoodIds = resolvedEntries
         .map((r) => r.entry.foodId)
         .filter((id) => !!id);
-    if (loggedFoodIds.length > 0 && Number.isInteger(revisions.recents) && (revisions.recents ?? 0) >= 1) {
+    const shouldWriteRecents = (loggedFoodIds.length > 0 && ((recentsMissing && options.createMissingStarter) || (Number.isInteger(revisions.recents) && (revisions.recents ?? 0) >= 1))) ||
+        (recentsMissing && options.createMissingStarter);
+    if (shouldWriteRecents) {
         for (const foodId of loggedFoodIds) {
             const food = foods.find((f) => f.id === foodId);
             const existing = recentsDb.rows.find((r) => {
@@ -2012,12 +2102,18 @@ function resolveAndPrepareLogFood(files, revisions, input, now, options = {}) {
                 });
             }
         }
-        operations.push({
-            kind: 'update',
-            path: exports.FITNESS_FILES.recents,
-            text: (0, database_1.serializeDatabase)(recentsDb),
-            expectedRevision: revisions.recents,
-        });
+        operations.push(recentsMissing
+            ? {
+                kind: 'create',
+                path: exports.FITNESS_FILES.recents,
+                text: (0, database_1.serializeDatabase)(recentsDb),
+            }
+            : {
+                kind: 'update',
+                path: exports.FITNESS_FILES.recents,
+                text: (0, database_1.serializeDatabase)(recentsDb),
+                expectedRevision: revisions.recents,
+            });
     }
     return {
         status: 'logged',
@@ -2217,14 +2313,28 @@ function prepareUpdateDiaryEntry(files, revision, patch, now, options = {}) {
         fat = round1(activeFood.fat * scale);
     }
     else if (estimate) {
-        if (patch.calories !== undefined)
-            calories = round0(num(patch.calories, 'Calories', 10000));
-        if (patch.protein !== undefined)
-            protein = round1(num(patch.protein, 'Protein', 1000));
-        if (patch.carbs !== undefined)
-            carbs = round1(num(patch.carbs, 'Carbs', 1000));
-        if (patch.fat !== undefined)
-            fat = round1(num(patch.fat, 'Fat', 1000));
+        const hasExplicitNutrients = patch.calories !== undefined ||
+            patch.protein !== undefined ||
+            patch.carbs !== undefined ||
+            patch.fat !== undefined;
+        if (hasExplicitNutrients) {
+            if (patch.calories !== undefined)
+                calories = round0(num(patch.calories, 'Calories', 10000));
+            if (patch.protein !== undefined)
+                protein = round1(num(patch.protein, 'Protein', 1000));
+            if (patch.carbs !== undefined)
+                carbs = round1(num(patch.carbs, 'Carbs', 1000));
+            if (patch.fat !== undefined)
+                fat = round1(num(patch.fat, 'Fat', 1000));
+        }
+        else if (patch.quantity !== undefined && current.quantity > 0) {
+            const ratio = quantity / current.quantity;
+            grams = round1(current.grams * ratio);
+            calories = round0(current.calories * ratio);
+            protein = round1(current.protein * ratio);
+            carbs = round1(current.carbs * ratio);
+            fat = round1(current.fat * ratio);
+        }
     }
     else if (patch.quantity !== undefined && current.quantity > 0) {
         const ratio = quantity / current.quantity;
@@ -2699,6 +2809,7 @@ function prepareCacheExternalFood(files, revisions, input, now) {
                 source: input.source,
                 sourceId: input.sourceId,
                 verified: false,
+                incomplete: Boolean(input.incomplete),
                 basis,
                 calories: round0(num(input.calories, 'Calories per 100', 1000)),
                 protein: round1(num(input.protein, 'Protein per 100', 100)),

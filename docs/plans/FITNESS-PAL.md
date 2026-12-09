@@ -1,6 +1,6 @@
 # Fitness Pal
 
-Status: plan only · 6 December 2026. This document does not add screens, tools, or database rows.
+Status: FP1–FP5 implemented in PR #67 · 9 December 2026 (one-time exception to the one-PR-per-stage rule recorded in `ASSUMPTIONS.md`; FP6 optional shell restyle deferred; Render Neon database move in section 8 remains a deployment prerequisite).
 
 Jayesh's product is a diary he can talk to. He tells ChatGPT "today 100 g paneer, 20 g peanut butter, 2 rotis." ChatGPT is the brain. Mindspace MCP is the ledger. The phone app should feel like MyFitnessPal: a bottom tab bar, a calorie ring, meals, search, and a serving picker. It should not feel like the app builder.
 

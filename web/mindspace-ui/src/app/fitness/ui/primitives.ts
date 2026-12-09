@@ -138,6 +138,9 @@ export function Switch({
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Sheet({
   open,
   onClose,
@@ -151,6 +154,62 @@ export function Sheet({
   children?: React.ReactNode;
   testId?: string;
 }) {
+  const sheetRef = React.useRef<HTMLElement>(null);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  React.useEffect(() => {
+    if (!open) return;
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const el = sheetRef.current;
+    if (el) {
+      const focusable = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusable.length > 0) focusable[0]!.focus();
+      else el.focus();
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && sheetRef.current) {
+        const nodes = Array.from(
+          sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter((n) => n.offsetParent !== null || n === document.activeElement);
+        if (nodes.length === 0) {
+          e.preventDefault();
+          sheetRef.current.focus();
+          return;
+        }
+        const first = nodes[0]!;
+        const last = nodes[nodes.length - 1]!;
+        if (e.shiftKey) {
+          if (document.activeElement === first || !sheetRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (
+          document.activeElement === last ||
+          !sheetRef.current.contains(document.activeElement)
+        ) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus();
+      }
+    };
+  }, [open]);
+
   if (!open) return null;
   return h(
     'div',
@@ -161,6 +220,8 @@ export function Sheet({
     h(
       'section',
       {
+        ref: sheetRef,
+        tabIndex: -1,
         className: 'fp-sheet',
         role: 'dialog',
         'aria-modal': true,
