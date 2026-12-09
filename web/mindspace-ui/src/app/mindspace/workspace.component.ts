@@ -1,4 +1,5 @@
 import {AppCompositionService} from './app-composition.service';
+import { FitnessPalService } from '../fitness/fitness-pal.service';
 import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
@@ -138,6 +139,7 @@ interface ToastNote {
                 <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
                 <button type="button" title="Create expense tracker" (click)="newExpenseApp()"><app-icon name="database" /></button>
                 <button type="button" title="Create composable app" (click)="newComposableApp()"><app-icon name="grid" /></button>
+                <button type="button" title="Create Fitness Pal app" (click)="fitnessPalInstall()"><app-icon name="heart" /></button>
                 <button type="button" title="Create fitness diary app" (click)="diaryAppInstall()"><app-icon name="heart" /></button>
                 <button type="button" title="Create gym app" (click)="newGymApp()"><app-icon name="calendar" /></button>
                 <button type="button" title="Create Explore World app" (click)="newExploreApp()"><app-icon name="map" /></button>
@@ -461,6 +463,8 @@ export class WorkspaceComponent {
   protected newGymApp(){void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
   protected newExploreApp(){void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
   protected newComposableApp(){void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private readonly fitnessPal = inject(FitnessPalService);
+  protected fitnessPalInstall(){void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message));}
   private readonly diaryApp=inject(DiaryAppService);
   protected diaryAppInstall(){void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
   protected readonly displayPageName = displayPageName;
@@ -600,6 +604,7 @@ export class WorkspaceComponent {
     {id:'gym-app',title:'App: Create a gym app from shared components',run:()=>void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message))},
     {id:'explore-app',title:'App: Create an Explore World app',run:()=>void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message))},
     {id:'composable-app',title:'App: Create a composable personal hub',run:()=>void this.composition.install().catch(e=>this.vault.notice.set(e.message))},
+    { id: 'fitness-pal-app', title: 'App: Create Fitness Pal app', run: () => void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message)) },
     { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
     {id:'react-component',title:'React: Create a reusable component',run:()=>void this.newReactComponent()},
@@ -941,7 +946,7 @@ export class WorkspaceComponent {
     }
     if (request !== this.routeRequest || !this.vault.ready()) return;
     if (this.vault.name() !== name && !(this.auth.account() && name === 'Mindspace' && this.vault.name().startsWith('personal-'))) return;
-    if (!file && this.vault.text('Mindspace.app.json') && this.route.snapshot.queryParamMap.get('builder') !== '1') return;
+    if (!file && (this.vault.text('Fitness/Diary.database.json') || this.vault.text('Mindspace.app.json')) && this.route.snapshot.queryParamMap.get('builder') !== '1') return;
     this.initializeWorkspace();
     if (file) {
       if (this.vault.filePaths().includes(file)) {

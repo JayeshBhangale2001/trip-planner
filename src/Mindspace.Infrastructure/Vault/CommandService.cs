@@ -25,6 +25,38 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
     public async Task<CommandResult> Submit(string? vaultName, string key, IReadOnlyList<CommandOperation> operations, CancellationToken ct)
         => await Apply(vaultName, key, operations, allowDelete: false, ct);
 
+    public async Task<(bool Replayed, string PayloadJson, CommandResult? Result)> SubmitWithRequest(
+        string? vaultName,
+        string key,
+        string canonicalRequest,
+        Func<Task<(IReadOnlyList<CommandOperation> Operations, string PayloadJson)>> build,
+        CancellationToken ct)
+    {
+        key ??= "";
+        if (!KeyPattern.IsMatch(key)) throw new VaultException("Use an idempotency key of 8 to 64 letters, numbers, dots, colons, or dashes.");
+        if (key.StartsWith("undo-", StringComparison.Ordinal)) throw new VaultException("Keys starting with undo- are reserved for command undo.");
+        var vault = await Writer(vaultName, ct);
+        var actor = Actor();
+        var reqHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalRequest))).ToLowerInvariant();
+        var existing = await db.VaultCommands.AsNoTracking().FirstOrDefaultAsync(row => row.VaultId == vault.Id && row.Actor == actor && row.Key == key, ct);
+        if (existing is not null)
+        {
+            var prev = ReadStored(existing.Result);
+            if (!string.Equals(prev.RequestHash, reqHash, StringComparison.Ordinal))
+                throw new VaultException("That idempotency key was already used with different input.");
+            return (true, prev.PayloadJson ?? "{}", ToResult(prev, replayed: true));
+        }
+
+        var (operations, payloadJson) = await build();
+        if (operations.Count == 0)
+        {
+            return (false, payloadJson, null);
+        }
+
+        var result = await Apply(vaultName, key, operations, allowDelete: false, ct, reqHash, payloadJson);
+        return (result.Replayed, payloadJson, result);
+    }
+
     public async Task<IReadOnlyList<CommandResult>> List(string? vaultName, CancellationToken ct)
     {
         var vault = await OpenForRead(vaultName, ct);
@@ -69,7 +101,7 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
         return await Apply(vaultName, "undo-" + key, inverse, allowDelete: true, ct);
     }
 
-    private async Task<CommandResult> Apply(string? vaultName, string key, IReadOnlyList<CommandOperation> operations, bool allowDelete, CancellationToken ct)
+    private async Task<CommandResult> Apply(string? vaultName, string key, IReadOnlyList<CommandOperation> operations, bool allowDelete, CancellationToken ct, string? requestHash = null, string? payloadJson = null)
     {
         key ??= "";
         if (!KeyPattern.IsMatch(key)) throw new VaultException("Use an idempotency key of 8 to 64 letters, numbers, dots, colons, or dashes.");
@@ -81,7 +113,8 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
         var existing = await db.VaultCommands.AsNoTracking().FirstOrDefaultAsync(row => row.VaultId == vault.Id && row.Actor == actor && row.Key == key, ct);
         if (existing is not null)
         {
-            if (existing.Fingerprint != fingerprint) throw new VaultException("That idempotency key was already used with different input.");
+            if (existing.Fingerprint != fingerprint || (requestHash is not null && !string.Equals(ReadStored(existing.Result).RequestHash, requestHash, StringComparison.Ordinal)))
+                throw new VaultException("That idempotency key was already used with different input.");
             return ToResult(ReadStored(existing.Result), replayed: true);
         }
 
@@ -130,7 +163,7 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
                 var effect = planned.Effects.FirstOrDefault(item => item.Path == change.Path && item.PublicId is null);
                 if (effect is not null) effect.PublicId = change.PublicId;
             }
-            var stored = new StoredCommand(key, fingerprint, planned.Effects, planned.Trash);
+            var stored = new StoredCommand(key, fingerprint, planned.Effects, planned.Trash, requestHash, payloadJson);
             db.VaultCommands.Add(new VaultCommand
             {
                 Id = Guid.NewGuid(),
@@ -370,5 +403,5 @@ public sealed class CommandService(AppDbContext db, VaultAccessContext? access =
         public string? BeforeText { get; set; } = beforeText;
     }
 
-    private sealed record StoredCommand(string Key, string Fingerprint, List<StoredEffect> Effects, List<CommandTrashItem> Trash);
+    private sealed record StoredCommand(string Key, string Fingerprint, List<StoredEffect> Effects, List<CommandTrashItem> Trash, string? RequestHash = null, string? PayloadJson = null);
 }
