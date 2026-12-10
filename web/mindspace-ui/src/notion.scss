@@ -547,10 +547,12 @@ app-page-appearance {
   position: relative;
 }
 .document-cover {
-  height: 160px;
+  height: 30vh;
+  max-height: 280px;
+  min-height: 140px;
   overflow: hidden;
-  border-radius: 3px;
-  margin-bottom: 20px;
+  border-radius: 2px;
+  margin-bottom: 0;
 }
 .document-cover img {
   width: 100%;
@@ -578,10 +580,36 @@ app-page-appearance {
 .appearance-actions button:hover {
   background: var(--hover);
 }
+.page-appearance.has-cover .appearance-actions {
+  margin-top: -42px;
+  padding-left: 8px;
+}
+.appearance-actions .hover-only {
+  opacity: 0;
+}
+.page-appearance:hover .hover-only,
+.page-appearance:focus-within .hover-only {
+  opacity: 1;
+}
 .appearance-actions .document-icon {
-  font-size: 54px;
-  line-height: 1.2;
+  font-size: 78px;
+  line-height: 1;
   padding: 0;
+  background: var(--stage);
+  border-radius: 8px;
+  box-shadow: 0 0 0 4px var(--stage);
+}
+.page-title {
+  margin: 8px 0 4px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+}
+@media (max-width: 767px) {
+  .document-cover { height: 200px; max-height: 200px; min-height: 160px; }
+  .appearance-actions .document-icon { font-size: 64px; }
+  .page-title { font-size: 32px; }
 }
 .appearance-panel {
   position: absolute;

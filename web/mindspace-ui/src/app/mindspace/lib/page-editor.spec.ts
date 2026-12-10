@@ -101,7 +101,11 @@ describe('shared page commands', () => {
     expect(new Set(PAGE_COMMANDS.map((c) => c.id)).size).toBe(PAGE_COMMANDS.length);
     expect(filterPageCommands('checkbox')[0].id).toBe('task');
     expect(filterPageCommands('heading 4')[0].id).toBe('h4');
-    expect(new Set(PAGE_COMMANDS.map((c) => c.category)).size).toBe(6);
+    expect(new Set(PAGE_COMMANDS.map((c) => c.category)).size).toBe(7);
+    expect(filterPageCommands('fitness')[0]).toMatchObject({ id: 'fitness-dashboard', category: 'Mindspace' });
+    const groups = filterPageCommands('').map((command) => command.category);
+    expect(groups.indexOf('Text')).toBeLessThan(groups.indexOf('Mindspace'));
+    expect(groups.indexOf('Mindspace')).toBeLessThan(groups.indexOf('Media'));
     expect(filterPageCommands('doesnotexist')).toEqual([]);
   });
   it('opens only at block start, not inside URLs or code', () => {
