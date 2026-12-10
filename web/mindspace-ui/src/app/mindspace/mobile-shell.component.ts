@@ -154,9 +154,6 @@ interface TreeRow {
               </section>
             } @else {
               <article class="page" data-testid="mobile-editor">
-                @if (isMarkdownPath(current)) {
-                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
-                }
                 @if (meta().cover || meta().icon) {
                   <div class="cover" [style.background]="coverPaint()">
                     @if (coverUrl(); as src) { <img [src]="src" alt="" /> }
@@ -167,6 +164,9 @@ interface TreeRow {
                   <input class="page-title" data-testid="page-title" aria-label="Title" [readonly]="!editing() || !vault.writable()" [value]="label(current)" (change)="renameTitle($event)" />
                   <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" (click)="toggleBookmark()"><app-icon name="star" /></button>
                 </div>
+                @if (isMarkdownPath(current)) {
+                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
+                }
                 <div class="meta-actions">
                   <button type="button" [disabled]="!editing() || !vault.writable()" (click)="iconSheet.set(true)">{{ meta().icon ? 'Icon' : 'Add icon' }}</button>
                   <button type="button" [disabled]="!editing() || !vault.writable()" (click)="coverSheet.set(true)">{{ meta().cover ? 'Cover' : 'Add cover' }}</button>

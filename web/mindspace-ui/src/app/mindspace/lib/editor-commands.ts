@@ -1,7 +1,7 @@
 export interface PageCommand {
   id: string;
   label: string;
-  category: 'Text' | 'Lists' | 'Tables' | 'Media' | 'Knowledge' | 'Advanced';
+  category: 'Text' | 'Lists' | 'Tables' | 'Media' | 'Knowledge' | 'Advanced' | 'Mindspace';
   aliases: string;
   detail: string;
   action?: string;
@@ -18,7 +18,11 @@ const c = (
 ): PageCommand => ({ id, label, category, detail, action, value, aliases });
 export const PAGE_COMMANDS: PageCommand[] = [
   c('database-link', 'Linked database', 'Knowledge', 'Embed an existing database in this page', 'database-link', undefined, 'inline database view notion'),
-  c('database', 'Database', 'Knowledge', 'Create a database with views, properties and formulas', 'database', undefined, 'notion table board calendar workspace'),
+  c('database', 'Database', 'Mindspace', 'Create a database with views, properties and formulas', 'database', undefined, 'notion table board calendar workspace'),
+  c('fitness-dashboard', 'Fitness Pal dashboard', 'Mindspace', 'Link to the Fitness Pal page', 'mindspace-link', '[[Fitness Pal]]', 'app fitness meal diary'),
+  c('trip-itinerary', 'Trip itinerary', 'Mindspace', 'Link to a trip itinerary', 'mindspace-link', '[[Itinerary]]', 'trip packing list'),
+  c('graph-view', 'Graph view', 'Mindspace', 'Link to a graph note', 'mindspace-link', '[[Graph view]]', 'graph links'),
+  c('canvas-page', 'Canvas', 'Mindspace', 'Link to a canvas', 'mindspace-link', '[[Canvas]]', 'board whiteboard'),
   c('inline-field', 'Custom inline fields', 'Knowledge', 'Named values and calculated fields in Markdown', 'inline-field', undefined, 'property formula calculation'),
   c('inline-formula', 'Inline calculation', 'Knowledge', 'Display a formula result', 'inline-formula', undefined, 'computed expression'),
   c('paragraph', 'Text', 'Text', 'Plain paragraph', 'paragraph', undefined, 'normal paragraph'),
@@ -165,7 +169,7 @@ export const PAGE_COMMANDS: PageCommand[] = [
 ];
 export function filterPageCommands(query: string): PageCommand[] {
   const words = query.trim().toLowerCase().replace(/^\//, '').split(/\s+/).filter(Boolean);
-  const categories = ['Text', 'Lists', 'Tables', 'Media', 'Knowledge', 'Advanced'];
+  const categories = ['Text', 'Lists', 'Tables', 'Mindspace', 'Media', 'Knowledge', 'Advanced'];
   return PAGE_COMMANDS.filter((command) =>
     words.every((word) =>
       `${command.id} ${command.label} ${command.category} ${command.aliases} ${command.detail}`

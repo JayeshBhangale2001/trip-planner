@@ -702,6 +702,12 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     const command = PAGE_COMMANDS.find((c) => c.id === id);
     if (command) this.run(command);
   }
+  protected slashGroup(category: string): string {
+    if (category === 'Text' || category === 'Lists' || category === 'Tables') return 'Basic blocks';
+    if (category === 'Mindspace') return 'Mindspace';
+    if (category === 'Media') return 'Media';
+    return 'Advanced';
+  }
   protected run(command: PageCommand): void {
     if (!this.available(command)) return;
     if (!this.bookmark) this.remember();
@@ -720,6 +726,10 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     }
     if (action === 'inline-formula') {
       this.insertMarkdown('{{= prop("Total") }}');
+      return;
+    }
+    if (action === 'mindspace-link') {
+      this.insertMarkdown(String(command.value ?? ''));
       return;
     }
 
