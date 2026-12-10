@@ -1,6 +1,6 @@
 # Fitness Pal
 
-Status: FP1–FP5 implemented in PR #67 · 9 December 2026 (one-time exception to the one-PR-per-stage rule recorded in `ASSUMPTIONS.md`; FP6 optional shell restyle deferred; Render Neon database move in section 8 remains a deployment prerequisite).
+Status: FP1–FP5 implemented in PR #67 (`ce2c89f`), MCP App widget cards in PR #68 (`620c3f4`), and review follow-up fixes landed (USDA `X-Api-Key` header, snackbar Undo, shared `mindspace-theme`, synthetic barcode placeholder, equation operators, serving label formatting, `360x800` bottom clearance). Camera barcode scanning uses manual EAN/UPC entry for now; FP6 shell restyle is superseded by [NOTION-UI.md](NOTION-UI.md) (N1–N7); Neon database move in section 8 remains scheduled separately.
 
 Jayesh's product is a diary he can talk to. He tells ChatGPT "today 100 g paneer, 20 g peanut butter, 2 rotis." ChatGPT is the brain. Mindspace MCP is the ledger. The phone app should feel like MyFitnessPal: a bottom tab bar, a calorie ring, meals, search, and a serving picker. It should not feel like the app builder.
 

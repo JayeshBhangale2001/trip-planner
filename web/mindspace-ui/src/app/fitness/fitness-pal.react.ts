@@ -221,6 +221,20 @@ function SvgIcon({ name, size = 20, color = 'currentColor' }: { name: string; si
   }
 }
 
+function formatServingDetail(
+  label: string,
+  grams: number,
+  basis: 'per_100_g' | 'per_100_ml' = 'per_100_g',
+): string {
+  const unit = basis === 'per_100_ml' ? 'ml' : 'g';
+  const norm = label.trim().toLowerCase();
+  const bare = `${grams} ${unit}`;
+  if (norm === bare || norm === `${grams}${unit}` || norm.includes(`(${bare})`)) {
+    return label;
+  }
+  return `${label} (${bare})`;
+}
+
 function CalorieRing({
   goal,
   food,
@@ -632,23 +646,34 @@ export function FitnessPalApp(p: FitnessPalProps) {
       ),
     );
 
-  const banner = (p.error || localError || p.status) &&
+  const errorBanner = (p.error || localError) &&
     h(
       'div',
       {
-        className: `fp-alert ${p.error || localError ? 'fp-alert-error' : 'fp-alert-info'}`,
-        role: p.error || localError ? 'alert' : 'status',
+        className: 'fp-alert fp-alert-error',
+        role: 'alert',
       },
-      h('span', null, p.error || localError || p.status),
-      p.pending
-        ? h(
-            'div',
-            { style: { display: 'flex', gap: '6px' } },
-            h(Button, { size: 'sm', variant: 'primary', onClick: p.onRetry }, 'Retry'),
-            h(Button, { size: 'sm', onClick: p.onForget }, 'Discard'),
-          )
-        : p.canUndo &&
-            h(Button, { size: 'sm', onClick: p.onUndo, disabled: locked }, 'Undo'),
+      h('span', null, p.error || localError),
+      p.pending &&
+        h(
+          'div',
+          { style: { display: 'flex', gap: '6px' } },
+          h(Button, { size: 'sm', variant: 'primary', onClick: p.onRetry }, 'Retry'),
+          h(Button, { size: 'sm', onClick: p.onForget }, 'Discard'),
+        ),
+    );
+
+  const statusSnackbar = !(p.error || localError) && p.status &&
+    h(
+      'div',
+      {
+        className: 'fp-snackbar',
+        role: 'status',
+        'data-testid': 'fp-snackbar',
+      },
+      h('span', null, p.status),
+      p.canUndo &&
+        h(Button, { size: 'sm', variant: 'outline', onClick: p.onUndo, disabled: locked }, 'Undo'),
     );
 
   // ---------------- DASHBOARD ----------------
@@ -700,7 +725,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
         ),
       ),
       offlineBanner,
-      banner,
+      errorBanner,
       // Calories Ring Card
       h(
         Card,
@@ -976,14 +1001,14 @@ export function FitnessPalApp(p: FitnessPalProps) {
         ),
       ),
       offlineBanner,
-      banner,
-      // Equation strip (exercise shown apart; remaining = goal - food)
+      errorBanner,
+      // Equation strip (Goal - Food + Exercise = Remaining display)
       h(
         Card,
         null,
         h(
           'div',
-          { className: 'fp-eq-grid' },
+          { className: 'fp-eq-grid', 'data-testid': 'fp-eq-grid' },
           h(
             'div',
             { className: 'fp-eq-item' },
@@ -994,18 +1019,21 @@ export function FitnessPalApp(p: FitnessPalProps) {
               summary.goal ? fmtInt(summary.goal.calories) : 'Not set',
             ),
           ),
+          h('span', { className: 'fp-eq-op', 'aria-hidden': 'true' }, '−'),
           h(
             'div',
             { className: 'fp-eq-item' },
             h('small', null, 'Food'),
             h('strong', null, fmtInt(summary.totals.calories)),
           ),
+          h('span', { className: 'fp-eq-op', 'aria-hidden': 'true' }, '+'),
           h(
             'div',
             { className: 'fp-eq-item' },
             h('small', null, 'Exercise'),
             h('strong', null, fmtInt(summary.exerciseCalories)),
           ),
+          h('span', { className: 'fp-eq-op', 'aria-hidden': 'true' }, '='),
           h(
             'div',
             { className: 'fp-eq-item' },
@@ -1125,7 +1153,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
         h('div', { className: 'fp-header-title' }, h('h1', null, 'Progress')),
       ),
       offlineBanner,
-      banner,
+      errorBanner,
       h(Tabs, {
         value: progressRange,
         onChange: (v: string) => setProgressRange(v as '1W' | '1M' | '3M' | '1Y'),
@@ -1371,7 +1399,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
       null,
       h('header', { className: 'fp-header' }, h('div', { className: 'fp-header-title' }, h('h1', null, 'More'))),
       offlineBanner,
-      banner,
+      errorBanner,
       h(
         Card,
         null,
@@ -1462,6 +1490,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
             ? renderProgress()
             : renderMore(),
     ),
+    statusSnackbar,
     // Bottom tab bar
     h(
       'nav',
@@ -1553,13 +1582,14 @@ export function FitnessPalApp(p: FitnessPalProps) {
             value: addSheetMeal ?? 'lunch',
             onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
               setAddSheetMeal(e.target.value as FpMeal),
-            style: { width: '116px', textTransform: 'capitalize' },
+            style: { width: 'auto', minWidth: '126px', flexShrink: 0, textTransform: 'capitalize' },
           },
           ...FP_MEALS.map((m) => h('option', { key: m, value: m }, m)),
         ),
         h(Input, {
           placeholder: 'Search foods (e.g. paneer, roti)',
           'aria-label': 'Search foods',
+          style: { flex: 1, minWidth: 0 },
           value: searchQuery,
           onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value),
         }),
@@ -1685,7 +1715,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
               h(
                 'div',
                 { style: { fontSize: '13px', color: 'var(--fp-muted)' } },
-                `${defaultSrv} (${defaultGrams} g) · ${previewCal} kcal`,
+                `${formatServingDetail(defaultSrv, defaultGrams, item.basis)} · ${previewCal} kcal`,
               ),
             ),
             h(
@@ -1767,7 +1797,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
                   onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setServingUnit(e.target.value),
                 },
                 ...pickerFoodServings.map((s) =>
-                  h('option', { key: s.id, value: s.label }, `${s.label} (${s.grams} g)`),
+                  h('option', { key: s.id, value: s.label }, formatServingDetail(s.label, s.grams, selectedFood.basis)),
                 ),
                 h('option', { value: 'g' }, '1 g'),
                 selectedFood.basis === 'per_100_ml' && h('option', { value: 'ml' }, '1 ml'),
@@ -1888,7 +1918,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
           'Enter a product barcode (EAN/UPC) to look up nutrition from Open Food Facts (ODbL).',
         ),
         h(Input, {
-          placeholder: 'e.g. 8901058000290',
+          placeholder: 'e.g. 0000000000123',
           inputMode: 'numeric',
           required: true,
           value: barcodeInput,

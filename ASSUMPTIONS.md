@@ -561,6 +561,12 @@ These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FI
 - **Tool contract & first-use setup:** `date` is required in the user's local date (`Asia/Kolkata`, `YYYY-MM-DD`) and tool descriptions target `vault: Fitness`. `log_food` initializes any missing `Fitness/*.database.json` starter files atomically on first successful write.
 - **Offline queue & barcodes:** Offline `log_food` items freeze their exact `CommandOperation[]` payload and `idempotencyKey`, resend the exact saved request on reconnect, treat `"already exists"` responses as saved, surface non-network errors, and continue flushing remaining queued items without blocking. Open Food Facts barcode lookups (`/api/fitness/barcode/{code}`) convert kJ to kcal when kcal is missing, flag missing nutrients as `incomplete`, send a contact `User-Agent`, and use in-memory caching plus a 20 req/min rate limit (`fitness-external`).
 
+- **Fitness Pal review follow-up (2026-12-10):**
+  - USDA FoodData Central search (`/api/fitness/usda/search`) sends `USDA_FDC_API_KEY` via the `X-Api-Key` request header rather than a URL query parameter.
+  - Fitness Pal shares `mindspace-theme` (`light` / `dark` / `system`) in `localStorage` and updates `document.documentElement.dataset.theme` rather than maintaining a separate `mindspace-fitness-pal-theme` key.
+  - Non-error status notices (including `"Saved to your vault."` + `Undo`) render in a floating bottom `.fp-snackbar` above the tab bar so the `360x800` Dashboard keeps the Steps & Exercise card clear of the bottom navigation bar.
+  - Camera-based live barcode capture remains manual EAN/UPC entry in the Barcode lookup sheet without adding a paid or heavy camera plugin.
+
 ## MCP Apps cards (2026-12-10)
 
 - Every MCP tool returns `structuredContent` for a card and one line of text for hosts that cannot draw a card. Fitness Pal tools use a dedicated card (log, ambiguous chooser, search, day, goals, weight, water, exercise, undo, and the other fitness writes). Every other tool uses one shared result card.

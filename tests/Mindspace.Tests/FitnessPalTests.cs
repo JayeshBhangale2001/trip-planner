@@ -206,8 +206,22 @@ public sealed class FitnessPalTests
         Assert.True(second.GetProperty("found").GetBoolean());
         Assert.Equal(1, handler.CallCount);
 
+        Environment.SetEnvironmentVariable("USDA_FDC_API_KEY", null);
         var usda = await client.GetFromJsonAsync<JsonElement>("/api/fitness/usda/search?query=paneer");
         Assert.False(usda.GetProperty("available").GetBoolean());
+
+        Environment.SetEnvironmentVariable("USDA_FDC_API_KEY", "test-usda-key");
+        try
+        {
+            var usdaWithKey = await client.GetFromJsonAsync<JsonElement>("/api/fitness/usda/search?query=paneer");
+            Assert.True(usdaWithKey.GetProperty("available").GetBoolean());
+            Assert.Equal("test-usda-key", handler.LastUsdaApiKey);
+            Assert.DoesNotContain("api_key", handler.LastRequestUri ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("USDA_FDC_API_KEY", null);
+        }
     }
 
     [Fact]
@@ -228,12 +242,18 @@ public sealed class FitnessPalTests
     {
         public int CallCount { get; private set; }
         public string? LastUserAgent { get; private set; }
+        public string? LastRequestUri { get; private set; }
+        public string? LastUsdaApiKey { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             CallCount++;
             LastUserAgent = request.Headers.UserAgent.ToString();
-            var payload = """
+            LastRequestUri = request.RequestUri?.ToString();
+            LastUsdaApiKey = request.Headers.TryGetValues("X-Api-Key", out var vals) ? vals.FirstOrDefault() : null;
+            var payload = (LastRequestUri?.Contains("api.nal.usda.gov", StringComparison.OrdinalIgnoreCase) ?? false)
+                ? """{ "foods": [] }"""
+                : """
             {
               "status": 1,
               "product": {

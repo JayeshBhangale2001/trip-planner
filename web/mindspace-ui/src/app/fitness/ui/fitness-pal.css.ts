@@ -31,7 +31,7 @@ export const FITNESS_PAL_CSS = `
   box-sizing: border-box;
   overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  padding-bottom: calc(128px + env(safe-area-inset-bottom));
 }
 
 #fitness-pal.dark {
@@ -98,7 +98,7 @@ export const FITNESS_PAL_CSS = `
   margin: 0 auto;
   padding: 12px 16px 28px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 #fitness-pal .fp-shell > * {
@@ -176,6 +176,8 @@ export const FITNESS_PAL_CSS = `
   border-radius: 12px;
   font-weight: 600;
   font-size: 14px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: opacity 0.15s ease;
 }
 
@@ -522,10 +524,17 @@ export const FITNESS_PAL_CSS = `
 
 #fitness-pal .fp-eq-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 4px;
   text-align: center;
   align-items: center;
+}
+
+#fitness-pal .fp-eq-op {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--fp-muted);
+  padding-top: 12px;
 }
 
 #fitness-pal .fp-eq-item small {
@@ -800,6 +809,27 @@ export const FITNESS_PAL_CSS = `
 #fitness-pal .fp-alert-info {
   background: var(--fp-primary-soft);
   color: var(--fp-primary);
+}
+
+#fitness-pal .fp-snackbar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 45;
+  width: min(448px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--fp-line);
+  background: var(--fp-card);
+  color: var(--fp-ink);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 #fitness-pal .fp-switch {

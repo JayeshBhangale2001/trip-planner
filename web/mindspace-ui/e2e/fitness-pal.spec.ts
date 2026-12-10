@@ -133,11 +133,11 @@ async function setupFitnessVault(
 
   if (dark) {
     await page.addInitScript(() => {
-      localStorage.setItem('mindspace-fitness-pal-theme', 'dark');
+      localStorage.setItem('mindspace-theme', 'dark');
     });
   } else {
     await page.addInitScript(() => {
-      localStorage.setItem('mindspace-fitness-pal-theme', 'light');
+      localStorage.setItem('mindspace-theme', 'light');
     });
   }
 
@@ -165,6 +165,14 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   await expect(page.getByTestId('fp-water-card')).toBeVisible();
   await expect(page.getByTestId('fp-steps-card')).toBeVisible();
 
+  // Steps & Exercise card sits above the fixed bottom tab bar at 360x800
+  const stepsClear = await page.evaluate(() => {
+    const steps = document.querySelector('[data-testid="fp-steps-card"]')?.getBoundingClientRect();
+    const tabbar = document.querySelector('.fp-tabbar')?.getBoundingClientRect();
+    return !!steps && !!tabbar && steps.bottom <= tabbar.top + 1;
+  });
+  expect(stepsClear).toBe(true);
+
   const checkNoOverflow = async () => {
     const overflow = await page.evaluate(() => {
       const shell = document.querySelector('#fitness-pal .fp-shell') as HTMLElement | null;
@@ -191,12 +199,14 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   // Re-open Add Food -> Serving Picker -> add 2 rotis to Lunch
   await page.getByRole('button', { name: 'Add food' }).click();
   await addSheet.waitFor();
+  await expect(addSheet).not.toContainText('100 g (100 g)');
   await page.getByLabel('Search foods').fill('roti');
   await page.getByRole('button', { name: /Roti/i }).first().click();
   await page.getByTestId('fp-serving-picker').waitFor();
   await page.getByRole('button', { name: 'Increase quantity' }).click(); // 1 -> 1.5
   await page.getByRole('button', { name: 'Increase quantity' }).click(); // 1.5 -> 2
   await page.getByRole('button', { name: 'Add to Lunch' }).click();
+  await expect(page.getByTestId('fp-snackbar')).toContainText('Undo');
 
   const shotDir = process.env['FP_SCREENSHOT_DIR'];
   if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-mobile.png` });
@@ -213,7 +223,7 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   await addSheet.waitFor();
   await page.getByRole('button', { name: 'Barcode lookup' }).click();
   await page.getByTestId('fp-barcode-sheet').waitFor();
-  await page.getByPlaceholder('e.g. 8901058000290').fill('0000000000123');
+  await page.getByPlaceholder('e.g. 0000000000123').fill('0000000000123');
   await page.getByRole('button', { name: 'Look up product' }).click();
   await page.getByTestId('fp-serving-picker').waitFor();
   await expect(page.getByTestId('fp-serving-picker')).toContainText('missing some nutrients');

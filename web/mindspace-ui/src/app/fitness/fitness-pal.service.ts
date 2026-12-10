@@ -273,7 +273,7 @@ export class FitnessPalService {
           anySaved = true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          if (/already exists/i.test(msg)) {
+          if (/already exists|already applied/i.test(msg)) {
             anySaved = true;
             continue;
           }
