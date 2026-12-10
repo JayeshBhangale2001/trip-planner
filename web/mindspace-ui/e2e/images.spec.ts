@@ -43,7 +43,7 @@ for (const mobile of [false, true]) {
     } else {
       await page.getByPlaceholder('Server token').fill('image-test-token');
       await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
-      await expect(page.locator('.ribbon')).toBeVisible();
+      await expect(page.getByTestId('workspace-nav')).toBeVisible();
     }
     const open = async (path: string) => {
       if (mobile) await page.getByTestId('open-drawer').click();

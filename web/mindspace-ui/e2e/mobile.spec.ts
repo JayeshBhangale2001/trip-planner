@@ -112,7 +112,7 @@ test('desktop layout uses the workspace sidebar', async ({ page }) => {
   await expect(page.getByTestId('mobile-setup')).toHaveCount(0);
   await expect(page.locator('.welcome h1')).toHaveText('Sign in');
   await page.getByTestId('open-demo').click();
-  await expect(page.locator('.ribbon')).toBeVisible();
+  await expect(page.getByTestId('workspace-nav')).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
 });
 

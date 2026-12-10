@@ -16,17 +16,17 @@ interface Row {
   imports: [IconComponent],
   template: `
     <div class="explorer-actions">
-      <button type="button" class="icon-btn" title="New note" [disabled]="!vault.writable()" (click)="startCreate('', 'file')"><app-icon name="plus" /></button>
-      <button type="button" class="icon-btn" title="New folder" [disabled]="!vault.writable()" (click)="startCreate('', 'folder')"><app-icon name="folder-plus" /></button>
-      <button type="button" class="icon-btn" title="Refresh" (click)="refresh()"><app-icon name="refresh" /></button>
-      <button type="button" class="icon-btn" title="Collapse all" (click)="collapseAll()"><app-icon name="collapse" /></button>
-      <button type="button" class="icon-btn" title="More actions" [class.active]="overflow()" (click)="overflow.update((open) => !open); $event.stopPropagation()"><app-icon name="more" /></button>
+      <button type="button" class="tree-new" title="More actions" aria-label="Explorer actions" [class.active]="overflow()" (click)="overflow.update((open) => !open); $event.stopPropagation()"><app-icon name="add" /><span>New</span></button>
       @if (overflow()) {
         <div class="menu explorer-menu" (click)="$event.stopPropagation()">
           @if (vault.kind() === 'server') {
             <button type="button" data-testid="upload-files" (click)="pick('file')">Upload files</button>
             <button type="button" data-testid="upload-folder" (click)="pick('folder')">Upload folder</button>
           }
+          <button type="button" [disabled]="!vault.writable()" (click)="startCreate('', 'file'); overflow.set(false)">New page</button>
+          <button type="button" [disabled]="!vault.writable()" (click)="startCreate('', 'folder'); overflow.set(false)">New folder</button>
+          <button type="button" (click)="refresh()">Refresh</button>
+          <button type="button" (click)="collapseAll()">Collapse all</button>
           <button type="button" (click)="setSort('name')">Sort by name</button>
           <button type="button" (click)="setSort('name-desc')">Sort by name, descending</button>
           <button type="button" (click)="setSort('type')">Sort by type</button>
@@ -41,7 +41,10 @@ interface Row {
       <p class="upload-progress" data-testid="upload-progress">Uploading {{ progress.done }} of {{ progress.total }}<br />{{ progress.label }}</p>
     }
     <div class="tree" role="tree" (dragover)="allowExternal($event)" (drop)="dropOnRoot($event)">
-      @for (row of rows(); track row.node.path) {
+      @for (row of rows(); track row.node.path; let index = $index) {
+        @if (row.depth === 0 && row.node.kind === 'file' && (index === 0 || rows()[index - 1].depth !== 0 || rows()[index - 1].node.kind !== 'file')) {
+          <div class="tree-section">Pages</div>
+        }
         @if (creating() && creating()!.parent === row.node.path && row.node.kind === 'folder') {
           <form class="tree-create" [style.padding-left.px]="(row.depth + 1) * 14 + 8" (submit)="commitCreate($event)">
             <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Note name'" required />
@@ -50,10 +53,11 @@ interface Row {
         <div
           class="tree-row"
           role="treeitem"
+          [class.is-section]="row.depth === 0 && row.node.kind === 'folder'"
           [attr.aria-label]="(row.node.kind === 'folder' ? 'Toggle folder ' : 'Note ') + row.node.name"
           [class.active]="row.node.path === active()"
           [class.drop]="dropTarget() === row.node.path"
-          [style.padding-left.px]="row.depth * 14 + 8"
+          [style.padding-left.px]="(row.depth === 0 && row.node.kind === 'folder' ? 0 : row.depth) * 20 + 8"
           [attr.data-path]="row.node.path"
           draggable="true"
           (dragstart)="dragStart(row.node, $event)"
@@ -71,6 +75,12 @@ interface Row {
           } @else {
             <span class="tree-name">{{ row.node.kind === 'file' ? displayPageName(row.node.name) : row.node.name }}</span>
           }
+          <span class="tree-hover">
+            @if (vault.writable() && row.node.kind === 'folder') {
+              <button type="button" class="icon-btn" title="New page" aria-label="New page inside {{ row.node.name }}" (click)="startCreate(row.node.path, 'file', $event)"><app-icon name="add" /></button>
+            }
+            <button type="button" class="icon-btn" title="Page actions" [attr.aria-label]="'Actions for ' + row.node.name" (click)="openMenu(row.node, $event)"><app-icon name="more" /></button>
+          </span>
         </div>
       } @empty {
         <p class="quiet empty-tree">This vault has no notes yet.</p>
@@ -97,6 +107,7 @@ interface Row {
           <button type="button" (click)="renaming.set(item.node.path); menu.set(null)">Rename</button>
           <button type="button" (click)="duplicate(item.node)">Duplicate</button>
         }
+        <button type="button" (click)="favorite.emit(item.node.path); menu.set(null)">Favorite</button>
         <button type="button" (click)="copyPath(item.node)">Copy path</button>
         @if (vault.writable()) {
           <button type="button" class="danger" (click)="remove(item.node, $event)">Delete</button>
@@ -135,6 +146,7 @@ export class ExplorerComponent {
   readonly revealTick = input(0);
   readonly opened = output<string>();
   readonly openWhere = output<{ path: string; where: 'tab' | 'right' }>();
+  readonly favorite = output<string>();
   protected readonly vault = inject(VaultService);
   protected readonly expanded = signal<Set<string>>(new Set());
   protected readonly renaming = signal('');

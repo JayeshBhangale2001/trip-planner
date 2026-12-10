@@ -1,6 +1,6 @@
 import { AuthService } from './auth.service';
 import { VaultSharingComponent } from './vault-sharing.component';
-import { Component, DestroyRef, inject, signal, input, output } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, input, output } from '@angular/core';
 import { Router } from '@angular/router';
 import { IconComponent } from './icon.component';
 import { prepareUpload, type LocalFile } from './lib/upload';
@@ -24,8 +24,8 @@ import { VaultApi } from './vault-api';
       }
       @if (managerOnly()) { <button type="button" (click)="openManage()">Manage workspaces</button> }
       @else { <button type="button" class="vault-current" data-testid="vault-switcher" (click)="toggle()">
-        <app-icon name="vault" />
-        <span>{{ vault.displayName() }}</span>
+        <span class="vault-mark" aria-hidden="true">M</span>
+        <span class="vault-label"><strong>Mindspace</strong><small>{{ vault.displayName() }}</small></span>
         <app-icon name="chevrons" />
       </button>
       }
@@ -171,6 +171,7 @@ import { VaultApi } from './vault-api';
 })
 export class VaultSwitcherComponent {
   readonly managerOnly = input(false);
+  readonly manageTick = input(0);
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
@@ -203,6 +204,13 @@ export class VaultSwitcherComponent {
   protected readonly manage = signal(false);
   protected readonly renaming = signal('');
   protected readonly confirming = signal('');
+
+  constructor() {
+    effect(() => {
+      const tick = this.manageTick();
+      if (tick > 0) void this.openManage();
+    });
+  }
 
   protected async toggle(): Promise<void> {
     if (!this.menu()) await this.vault.refreshVaults();

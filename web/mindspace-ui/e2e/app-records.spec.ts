@@ -160,8 +160,13 @@ for (const mobile of [false, true]) {
   });
   test(`expense template installs empty native data ${size}`, async ({ page }) => {
     const s = await setup(page, mobile, false, false, 'expenses');
-    if (mobile) await page.getByTestId('nav-new').click();
-    await page.getByRole('button', { name: 'Create expense tracker', exact: true }).click();
+    if (mobile) {
+      await page.getByTestId('nav-new').click();
+      await page.getByRole('button', { name: 'Create expense tracker', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'App: Create an expense tracker', exact: true }).click();
+    }
     await expect(page.getByRole('heading', { name: 'Your money, clearly.' })).toBeVisible();
     expect(JSON.parse(s.files.get(database)!).rows).toEqual([]);
     expect(JSON.parse(s.files.get('Mindspace.app.json')!).version).toBe(2);

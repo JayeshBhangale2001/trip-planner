@@ -242,8 +242,13 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     const f = await setup(page, mobile);
-    if (mobile) await page.getByTestId('nav-new').click();
-    await page.getByRole('button', { name: 'New React component', exact: true }).click();
+    if (mobile) {
+      await page.getByTestId('nav-new').click();
+      await page.getByRole('button', { name: 'New React component', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'React: Create a reusable component', exact: true }).click();
+    }
     const studio = page.locator('app-component-file');
     await expect(studio.getByLabel('JSX source', { exact: true })).toBeVisible();
     const path = [...f.files.keys()].find((p) => p.startsWith('Components/Component'))!;

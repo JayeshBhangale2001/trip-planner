@@ -58,6 +58,18 @@ export function editableFile(path: string): boolean {
       flex: none;
       min-width: 0;
     }
+    :host-context(.note-head) {
+      margin-left: auto;
+    }
+    :host-context(.note-head) .file-mode {
+      border: 0;
+      background: transparent;
+      padding: 0;
+    }
+    :host-context(.note-head) button {
+      min-height: 28px;
+      padding: 2px 8px;
+    }
     .file-mode {
       display: flex;
       flex-wrap:wrap;

@@ -148,8 +148,11 @@ for (const mobile of [false, true]) {
     const s = await setup(page, mobile, false, false);
     if (mobile) {
       await page.getByTestId('nav-new').click();
+      await page.getByRole('button', { name: 'Create composable app', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'App: Create a composable personal hub', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'Create composable app', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Your personal hub' })).toBeVisible();
     expect(JSON.parse(s.files.get('Mindspace.app.json')!).version).toBe(2);
     expect(JSON.parse(s.files.get('App/Records.database.json')!).rows).toEqual([]);

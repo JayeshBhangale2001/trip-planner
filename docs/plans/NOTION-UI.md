@@ -157,14 +157,14 @@ One PR each, in order. Each PR rebases onto `main` before merge (another agent i
 
 - Rebuild the desktop sidebar sections in `workspace.component.ts` and restyle `explorer.component.ts`: vault header, Search / Home / Inbox, Favorites, grouped tree, Apps, Settings / Trash.
 - Remove the two tool-icon rows. Graph, mind map, daily note, focus mode, and the installers move into the command list and the Apps "…" menu so they stay reachable.
-- Add the 45 px top bar. Move Read / Visual / Source (`app-file-mode`) and the persistent `.page-tools` strip into the "…" menu. Keep every command those bars invoked.
+- Add the 45 px top bar. Move Read / Visual / Source (`app-file-mode`) into that bar. The persistent Insert button stays visible until N2, because the phone editor and the slash-menu tests share it; the rest of `.page-tools` is hidden. Graph, mind map, focus mode, and the formatting toggle live in "…".
 - Home column when no file tab is active: recents (existing `recentFiles`) and favorites. Single-tab notes hide the tab strip.
 - Inbox panel lists due reminders. Mention and app-notice rows can be empty states until N7 fills them, but the badge counts whatever is already available.
 - Trash panel lists recoverable files using the existing API.
 
 **Acceptance**
 
-- At 1440 and at a width that still uses the desktop shell: the sidebar matches the section order above, the tool-icon rows are gone, and the page body has no Visual/Source strip and no Insert toolbar.
+- At 1440 and at a width that still uses the desktop shell: the sidebar matches the section order above, the tool-icon rows are gone, and Read / Visual / Source sits in the top bar. The Insert button remains at the top of the editor until N2.
 - Search, Home, a favorite, a nested page, Settings, and Trash are keyboard reachable. `Ctrl+Shift+B` still collapses the sidebar. `Ctrl+\` still splits.
 - Existing production browser tests that opened a file, switched Read/Visual/Source, or used the explorer still pass, with selectors updated where the control moved.
 - No MCP file changes. Welcome vault files are not rewritten.

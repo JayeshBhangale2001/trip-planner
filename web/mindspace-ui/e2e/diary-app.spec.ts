@@ -230,8 +230,10 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByTestId('nav-new').click();
       await page.getByRole('button', { name: 'Create fitness diary app', exact: true }).click();
-    } else
-      await page.getByRole('button', { name: 'Create fitness diary app', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'App: Create a fitness diary (Today and Diary)', exact: true }).click();
+    }
     await expect(
       page.getByRole('heading', { name: 'A little progress, every day.' }),
     ).toBeVisible();
