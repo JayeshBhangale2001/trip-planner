@@ -167,11 +167,63 @@ summary:focus-visible,
   height: 28px;
 }
 .sidebar .tree-row {
-  min-height: 30px;
-  padding: 3px 8px;
+  min-height: 28px;
+  padding: 2px 8px;
   font-size: 14px;
   font-weight: 400;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
+.sidebar .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .tree-hover { margin-left: auto; display: none; gap: 2px; }
+.sidebar .tree-row:hover .tree-hover,
+.sidebar .tree-row:focus-within .tree-hover { display: flex; }
+.sidebar .tree-section { font-size: 12px; font-weight: 600; color: var(--muted); padding: 12px 10px 2px; }
+.sidebar .tree-row.is-section { font-weight: 600; }
+.vault-current { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; text-align: left; color: inherit; cursor: pointer; }
+.vault-mark { width: 22px; height: 22px; border-radius: 4px; background: #e07a3d; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.vault-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.vault-label strong { font-size: 14px; }
+.vault-label small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.local-vault { padding: 6px 4px; }
+.notion-nav, .sidebar-foot { display: flex; flex-direction: column; padding: 4px 8px; gap: 1px; }
+.notion-nav button, .sidebar-foot button, .nav-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px;
+  border: 0; background: transparent; color: var(--ink); border-radius: 4px;
+  padding: 0 8px; font: inherit; text-align: left; cursor: pointer;
+}
+.notion-nav button.active, .notion-nav button:hover,
+.sidebar-foot button.active, .sidebar-foot button:hover,
+.nav-row:hover, .nav-row.active { background: var(--hover); }
+.nav-badge { margin-left: auto; background: #e24b4a; color: #fff; border-radius: 99px; min-width: 16px; height: 16px; font-size: 11px; display: grid; place-items: center; padding: 0 4px; }
+.nav-section { padding: 8px 8px 0; }
+.nav-section h2 { margin: 0; padding: 4px 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.notion-sidebar { overflow: hidden; }
+.sidebar-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.sidebar-scroll app-explorer { display: flex; flex-direction: column; min-height: 0; }
+.sidebar-foot { border-top: 1px solid var(--line); margin-top: auto; }
+.explorer-actions { border-bottom: 0; }
+.explorer-actions .tree-new { display: flex; align-items: center; gap: 6px; width: 100%; border-radius: 4px; color: var(--muted); }
+.app-emoji { width: 18px; text-align: center; }
+.notion-board { flex: 1; overflow: auto; padding: 28px 48px 48px; }
+.notion-board h2 { font-size: 14px; margin: 18px 0 8px; }
+.board-title { font-size: 16px; }
+.notion-top { display: flex; align-items: center; min-height: 45px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.note-head { min-height: 45px; position: relative; }
+.note-head .crumbs { flex: 1; min-width: 0; }
+.note-actions { position: relative; display: flex; align-items: center; }
+.page-menu { position: absolute; right: 0; top: 34px; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--menu-shadow); display: grid; min-width: 180px; padding: 4px; }
+.page-menu button { border: 0; background: transparent; text-align: left; padding: 8px 10px; border-radius: 4px; cursor: pointer; color: var(--ink); font: inherit; }
+.page-menu button:hover { background: var(--hover); }
+.panes.is-hidden { display: none; }
+.tabbar.single-tab .tab { display: none; }
+.note-scroll:not(.with-mind) > app-page-style,
+.note-scroll:not(.with-mind) > .editor-toolbar,
+.note-scroll:not(.with-mind) > app-properties,
+.note-scroll:not(.with-mind) > .note-split { width: min(720px, 100%); margin-inline: auto; }
+.page-tools > button:not([data-testid="insert-command"]) { display: none; }
+.page-tools { border-bottom: 0; min-height: 32px; background: transparent; }
 .sidebar .tree-row.active,
 .sidebar .tree-row:hover {
   background: var(--hover);

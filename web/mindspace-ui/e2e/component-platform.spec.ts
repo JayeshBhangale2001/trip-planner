@@ -180,6 +180,8 @@ async function setup(page: Page, mobile: boolean, viewer = false) {
   } else {
     await page.getByPlaceholder('Server token').fill('test');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+    await page.waitForURL(/\/v\//);
+    await page.getByTestId('workspace-nav').waitFor();
   }
   const open = async (path: string) => {
     if (mobile) await page.getByTestId('open-drawer').click();
@@ -242,8 +244,13 @@ for (const mobile of [false, true]) {
     page,
   }) => {
     const f = await setup(page, mobile);
-    if (mobile) await page.getByTestId('nav-new').click();
-    await page.getByRole('button', { name: 'New React component', exact: true }).click();
+    if (mobile) {
+      await page.getByTestId('nav-new').click();
+      await page.getByRole('button', { name: 'New React component', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'React: Create a reusable component', exact: true }).click();
+    }
     const studio = page.locator('app-component-file');
     await expect(studio.getByLabel('JSX source', { exact: true })).toBeVisible();
     const path = [...f.files.keys()].find((p) => p.startsWith('Components/Component'))!;

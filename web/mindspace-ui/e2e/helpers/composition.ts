@@ -378,6 +378,9 @@ export async function setup(
       if (await back.isVisible()) await back.click();
     }
     await heading.waitFor();
+  } else if (!mobile) {
+    await page.waitForURL(/\/v\//);
+    await page.getByTestId('workspace-nav').waitFor();
   }
   return {
     files,

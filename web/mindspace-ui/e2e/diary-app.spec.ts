@@ -109,6 +109,10 @@ async function setup(page: Page, mobile: boolean, viewer = false, installed = tr
   }
   if (installed)
     await page.getByRole('heading', { name: 'A little progress, every day.' }).waitFor();
+  else if (!mobile) {
+    await page.waitForURL(/\/v\//);
+    await page.getByTestId('workspace-nav').waitFor();
+  }
   if (installed)
     await page
       .locator('input[type=date]')
@@ -230,8 +234,10 @@ for (const mobile of [false, true]) {
     if (mobile) {
       await page.getByTestId('nav-new').click();
       await page.getByRole('button', { name: 'Create fitness diary app', exact: true }).click();
-    } else
-      await page.getByRole('button', { name: 'Create fitness diary app', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'App: Create a fitness diary (Today and Diary)', exact: true }).click();
+    }
     await expect(
       page.getByRole('heading', { name: 'A little progress, every day.' }),
     ).toBeVisible();
