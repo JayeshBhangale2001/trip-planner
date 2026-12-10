@@ -126,7 +126,7 @@ interface ToastNote {
           <aside id="workspace-sidebar" class="sidebar notion-sidebar" [style.width.px]="leftWidth()" aria-label="Pages sidebar">
             <header class="side-head">
               @if (vault.kind() === 'server') {
-                <app-vault-switcher [manageTick]="shareTick()" />
+                <app-vault-switcher [manageTick]="shareTick()" [menuTick]="vaultMenuTick()" />
               } @else {
                 <div class="vault-current local-vault">
                   <span class="vault-mark" aria-hidden="true">M</span>
@@ -424,7 +424,7 @@ interface ToastNote {
       </div>
     }
     @if (palette()) {
-      <app-palette [mode]="palette()!" [commands]="commands()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
+      <app-palette [mode]="palette()!" [commands]="commands()" [actions]="quickActions()" [recent]="recentFiles()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
     }
     @if (settingsOpen()) {
       <div class="palette-backdrop" (click)="settingsOpen.set(false)"></div>
@@ -548,6 +548,7 @@ export class WorkspaceComponent {
   protected readonly board = signal<'home' | 'inbox' | 'trash' | null>(null);
   protected readonly pageMenu = signal('');
   protected readonly shareTick = signal(0);
+  protected readonly vaultMenuTick = signal(0);
   protected readonly trashed = signal<{ path: string; originalPath: string; revision: number; publicId?: string }[]>([]);
   protected readonly trashError = signal('');
   protected readonly reminders = inject(RemindersService);
@@ -582,6 +583,16 @@ export class WorkspaceComponent {
     this.vault.texts();
     return listShellApps({ get: (path) => this.vault.text(path) });
   });
+  protected readonly quickActions = computed<PaletteCommand[]>(() => [
+    { id: 'new-page', title: 'New page', run: () => void this.newNote() },
+    ...this.installedApps().map((app) => ({
+      id: `open-${app.id}`,
+      title: `Open ${app.title}`,
+      run: () => this.openInstalled(app)
+    })),
+    { id: 'switch-vault', title: 'Switch vault', run: () => this.vaultMenuTick.update((n) => n + 1) },
+    { id: 'toggle-dark', title: 'Toggle dark mode', run: () => this.theme.update((theme) => theme === 'dark' ? 'light' : 'dark') }
+  ]);
 
   protected readonly searchHits = computed(() => {
     const docs = [...this.vault.texts().entries()]
@@ -860,6 +871,11 @@ export class WorkspaceComponent {
     } else if (key === 'o' && !event.shiftKey) {
       event.preventDefault();
       this.palette.set('switcher');
+    } else if (key === 'k' && !event.shiftKey) {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"], .ProseMirror')) return;
+      event.preventDefault();
+      this.palette.set('search');
     } else if (key === 'p' && !event.shiftKey) {
       event.preventDefault();
       this.palette.set('commands');

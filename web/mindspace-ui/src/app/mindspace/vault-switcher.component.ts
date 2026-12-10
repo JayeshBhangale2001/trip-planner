@@ -172,6 +172,7 @@ import { VaultApi } from './vault-api';
 export class VaultSwitcherComponent {
   readonly managerOnly = input(false);
   readonly manageTick = input(0);
+  readonly menuTick = input(0);
   readonly opened = output<string>();
   protected readonly vault = inject(VaultService);
   private readonly api = new VaultApi(inject(AuthService));
@@ -209,6 +210,10 @@ export class VaultSwitcherComponent {
     effect(() => {
       const tick = this.manageTick();
       if (tick > 0) void this.openManage();
+    });
+    effect(() => {
+      const tick = this.menuTick();
+      if (tick > 0) void this.toggle();
     });
   }
 
