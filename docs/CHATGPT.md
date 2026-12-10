@@ -76,6 +76,10 @@ If OAuth connects but **Refresh tools** fails, successful login alone does not p
 
 After deploying metadata changes, use **Refresh tools** on the existing plugin and inspect the resulting action list. Do not recreate accounts or widen OAuth permissions as a troubleshooting shortcut. Start a new web conversation, select the installed Mindspace entry from the `@` menu for the message, and ask it to call `get_profile` followed by `list_vaults`. If refresh still fails, collect ChatGPT's failing refresh response/error and the corresponding server timestamps; the server cannot inspect ChatGPT's saved action catalog. See OpenAI's [connection testing guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
 
+## Inline cards
+
+Tool results can render as MCP Apps cards inside ChatGPT. Enable them from [MCP Apps](MCP-APPS.md): developer mode, refresh tools, then call a Fitness Pal tool. Hosts that cannot draw a card, including personal Gemini, receive the same result as one line of text.
+
 ## Validation and deployment limits
 
 The implementation was checked with 297 frontend tests, 35 backend tests and a full 63-test Playwright suite plus a final nine-test OAuth pass (including the added saved-server regression) at desktop/phone layouts, including sign-in, consent downgrading, cancellation, connection revocation, unsaved-edit preservation and existing editor/database/canvas regressions. Production build and Capacitor sync pass. Android CI is recorded in the PR.

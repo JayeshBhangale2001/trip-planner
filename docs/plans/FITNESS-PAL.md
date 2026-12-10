@@ -6,6 +6,8 @@ Jayesh's product is a diary he can talk to. He tells ChatGPT "today 100 g paneer
 
 The data stays in native Mindspace databases. The server stays the .NET API and the MCP endpoint. The phone stays the Capacitor APK.
 
+ChatGPT can also show an inline card for each Fitness Pal tool result. The card contract, the one-line text fallback, and how to turn the cards on are in [MCP Apps](../MCP-APPS.md).
+
 ## UI mockups
 
 These are AI-generated concept mockups with synthetic sample data. The build follows their layout, style, and Android feel; it is not pixel-exact. Source files are in [fitness-pal-mockups/](fitness-pal-mockups/).

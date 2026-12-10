@@ -171,8 +171,15 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(142, tools.Length);
+        Assert.Equal(143, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_food");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_exercise");
+        var food = tools.Single(t => t.GetProperty("name").GetString() == "log_food");
+        Assert.Equal("ui://mindspace/fitness/log-food.html", food.GetProperty("_meta").GetProperty("openai/outputTemplate").GetString());
+        Assert.Equal("ui://mindspace/fitness/log-food.mcp-app.html", food.GetProperty("_meta").GetProperty("ui").GetProperty("resourceUri").GetString());
+        var vaults = tools.Single(t => t.GetProperty("name").GetString() == "list_vaults");
+        Assert.Equal("ui://mindspace/result.html", vaults.GetProperty("_meta").GetProperty("openai/outputTemplate").GetString());
+        Assert.Equal("ui://mindspace/result.mcp-app.html", vaults.GetProperty("_meta").GetProperty("ui").GetProperty("resourceUri").GetString());
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "search_foods");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_day_summary");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_explore_app_install");
@@ -546,6 +553,43 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.True((await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("replayed").GetBoolean());
 
     }
+    [Fact]
+    public async Task Widget_resources_and_text_fallback_are_exposed()
+    {
+        using var exchange = await Exchange(await Code());
+        var token = (await exchange.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+        var profile = await Mcp(token, "get_profile");
+        var text = profile.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        Assert.DoesNotContain('\n', text);
+        Assert.DoesNotContain('{', text);
+        Assert.StartsWith("Profile:", text);
+        var listed = await Rpc(token, "resources/list", new { });
+        var resources = listed.GetProperty("result").GetProperty("resources").EnumerateArray().ToArray();
+        var skybridge = resources.Single(resource => resource.GetProperty("uri").GetString() == "ui://mindspace/fitness/log-food.html");
+        var mcpApp = resources.Single(resource => resource.GetProperty("uri").GetString() == "ui://mindspace/fitness/log-food.mcp-app.html");
+        Assert.Equal(WidgetHtml.SkybridgeMime, skybridge.GetProperty("mimeType").GetString());
+        Assert.Equal(WidgetHtml.McpAppMime, mcpApp.GetProperty("mimeType").GetString());
+        var read = await Rpc(token, "resources/read", new { uri = "ui://mindspace/fitness/log-food.html" });
+        var body = read.GetProperty("result").GetProperty("contents")[0];
+        Assert.Equal(WidgetHtml.SkybridgeMime, body.GetProperty("mimeType").GetString());
+        var html = body.GetProperty("text").GetString()!;
+        Assert.Contains("id=\"card\"", html);
+        Assert.DoesNotContain("<script src=", html);
+        Assert.DoesNotContain("cdn", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<JsonElement> Rpc(string token, string method, object parameters)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method, @params = parameters }) };
+        request.Headers.Authorization = new("Bearer", token);
+        request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+        using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var raw = await response.Content.ReadAsStringAsync();
+        var data = raw.Contains("data:") ? raw.Split('\n').First(x => x.StartsWith("data:"))[5..].Trim() : raw;
+        return JsonDocument.Parse(data).RootElement.Clone();
+    }
+
     public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
     private sealed class Identity : HttpMessageHandler
     {
