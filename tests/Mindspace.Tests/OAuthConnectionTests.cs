@@ -569,7 +569,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var mcpApp = resources.Single(resource => resource.GetProperty("uri").GetString() == "ui://mindspace/v2/fitness/log-food.mcp-app.html");
         Assert.Equal(WidgetHtml.SkybridgeMime, skybridge.GetProperty("mimeType").GetString());
         Assert.Equal(WidgetHtml.McpAppMime, mcpApp.GetProperty("mimeType").GetString());
-        Assert.Equal(WidgetHtml.DefaultOrigin, mcpApp.GetProperty("_meta").GetProperty("ui").GetProperty("domain").GetString());
+        Assert.Equal(Issuer, mcpApp.GetProperty("_meta").GetProperty("ui").GetProperty("domain").GetString());
         var read = await Rpc(token, "resources/read", new { uri = "ui://mindspace/v2/fitness/log-food.mcp-app.html" });
         var body = read.GetProperty("result").GetProperty("contents")[0];
         Assert.Equal(WidgetHtml.McpAppMime, body.GetProperty("mimeType").GetString());
