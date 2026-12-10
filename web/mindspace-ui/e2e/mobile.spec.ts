@@ -59,10 +59,41 @@ test.describe('phone layout', () => {
       await page.getByTestId('try-welcome').click();
       await expect(page.getByTestId('mobile-home')).toBeVisible();
       await expect(page.getByTestId('bottom-nav')).toBeVisible();
-      const nav = await page.getByTestId('nav-home').boundingBox();
-      expect(nav?.height ?? 0).toBeGreaterThanOrEqual(48);
+      await expect(page.getByTestId('nav-settings')).toHaveCount(0);
+      await expect(page.getByTestId('fab-new')).toHaveCount(0);
+      for (const id of ['nav-home', 'nav-search', 'nav-inbox', 'nav-new']) {
+        const box = await page.getByTestId(id).boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
       await expect(page.getByTestId('recent-list')).toContainText('Welcome');
+      await expect(page.getByTestId('favourite-list')).toBeVisible();
+      await expect(page.getByTestId('home-tree')).toBeVisible();
+      if (viewport.width === 360) await page.screenshot({ path: '../../docs/screenshots/notion-n4-mobile.png' });
       if (viewport.width === 412) await page.screenshot({ path: 'test-results/screenshots/home.png' });
+
+      // Open Inbox tab and return Home, then open a recent card
+      await page.getByTestId('nav-inbox').click();
+      await expect(page.getByTestId('mobile-inbox')).toBeVisible();
+      await page.getByTestId('nav-home').click();
+      await page.getByTestId('recent-card').filter({ hasText: 'Welcome' }).first().click();
+      await expect(page.getByTestId('mobile-editor')).toBeVisible();
+      await page.getByTestId('nav-home').click();
+      await expect(page.getByTestId('mobile-home')).toBeVisible();
+
+      // Open Settings via drawer now that Settings moved off the bottom bar
+      await page.getByTestId('open-drawer').click();
+      await expect(page.getByTestId('drawer-settings')).toBeVisible();
+      await page.getByTestId('drawer-settings').click();
+      await expect(page.getByTestId('mobile-settings')).toBeVisible();
+      await page.getByTestId('nav-home').click();
+
+      // Create new page via bottom bar New button
+      await page.getByTestId('nav-new').click();
+      await page.getByTestId('new-page-name').fill('N4 Quick Note');
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(page.getByTestId('mobile-editor')).toBeVisible();
+      await expect(page.getByTestId('page-title')).toHaveValue('N4 Quick Note');
+      await page.getByTestId('nav-home').click();
 
       await page.getByTestId('open-drawer').click();
       await expect(page.getByTestId('page-drawer')).toBeVisible();
@@ -107,13 +138,14 @@ test.describe('phone layout', () => {
 });
 
 test('desktop layout uses the workspace sidebar', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.getByTestId('mobile-setup')).toHaveCount(0);
   await expect(page.locator('.welcome h1')).toHaveText('Sign in');
   await page.getByTestId('open-demo').click();
   await expect(page.getByTestId('workspace-nav')).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
+  await page.screenshot({ path: '../../docs/screenshots/notion-n4-desktop.png' });
 });
 
 test('light theme keeps readable text', async ({ page }) => {

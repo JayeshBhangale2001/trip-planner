@@ -18,6 +18,8 @@ import { RemindersComponent } from './reminders.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { listShellApps, type ShellApp } from './lib/shell-apps';
+import { RemindersService } from './reminders.service';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
 import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
@@ -40,7 +42,7 @@ import { DEFAULT_VAULT } from './vault-api';
 import { ServerConfigService } from './server-config.service';
 import { VaultService } from './vault.service';
 
-type Screen = 'setup' | 'home' | 'search' | 'page' | 'graph' | 'mind' | 'settings';
+type Screen = 'setup' | 'home' | 'search' | 'inbox' | 'page' | 'graph' | 'mind' | 'settings';
 
 interface TreeRow {
   node: TreeNode;
@@ -64,9 +66,18 @@ interface TreeRow {
       <div class="mobile-app" [attr.data-screen]="screen()" data-testid="mobile-app">
         <header class="mobile-top">
           <button type="button" class="icon-hit" data-testid="open-drawer" aria-label="Pages" (click)="drawer.set(true)"><app-icon name="menu" /></button>
-          <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">{{ vault.displayName() }}</button>
+          <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">
+            <span class="vault-avatar" aria-hidden="true">{{ vaultInitial() }}</span>
+            <span class="vault-name">{{ vault.displayName() }}</span>
+            <app-icon name="chevron-down" />
+          </button>
           @if (screen() === 'page') {
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
+          } @else if (screen() === 'home') {
+            <button type="button" class="icon-hit inbox-top-btn" aria-label="Inbox" data-testid="home-inbox-btn" (click)="go('inbox')">
+              <app-icon name="mail" />
+              @if (inboxCount()) { <span class="nav-badge">{{ inboxCount() }}</span> }
+            </button>
           }
           @if (vault.kind() === 'server') {
             <app-reminders /><app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
@@ -80,23 +91,99 @@ interface TreeRow {
           @if (screen() === 'home') {
             <section class="home" data-testid="mobile-home">
               <h1>Home</h1>
-              <button type="button" class="search-launch" data-testid="home-search" (click)="go('search')">Search notes</button>
-              <h2>Favourites</h2>
-              <div data-testid="favourite-list">
-                @for (path of bookmarks(); track path) {
-                  <button type="button" class="row" (click)="openPath(path)"><span class="row-title">{{ label(path) }}</span><small>{{ path }}</small></button>
+              <h2>Recents</h2>
+              <div class="recent-scroller" data-testid="recent-list">
+                @for (path of homePages(); track path) {
+                  <button type="button" class="recent-card" data-testid="recent-card" (click)="openPath(path)">
+                    <span class="recent-thumb" [style.background]="coverPaintFor(metaOf(path).cover)">
+                      @if (coverUrlFor(metaOf(path).cover); as src) { <img [src]="src" alt="" /> }
+                    </span>
+                    <span class="recent-meta">
+                      <span class="recent-emoji" aria-hidden="true">{{ metaOf(path).icon || '📄' }}</span>
+                      <span class="recent-title">{{ label(path) }}</span>
+                    </span>
+                  </button>
                 } @empty {
-                  <p class="quiet">No favourites yet. Open a page and tap the star.</p>
+                  <p class="quiet">No recent pages yet.</p>
                 }
               </div>
-              <h2>{{ recents().length ? 'Recent' : 'Pages' }}</h2>
-              <div data-testid="recent-list">
-                @for (path of homePages(); track path) {
-                  <button type="button" class="row" (click)="openPath(path)"><span class="row-title">{{ label(path) }}</span><small>{{ path }}</small></button>
+              <h2>Favorites</h2>
+              <div class="home-list" data-testid="favourite-list">
+                @for (path of bookmarks(); track path) {
+                  <button type="button" class="row home-row" (click)="openPath(path)">
+                    <span class="home-row-head">
+                      <span class="home-emoji" aria-hidden="true">{{ metaOf(path).icon || '📄' }}</span>
+                      <span class="row-title">{{ label(path) }}</span>
+                    </span>
+                    <small>{{ path }}</small>
+                  </button>
                 } @empty {
+                  <p class="quiet">No favorites yet. Open a page and tap the star.</p>
+                }
+              </div>
+              <h2>Pages</h2>
+              <div class="home-tree" data-testid="home-tree">
+                @for (section of homeSections().folders; track section.folder.path) {
+                  <div class="home-section" [attr.data-section]="section.folder.path">
+                    <button type="button" class="home-section-toggle" (click)="toggleHomeSection(section.folder.path)">
+                      <app-icon [name]="isHomeSectionOpen(section.folder.path) ? 'chevron-down' : 'chevron-right'" />
+                      <span>{{ section.folder.name }}</span>
+                    </button>
+                    @if (isHomeSectionOpen(section.folder.path)) {
+                      <div class="home-section-children">
+                        @for (child of section.items; track child.node.path) {
+                          <button type="button" class="row home-child-row" [style.padding-left.px]="16 + child.depth * 14" (click)="child.node.kind === 'folder' ? toggleHomeSection(child.node.path) : openPath(child.node.path)">
+                            <span class="home-row-head">
+                              <span class="home-emoji" aria-hidden="true">{{ child.node.kind === 'folder' ? (isHomeSectionOpen(child.node.path) ? '▾' : '▸') : (metaOf(child.node.path).icon || '📄') }}</span>
+                              <span class="row-title">{{ child.node.kind === 'folder' ? child.node.name : displayPageName(child.node.name) }}</span>
+                            </span>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+                @if (homeSections().rootFiles.length) {
+                  <div class="home-section" data-section="">
+                    @for (node of homeSections().rootFiles; track node.path) {
+                      <button type="button" class="row home-row" (click)="openPath(node.path)">
+                        <span class="home-row-head">
+                          <span class="home-emoji" aria-hidden="true">{{ metaOf(node.path).icon || '📄' }}</span>
+                          <span class="row-title">{{ label(node.path) }}</span>
+                        </span>
+                      </button>
+                    }
+                  </div>
+                }
+                @if (homeSections().folders.length === 0 && homeSections().rootFiles.length === 0) {
                   <p class="quiet">This vault has no notes yet.</p>
                 }
               </div>
+              @if (installedApps().length) {
+                <h2>Apps</h2>
+                <div class="home-list" data-testid="home-apps">
+                  @for (app of installedApps(); track app.id) {
+                    <button type="button" class="row home-row" (click)="openInstalledApp(app)">
+                      <span class="home-row-head">
+                        <span class="home-emoji" aria-hidden="true">{{ app.emoji }}</span>
+                        <span class="row-title">{{ app.title }}</span>
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            </section>
+          } @else if (screen() === 'inbox') {
+            <section class="inbox-screen" data-testid="mobile-inbox">
+              <h1>Inbox</h1>
+              @for (item of dueReminders(); track item.reminder.id) {
+                <button type="button" class="row" (click)="openPath(item.reminder.path)">
+                  <span class="row-title">{{ item.reminder.title }}</span>
+                  <small>{{ item.reminder.path }}</small>
+                </button>
+              } @empty {
+                <p class="quiet">You're all caught up. Due reminders and mentions appear here.</p>
+              }
             </section>
           } @else if (screen() === 'search') {
             <section class="search-screen" data-testid="mobile-search">
@@ -196,12 +283,18 @@ interface TreeRow {
         <nav class="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
           <button type="button" data-testid="nav-home" [class.active]="screen() === 'home'" (click)="go('home')"><app-icon name="home" /><span>Home</span></button>
           <button type="button" data-testid="nav-search" [class.active]="screen() === 'search'" (click)="go('search')"><app-icon name="search" /><span>Search</span></button>
-          <button type="button" data-testid="nav-new" (click)="newSheet.set(true)"><app-icon name="plus" /><span>New</span></button>
-          <button type="button" data-testid="nav-settings" [class.active]="screen() === 'settings'" (click)="go('settings')"><app-icon name="settings" /><span>Settings</span></button>
+          <button type="button" data-testid="nav-inbox" [class.active]="screen() === 'inbox'" (click)="go('inbox')">
+            <span class="nav-icon-wrap">
+              <app-icon name="mail" />
+              @if (inboxCount()) { <span class="nav-badge">{{ inboxCount() }}</span> }
+            </span>
+            <span>Inbox</span>
+          </button>
+          <button type="button" class="nav-new-btn" data-testid="nav-new" (click)="newSheet.set(true)">
+            <span class="nav-new-pill" aria-hidden="true"><app-icon name="add" /></span>
+            <span>New</span>
+          </button>
         </nav>
-        @if ((screen() !== 'page' || !editing()) && !isCanvasPath(path())) {
-          <button type="button" class="fab" data-testid="fab-new" aria-label="New page" (click)="newSheet.set(true)">+</button>
-        }
 
         @if (drawer()) {
           <div class="sheet-backdrop" (click)="drawer.set(false)">
@@ -226,6 +319,12 @@ interface TreeRow {
               } @empty {
                 <p class="quiet">No pages yet.</p>
               }
+              <div class="drawer-footer">
+                <button type="button" class="tree-item" data-testid="drawer-settings" (click)="drawer.set(false); go('settings')">
+                  <app-icon name="settings" />
+                  <span>Settings</span>
+                </button>
+              </div>
             </aside>
           </div>
         }
@@ -382,6 +481,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected diaryAppInstall(){this.newSheet.set(false);void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
+  private readonly reminders = inject(RemindersService);
   protected readonly auth = inject(AuthService);
   protected readonly config = inject(ServerConfigService);
   private readonly router = inject(Router);
@@ -396,6 +496,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly sourceMode = signal(false);
   protected readonly drawer = signal(false);
   protected readonly expanded = signal<Set<string>>(new Set());
+  protected readonly homeCollapsed = signal<Set<string>>(new Set());
   protected readonly query = signal('');
   protected readonly formError = signal('');
   protected readonly bookmarks = signal<string[]>([]);
@@ -446,6 +547,38 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected readonly notePaths = computed(() => this.vault.filePaths().filter((path) => isMarkdownPath(path) && !path.split('/').some((part) => part.startsWith('.'))));
   protected readonly homePages = computed(() => (this.recents().length ? this.recents() : this.notePaths().filter((path) => !path.startsWith('Templates/')).slice(0, 12)));
+  protected readonly dueReminders = this.reminders.due;
+  protected readonly inboxCount = computed(() => this.dueReminders().length);
+  protected readonly installedApps = computed(() => {
+    this.vault.texts();
+    return listShellApps({ get: (p) => this.vault.text(p) });
+  });
+  protected readonly vaultInitial = computed(() => (this.vault.displayName() || 'M').trim().slice(0, 1).toUpperCase() || 'M');
+  protected readonly homeSections = computed(() => {
+    const hidden = (path: string) => path.startsWith('.') || path.split('/').some((part) => part.startsWith('.')) || path.startsWith('Templates/');
+    const tree = buildTree(this.vault.files().filter((file) => !hidden(file.path)));
+    const folders: { folder: TreeNode; items: TreeRow[] }[] = [];
+    const rootFiles: TreeNode[] = [];
+    const collapsed = this.homeCollapsed();
+    const walkChildren = (nodes: TreeNode[], depth: number, out: TreeRow[]) => {
+      for (const node of nodes) {
+        out.push({ node, depth });
+        if (node.kind === 'folder' && !collapsed.has(node.path)) {
+          walkChildren(node.children, depth + 1, out);
+        }
+      }
+    };
+    for (const node of tree) {
+      if (node.kind === 'folder') {
+        const items: TreeRow[] = [];
+        walkChildren(node.children, 0, items);
+        folders.push({ folder: node, items });
+      } else {
+        rootFiles.push(node);
+      }
+    }
+    return { folders, rootFiles };
+  });
   protected readonly hits = computed(() => searchDocuments(this.notePaths().concat(this.vault.filePaths().filter((path) => isCanvasPath(path))).map((path) => ({ path, text: this.vault.text(path) })), this.query()));
   protected readonly folders = computed(() => {
     const set = new Set<string>(['']);
@@ -528,15 +661,51 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     return displayPageName(path) || path;
   }
 
+  protected readonly displayPageName = displayPageName;
+
+  protected metaOf(path: string): { icon: string; cover: string } {
+    if (!isMarkdownPath(path)) return { icon: '', cover: '' };
+    const data = parseFrontmatter(this.vault.text(path)).data;
+    return { icon: textOf(data['icon']), cover: textOf(data['cover']) };
+  }
+
   protected coverPaint(): string {
-    const cover = this.meta().cover;
+    return this.coverPaintFor(this.meta().cover);
+  }
+
+  protected coverPaintFor(cover: string): string {
     return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(cover) ? cover : 'var(--accent-soft)';
   }
 
   protected coverUrl(): string | null {
-    const cover = this.meta().cover;
+    return this.coverUrlFor(this.meta().cover);
+  }
+
+  protected coverUrlFor(cover: string): string | null {
     if (!cover || cover.startsWith('#')) return null;
     return this.vault.urls()[cover] ?? null;
+  }
+
+  protected isHomeSectionOpen(path: string): boolean {
+    return !this.homeCollapsed().has(path);
+  }
+
+  protected toggleHomeSection(path: string): void {
+    this.homeCollapsed.update((set) => {
+      const next = new Set(set);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  protected openInstalledApp(app: ShellApp): void {
+    if (app.id === 'fitness-pal') {
+      const name = this.vault.name();
+      void this.router.navigate(name ? ['/v', name] : ['/'], { queryParams: { fp: 'dashboard' } });
+      return;
+    }
+    if (app.path) this.openPath(app.path);
   }
 
 
@@ -611,7 +780,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     await this.router.navigate(['/']);
   }
 
-  protected go(view: 'home' | 'search' | 'settings' | 'graph' | 'mind'): void {
+  protected go(view: 'home' | 'search' | 'inbox' | 'settings' | 'graph' | 'mind'): void {
     this.editing.set(false);
     if (view === 'home') {
       const name = this.vault.name();
@@ -881,7 +1050,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     if (view !== this.screen()) this.mapPreview.set(null);
     this.focusHeading.set(this.route.snapshot.queryParamMap.get('heading') ?? undefined);
     this.path.set(file);
-    if (view === 'search' || view === 'settings' || view === 'graph') this.screen.set(view);
+    if (view === 'search' || view === 'inbox' || view === 'settings' || view === 'graph') this.screen.set(view);
     else if (view === 'mind') this.screen.set('mind');
     else if (file) this.screen.set('page');
     else this.screen.set('home');

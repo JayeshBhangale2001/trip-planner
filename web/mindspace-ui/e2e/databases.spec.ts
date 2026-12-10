@@ -400,7 +400,7 @@ test('mobile workspace management creates an independent workspace', async ({ pa
   await page.getByTestId('new-vault-name').fill('Travel workspace');
   await page.getByTestId('create-vault').click();
   await expect(page.getByTestId('vault-switcher')).toContainText('Travel workspace');
-  await page.getByTestId('fab-new').click();
+  await page.getByTestId('nav-new').click();
   await page.getByRole('button', { name: 'New database', exact: true }).click();
   await expect(page.getByLabel('Database name')).toHaveValue('Untitled database');
   expect([...f.vaults.get('Travel workspace')!.keys()]).toHaveLength(1);

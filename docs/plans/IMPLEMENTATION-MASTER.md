@@ -292,3 +292,8 @@ Real application builds (AP4) delivered the Gym food composition (#61, `214dd0b`
 ## Notion-style shell (10 Dec 2026)
 
 Jayesh approved a Notion-like navigation pass for the web app and the Android APK. The plan, mockups, and milestone acceptance criteria are in [NOTION-UI.md](NOTION-UI.md). N1 through N7 are one PR each, after that plan. They restyle the Angular shell and the existing Tiptap editor. They do not merge PR #63, do not change MCP tool code, and do not rewrite vault files. Record each milestone here when it merges.
+
+- **N1** (PR #70, `007a502`) — Notion-style web sidebar sections, 45 px top bar, Home/Inbox/Trash boards, Apps list, and page actions overflow menu.
+- **N2** (PR #72, `3deac35`) — Notion page header spacing (`40 px` web / `32 px` phone), grouped slash menu (`Basic blocks`, `Mindspace`, `Media`, `Advanced`), and selection toolbar.
+- **N3** (PR #73, `9a29232`) — `Ctrl+K` / `Ctrl+P` two-pane command palette with live note preview and workspace actions.
+- **N4** (`feat/notion-n4`) — Mobile Home (`Recents` scroller cards, `Favorites`, top-level folder grouped `Pages` tree, `Apps`), `Inbox` view with count badge, 4-item bottom bar (`Home / Search / Inbox / New`), drawer `Settings` entry, and removal of bottom-bar Settings + floating FAB.
