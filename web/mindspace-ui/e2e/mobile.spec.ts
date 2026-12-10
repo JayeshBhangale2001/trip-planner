@@ -71,11 +71,28 @@ test.describe('phone layout', () => {
       if (viewport.width === 360) await page.screenshot({ path: '../../docs/screenshots/notion-n4-mobile.png' });
       if (viewport.width === 412) await page.screenshot({ path: 'test-results/screenshots/home.png' });
 
-      // Open Inbox tab and return Home, then open a recent card
+      // Search screen: filter chips and recent searches (N5)
+      await page.getByTestId('nav-search').click();
+      await expect(page.getByTestId('mobile-search')).toBeVisible();
+      await expect(page.getByTestId('search-chips')).toContainText('All');
+      await expect(page.getByTestId('search-chips')).toContainText('Pages');
+      await expect(page.getByTestId('search-chips')).toContainText('Apps');
+      await page.getByRole('tab', { name: 'Connected', exact: true }).click();
+      await page.getByTestId('mobile-search-input').fill('Places');
+      if (viewport.width === 360) await page.screenshot({ path: '../../docs/screenshots/notion-n5-search-mobile.png' });
+      await page.getByTestId('mobile-search').getByRole('button', { name: /Start here/i }).first().click();
+      await expect(page.getByTestId('page-crumb')).toContainText('Connected');
+      // In-app back button pops history back to Search before Home
+      await page.getByTestId('page-back').click();
+      await expect(page.getByTestId('mobile-search')).toBeVisible();
+      await expect(page.getByTestId('recent-searches')).toContainText('Places');
+      await page.getByTestId('nav-home').click();
+
+      // Open Inbox tab and return Home, then open a recent card (Start here)
       await page.getByTestId('nav-inbox').click();
       await expect(page.getByTestId('mobile-inbox')).toBeVisible();
       await page.getByTestId('nav-home').click();
-      await page.getByTestId('recent-card').filter({ hasText: 'Welcome' }).first().click();
+      await page.getByTestId('recent-card').filter({ hasText: 'Start here' }).first().click();
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
       await page.getByTestId('nav-home').click();
       await expect(page.getByTestId('mobile-home')).toBeVisible();
@@ -93,18 +110,37 @@ test.describe('phone layout', () => {
       await page.getByRole('button', { name: 'Create', exact: true }).click();
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
       await expect(page.getByTestId('page-title')).toHaveValue('N4 Quick Note');
+      await page.getByTestId('done-editing').click();
       await page.getByTestId('nav-home').click();
 
       await page.getByTestId('open-drawer').click();
       await expect(page.getByTestId('page-drawer')).toBeVisible();
+      await expect(page.getByTestId('drawer-compose')).toBeVisible();
       const tree = await page.getByTestId('tree-item').first().boundingBox();
       expect(tree?.height ?? 0).toBeGreaterThanOrEqual(48);
-      if (viewport.width === 360) await page.screenshot({ path: 'test-results/screenshots/drawer.png' });
+      if (viewport.width === 360) {
+        await page.screenshot({ path: 'test-results/screenshots/drawer.png' });
+        await page.screenshot({ path: '../../docs/screenshots/notion-n5-drawer-mobile.png' });
+      }
       await page.locator('[data-testid="tree-item"][data-path="Welcome.md"]').click();
       await expect(page.getByTestId('mobile-editor')).toBeVisible();
       await expect(page.getByTestId('page-title')).toHaveValue('Welcome');
+      // Read mode hides keyboard toolbar
+      await expect(page.getByTestId('keyboard-toolbar')).toHaveCount(0);
       await page.getByTestId('file-mode-edit').click();
       await expect(page.getByTestId('visual-editor')).toBeVisible();
+      // Visual editing shows keyboard formatting toolbar and hides bottom bar (N5)
+      await expect(page.getByTestId('keyboard-toolbar')).toBeVisible();
+      await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
+      await page.getByTestId('kb-bold').click();
+      await page.getByTestId('kb-list').click();
+      await page.getByTestId('kb-undo').click();
+      if (viewport.width === 360) await page.screenshot({ path: '../../docs/screenshots/notion-n5-mobile.png' });
+      // Source mode hides keyboard toolbar (N5)
+      await page.getByRole('button', { name: 'Source', exact: true }).click();
+      await expect(page.getByTestId('keyboard-toolbar')).toHaveCount(0);
+      await page.getByTestId('file-mode-edit').click();
+      await expect(page.getByTestId('keyboard-toolbar')).toBeVisible();
       await page.getByTestId('visual-editor').focus();
       await page.keyboard.press('Control+End');
       await page.keyboard.press('Enter');
@@ -146,6 +182,7 @@ test('desktop layout uses the workspace sidebar', async ({ page }) => {
   await expect(page.getByTestId('workspace-nav')).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
   await page.screenshot({ path: '../../docs/screenshots/notion-n4-desktop.png' });
+  await page.screenshot({ path: '../../docs/screenshots/notion-n5-desktop.png' });
 });
 
 test('light theme keeps readable text', async ({ page }) => {

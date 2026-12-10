@@ -654,7 +654,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.menuHeight.set(Math.max(0, openAbove ? above : below));
     this.menuLeft.set(Math.max(inset, Math.min(rect.left, window.innerWidth - 340 - inset)));
   }
-  protected showInsert(): void {
+  showInsert(): void {
     this.positionMenu();
     this.remember();
     this.slashRange = null;
