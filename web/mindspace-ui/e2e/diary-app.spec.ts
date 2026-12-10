@@ -109,6 +109,10 @@ async function setup(page: Page, mobile: boolean, viewer = false, installed = tr
   }
   if (installed)
     await page.getByRole('heading', { name: 'A little progress, every day.' }).waitFor();
+  else if (!mobile) {
+    await page.waitForURL(/\/v\//);
+    await page.getByTestId('workspace-nav').waitFor();
+  }
   if (installed)
     await page
       .locator('input[type=date]')

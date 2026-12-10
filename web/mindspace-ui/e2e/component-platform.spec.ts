@@ -180,6 +180,8 @@ async function setup(page: Page, mobile: boolean, viewer = false) {
   } else {
     await page.getByPlaceholder('Server token').fill('test');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
+    await page.waitForURL(/\/v\//);
+    await page.getByTestId('workspace-nav').waitFor();
   }
   const open = async (path: string) => {
     if (mobile) await page.getByTestId('open-drawer').click();
