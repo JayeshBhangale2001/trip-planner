@@ -848,6 +848,9 @@ export function resolveAndPrepareLogFood(
     status: 'clear' | 'ambiguous' | 'unresolved' | 'error';
     text: string;
     message?: string;
+    quantity?: number;
+    unit?: string;
+    meal?: string;
     candidates?: { id: string; name: string; brand: string | null; kcal_per_100g: number }[];
     entry?: DiaryRow;
   }[] = [];
@@ -941,6 +944,9 @@ export function resolveAndPrepareLogFood(
           index: i,
           status: 'ambiguous',
           text: labelText,
+          quantity: qty,
+          unit: (item.unit ?? '').trim().toLowerCase(),
+          meal,
           candidates: match.candidates.map((c) => ({
             id: c.id,
             name: c.name,
@@ -1026,6 +1032,9 @@ export function resolveAndPrepareLogFood(
             ? {
                 text: r.text,
                 status: 'ambiguous' as const,
+                quantity: r.quantity,
+                unit: r.unit,
+                meal: r.meal,
                 candidates: r.candidates!,
               }
             : {

@@ -128,7 +128,9 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
 
         var node = JsonNode.Parse(payloadJson)!.AsObject();
         node["replayed"] = replayed;
-        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
+        if (node["status"]?.GetValue<string>() == "logged")
+            node["today"] = JsonNode.Parse((await GetDaySummary(date, vault, cancellationToken)).GetRawText());
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
     }
 
     [McpServerTool(Name = "update_diary_entry", Destructive = true, UseStructuredContent = true)]
@@ -250,7 +252,8 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
 
         var node = JsonNode.Parse(payloadJson)!.AsObject();
         node["replayed"] = replayed;
-        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
+        node["points"] = await WeightPoints(vault, cancellationToken);
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
     }
 
     [McpServerTool(Name = "log_water", Destructive = true, UseStructuredContent = true)]
@@ -279,7 +282,41 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
 
         var node = JsonNode.Parse(payloadJson)!.AsObject();
         node["replayed"] = replayed;
-        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
+        var day = await GetDaySummary(date, vault, cancellationToken);
+        node["waterMl"] = day.TryGetProperty("waterMl", out var waterMl) ? waterMl.GetDouble() : node["ml"]?.GetValue<double>() ?? 0d;
+        node["waterGoalMl"] = 2000;
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
+    }
+
+    [McpServerTool(Name = "log_exercise", Destructive = true, UseStructuredContent = true)]
+    [Description("Log an exercise row (name, minutes, optional calories) for the required YYYY-MM-DD user's local date (Asia/Kolkata). Exercise calories are not added back to the food budget. Pass vault: Fitness.")]
+    public async Task<JsonElement> LogExercise(string idempotency_key, string date, string name, double minutes, double? calories = null, string? vault = null, CancellationToken cancellationToken = default)
+    {
+        RequireDate(date);
+        var reqJson = JsonSerializer.Serialize(new { op = "log_exercise", vault = vault ?? "", date, name, minutes, calories });
+        var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
+            vault,
+            idempotency_key,
+            reqJson,
+            async () =>
+            {
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Exercise.database.json"], cancellationToken);
+                var op = DataEngine.Run("fitnessLogExercise", new
+                {
+                    files = ToPayloadFiles(files),
+                    revision = revisions.GetValueOrDefault("Fitness/Exercise.database.json"),
+                    input = new { date, name, minutes, calories },
+                    now = DateTimeOffset.UtcNow.ToString("O"),
+                }).Deserialize<CommandOperation>(McpJson.Serializer)!;
+                return ([op], JsonSerializer.Serialize(new { status = "logged", date, name, minutes, calories, idempotency_key }));
+            },
+            cancellationToken);
+
+        var node = JsonNode.Parse(payloadJson)!.AsObject();
+        node["replayed"] = replayed;
+        var day = await GetDaySummary(date, vault, cancellationToken);
+        if (day.TryGetProperty("exercise", out var exercise)) node["exercise"] = JsonNode.Parse(exercise.GetRawText());
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
     }
 
     [McpServerTool(Name = "create_custom_food", Destructive = true, UseStructuredContent = true)]
@@ -348,13 +385,33 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
 
         var node = JsonNode.Parse(payloadJson)!.AsObject();
         node["replayed"] = replayed;
-        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
+        if (node["status"]?.GetValue<string>() == "logged")
+            node["today"] = JsonNode.Parse((await GetDaySummary(date, vault, cancellationToken)).GetRawText());
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
     }
 
     [McpServerTool(Name = "undo_last_fitness_write", Destructive = true, UseStructuredContent = true)]
     [Description("Undo a previous Fitness Pal write using its idempotency_key. Blocked if a newer edit modified the target file. Pass vault: Fitness.")]
     public Task<CommandResult> UndoLastWrite(string idempotency_key, string? vault = null, CancellationToken cancellationToken = default)
         => commands.Undo(vault, idempotency_key, cancellationToken);
+
+    private async Task<JsonArray> WeightPoints(string? vault, CancellationToken cancellationToken)
+    {
+        var (files, _, _) = await ReadFilesAsync(vault, ["Fitness/Weight.database.json"], cancellationToken);
+        var points = new JsonArray();
+        var text = files.GetValueOrDefault("Fitness/Weight.database.json");
+        if (string.IsNullOrWhiteSpace(text)) return points;
+        foreach (var row in JsonNode.Parse(text)?["rows"]?.AsArray() ?? [])
+        {
+            var values = row?["values"];
+            points.Add(new JsonObject
+            {
+                ["date"] = values?["date"]?.GetValue<string>(),
+                ["kg"] = values?["kg"]?.GetValue<double>() ?? 0
+            });
+        }
+        return points;
+    }
 
     private static void RequireDate(string date)
     {

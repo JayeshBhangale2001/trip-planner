@@ -54,6 +54,12 @@ public static class McpJson
                     options.UseStructuredContent = true;
                     options.OutputSchema = ProfileOutputSchema;
                 }
+                var toolName = attribute.Name ?? captured.Name;
+                options.Meta["openai/outputTemplate"] = WidgetText.SkybridgeUri(toolName);
+                options.Meta["ui"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["resourceUri"] = WidgetText.McpAppUri(toolName)
+                };
                 return new ObjectResultTool(McpServerTool.Create(
                     captured,
                     (RequestContext<CallToolRequestParams> context) =>
@@ -62,6 +68,8 @@ public static class McpJson
             });
         }
 
+        McpAppResources.Add(builder);
+        builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<McpServerOptions>, McpUiServerCapability>();
         return builder;
     }
 

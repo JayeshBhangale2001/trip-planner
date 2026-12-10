@@ -210,6 +210,20 @@ public sealed class FitnessPalTests
         Assert.False(usda.GetProperty("available").GetBoolean());
     }
 
+    [Fact]
+    public async Task Exercise_log_is_separate_from_the_food_budget()
+    {
+        await using var t = await TestVault.Open();
+        var tools = new FitnessPalTools(t.Vault, new CommandService(t.Db));
+        await tools.Init("fp-ex-init");
+        var logged = await tools.LogExercise("fp-ex-walk", "2026-12-07", "Walk", 30, 120);
+        Assert.Equal("logged", logged.GetProperty("status").GetString());
+        Assert.Equal("Walk", logged.GetProperty("name").GetString());
+        var summary = await tools.GetDaySummary("2026-12-07");
+        Assert.Equal(120, summary.GetProperty("exerciseCalories").GetDouble());
+        Assert.Equal(0, summary.GetProperty("totals").GetProperty("calories").GetDouble());
+    }
+
     private sealed class StubNutritionHandler : HttpMessageHandler
     {
         public int CallCount { get; private set; }
