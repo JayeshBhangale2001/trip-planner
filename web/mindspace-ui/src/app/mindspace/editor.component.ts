@@ -88,6 +88,12 @@ export class EditorComponent {
         ({ list: 'bullet', link: 'page' } as Record<string, string>)[kind] ?? kind,
       );
   }
+  undo(): void {
+    if (!this.source()) this.visual()?.executeId('undo');
+  }
+  openSlash(): void {
+    if (!this.source()) this.visual()?.showInsert();
+  }
   applySlash(insert: string, from: number): void {
     this.source() ? this.raw()?.applySlash(insert, from) : this.visual()?.insertMarkdown(insert);
   }
