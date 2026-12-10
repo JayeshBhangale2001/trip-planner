@@ -25,6 +25,9 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
   var root = document.getElementById("card");
   var rpcId = 1;
   var pending = {};
+  var hostReady = false;
+  var lastWidth = 0;
+  var lastHeight = 0;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -49,6 +52,21 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
   }
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", themeOf(theme));
+  }
+  function notify(method, params) {
+    try { window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params || {} }, "*"); }
+    catch (ignore) {}
+  }
+  function sendSizeChanged() {
+    if (!hostReady || !root) return;
+    var rect = root.getBoundingClientRect ? root.getBoundingClientRect() : { width: 0, height: 0 };
+    var width = Math.ceil(rect.width || root.scrollWidth || document.documentElement.scrollWidth || 0);
+    var height = Math.ceil(rect.height || root.scrollHeight || (document.body && document.body.scrollHeight) || 0);
+    if (!width && !height) return;
+    if (width === lastWidth && height === lastHeight) return;
+    lastWidth = width;
+    lastHeight = height;
+    notify("ui/notifications/size-changed", { width: width, height: height });
   }
   function request(method, params) {
     return new Promise(function (resolve) {
@@ -312,12 +330,18 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
     });
     return rows;
   }
-  function renderGeneric(data) {
-    var payload = data && data.result && Object.keys(data).length === 1 ? data.result : data;
-    var status = payload && payload.status;
+  function unwrapResult(data) {
+    if (data && typeof data === "object" && !Array.isArray(data) && Object.prototype.hasOwnProperty.call(data, "result") && Object.keys(data).length === 1) {
+      return data.result;
+    }
+    return data;
+  }
+  function renderGeneric(payload) {
+    var status = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.status : null;
     root.appendChild(el("p", "kicker", "Mindspace"));
     root.appendChild(el("h1", null, status ? String(status) : "Result"));
     if (Array.isArray(payload)) root.appendChild(el("p", "muted", payload.length + " items"));
+    else if (payload != null && typeof payload !== "object") root.appendChild(el("p", "muted", String(payload)));
     else fieldsOf(payload).forEach(function (pair) {
       var row = el("div", "food");
       row.appendChild(el("span", null, pair[0]));
@@ -329,7 +353,8 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
 
   function paint(data) {
     root.replaceChildren();
-    data = data || {};
+    data = unwrapResult(data);
+    if (data == null) data = {};
     if (KIND === "log-food" || KIND === "recipe") {
       if (data.status === "needs_input" || data.status === "ambiguous") renderChoose(data);
       else renderLogged(data, KIND === "recipe" ? "Recipe" : "Logged");
@@ -348,6 +373,7 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
     var status = el("p", "note");
     status.id = "note";
     root.appendChild(status);
+    sendSizeChanged();
   }
 
   var samples = {
@@ -371,18 +397,37 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
   function dataFromHost(message) {
     if (!message) return null;
     var params = message.params || message.result || message;
-    if (params.structuredContent) return params.structuredContent;
-    if (params.toolResult && params.toolResult.structuredContent) return params.toolResult.structuredContent;
-    if (params.content && params.structuredContent) return params.structuredContent;
+    if (params.structuredContent != null) return params.structuredContent;
+    if (params.toolResult && params.toolResult.structuredContent != null) return params.toolResult.structuredContent;
+    if (params.toolOutput != null) return params.toolOutput;
+    if (params.result && params.result.structuredContent != null) return params.result.structuredContent;
     return null;
   }
+  function readOpenAiGlobals(event) {
+    var globals = event && event.detail && event.detail.globals;
+    if (globals) {
+      if (globals.theme) applyTheme(globals.theme);
+      if (globals.toolOutput != null) return globals.toolOutput;
+      if (globals.structuredContent != null) return globals.structuredContent;
+    }
+    if (window.openai) {
+      if (window.openai.theme || (window.openai.hostContext && window.openai.hostContext.theme)) applyTheme();
+      if (window.openai.toolOutput != null) return window.openai.toolOutput;
+      if (window.openai.structuredContent != null) return window.openai.structuredContent;
+    }
+    return null;
+  }
+  window.addEventListener("openai:set_globals", function (event) {
+    var next = readOpenAiGlobals(event);
+    if (next != null) paint(next);
+  });
   window.addEventListener("message", function (event) {
     var msg = event.data;
     if (!msg || msg.jsonrpc !== "2.0") return;
     if (msg.id && pending[msg.id]) { pending[msg.id](msg); delete pending[msg.id]; return; }
     if (msg.method === "ui/notifications/tool-result") {
       var next = dataFromHost(msg);
-      if (next) paint(next);
+      if (next != null) paint(next);
     }
     if (msg.method === "ui/notifications/host-context-changed") applyTheme(msg.params && (msg.params.theme || msg.params.colorScheme));
   });
@@ -393,15 +438,28 @@ button.ghost{background:transparent;color:var(--blue);border:1px solid var(--blu
   var initial = null;
   if (sample === "1" || sample === "true") initial = samples[KIND];
   else if (sample) initial = samples[sample] || samples[KIND];
-  else if (window.openai) initial = window.openai.toolOutput || window.openai.structuredContent || null;
-  if (initial) paint(initial);
+  else initial = readOpenAiGlobals(null);
+  if (initial != null) paint(initial);
   if (!sample) {
-    request("ui/initialize", { appInfo: { name: "mindspace", version: "1.0.0" }, appCapabilities: {} }).then(function (reply) {
-      var result = reply && reply.result;
-      if (!result) return;
+    try {
+      if (typeof ResizeObserver === "function" && root) {
+        var observer = new ResizeObserver(function () { sendSizeChanged(); });
+        observer.observe(root);
+      }
+    } catch (ignore) {}
+    request("ui/initialize", {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "mindspace", version: "1.0.0" },
+      appCapabilities: {}
+    }).then(function (reply) {
+      if (!reply || reply.error || !reply.result) return;
+      var result = reply.result;
       applyTheme(result.hostContext && (result.hostContext.theme || result.hostContext.colorScheme));
+      hostReady = true;
+      notify("ui/notifications/initialized", {});
+      sendSizeChanged();
       var payload = dataFromHost(result) || (result.toolResult && result.toolResult.structuredContent);
-      if (payload) paint(payload);
+      if (payload != null) paint(payload);
     });
   }
   try {

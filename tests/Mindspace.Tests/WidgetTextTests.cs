@@ -44,6 +44,11 @@ public sealed class WidgetTextTests
             Assert.StartsWith("<!doctype html>", html);
             Assert.Contains("id=\"card\"", html);
             Assert.Contains("ui/initialize", html);
+            Assert.Contains("2026-01-26", html);
+            Assert.Contains("ui/notifications/initialized", html);
+            Assert.Contains("ui/notifications/size-changed", html);
+            Assert.Contains("ResizeObserver", html);
+            Assert.Contains("openai:set_globals", html);
             Assert.Contains("window.openai", html);
             Assert.DoesNotContain("<script src=", html);
             Assert.DoesNotContain("<link ", html);
@@ -51,6 +56,8 @@ public sealed class WidgetTextTests
             Assert.DoesNotContain("unpkg", html, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("googleapis", html, StringComparison.OrdinalIgnoreCase);
         }
+        Assert.Equal("ui://mindspace/v2/fitness/log-food.mcp-app.html", WidgetText.McpAppUri("log_food"));
+        Assert.Equal("ui://mindspace/v2/result.mcp-app.html", WidgetText.McpAppUri("list_vaults"));
         Assert.Contains("undo_last_fitness_write", WidgetHtml.Document("log-food"));
         Assert.Contains("Open in Mindspace", WidgetHtml.Document("generic"));
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/mcp-widgets/html"));
