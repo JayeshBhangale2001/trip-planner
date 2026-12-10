@@ -55,10 +55,11 @@ public static class McpJson
                     options.OutputSchema = ProfileOutputSchema;
                 }
                 var toolName = attribute.Name ?? captured.Name;
-                options.Meta["openai/outputTemplate"] = WidgetText.SkybridgeUri(toolName);
+                var cardUri = WidgetText.McpAppUri(toolName);
+                options.Meta["openai/outputTemplate"] = cardUri;
                 options.Meta["ui"] = new System.Text.Json.Nodes.JsonObject
                 {
-                    ["resourceUri"] = WidgetText.McpAppUri(toolName)
+                    ["resourceUri"] = cardUri
                 };
                 return new ObjectResultTool(McpServerTool.Create(
                     captured,

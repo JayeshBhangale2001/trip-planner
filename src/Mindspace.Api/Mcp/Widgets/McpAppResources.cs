@@ -13,8 +13,8 @@ public static class McpAppResources
     {
         foreach (var kind in WidgetHtml.Kinds)
         {
-            Register(builder, kind, WidgetHtml.SkybridgeMime, SkybridgeUri(kind));
-            Register(builder, kind, WidgetHtml.McpAppMime, McpAppUri(kind));
+            Register(builder, kind, WidgetHtml.SkybridgeMime, WidgetText.SkybridgeUriForKind(kind));
+            Register(builder, kind, WidgetHtml.McpAppMime, WidgetText.McpAppUriForKind(kind));
         }
     }
 
@@ -36,19 +36,15 @@ public static class McpAppResources
                     MimeType = mime,
                     Meta = new JsonObject
                     {
-                        ["ui"] = new JsonObject { ["prefersBorder"] = true }
+                        ["ui"] = new JsonObject
+                        {
+                            ["prefersBorder"] = true,
+                            ["domain"] = origin
+                        }
                     }
                 });
         });
     }
-
-    private static string SkybridgeUri(string kind) => kind == "generic"
-        ? "ui://mindspace/result.html"
-        : "ui://mindspace/fitness/" + kind + ".html";
-
-    private static string McpAppUri(string kind) => kind == "generic"
-        ? "ui://mindspace/result.mcp-app.html"
-        : "ui://mindspace/fitness/" + kind + ".mcp-app.html";
 }
 
 /// <summary>Advertise the MCP Apps extension so Claude and Gemini Enterprise can request the cards.</summary>

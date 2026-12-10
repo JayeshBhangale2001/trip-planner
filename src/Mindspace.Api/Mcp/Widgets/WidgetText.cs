@@ -47,13 +47,17 @@ public static class WidgetText
         _ => "generic"
     };
 
-    public static string SkybridgeUri(string tool) => KindFor(tool) == "generic"
+    public static string SkybridgeUriForKind(string kind) => kind == "generic"
         ? "ui://mindspace/result.html"
-        : "ui://mindspace/fitness/" + KindFor(tool) + ".html";
+        : "ui://mindspace/fitness/" + kind + ".html";
 
-    public static string McpAppUri(string tool) => KindFor(tool) == "generic"
-        ? "ui://mindspace/result.mcp-app.html"
-        : "ui://mindspace/fitness/" + KindFor(tool) + ".mcp-app.html";
+    public static string McpAppUriForKind(string kind) => kind == "generic"
+        ? "ui://mindspace/v2/result.mcp-app.html"
+        : "ui://mindspace/v2/fitness/" + kind + ".mcp-app.html";
+
+    public static string SkybridgeUri(string tool) => SkybridgeUriForKind(KindFor(tool));
+
+    public static string McpAppUri(string tool) => McpAppUriForKind(KindFor(tool));
 
     private static string FoodLine(string tool, JsonElement payload)
     {
