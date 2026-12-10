@@ -1,6 +1,6 @@
 # Mindspace implementation master plan
 
-Single source of truth for implementation progress. Updated 26 November 2026. PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
+Single source of truth for implementation progress. Updated 26 November 2026. The Notion-style shell plan (N1–N7, not started in that document's PR) is [NOTION-UI.md](NOTION-UI.md). PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
 
 ## Product direction — additive low-code component platform
 
@@ -286,3 +286,7 @@ The three slices after rows are merged. Each main workflow passed checks and the
 - PR #59 (`fa951c2`) — multiple apps per vault, with switching, write-limited apps, and a read-only embed. Workflow [46353149605](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46353149605).
 
 Real application builds (AP4) delivered the Gym food composition (#61, `214dd0b`) and the Explore World composition (#62, `119ca02`). The owner paused further composition work on 6 Dec 2026. The next product plan is [FITNESS-PAL.md](FITNESS-PAL.md): a dedicated diary app, not another composed Gym screen. Study templates and AP5 hardening stay parked. Full executable JSX stays gated on capability isolation.
+
+## Notion-style shell (10 Dec 2026)
+
+Jayesh approved a Notion-like navigation pass for the web app and the Android APK. The plan, mockups, and milestone acceptance criteria are in [NOTION-UI.md](NOTION-UI.md). N1 through N7 are one PR each, after that plan. They restyle the Angular shell and the existing Tiptap editor. They do not merge PR #63, do not change MCP tool code, and do not rewrite vault files. Record each milestone here when it merges.
