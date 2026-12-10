@@ -163,8 +163,10 @@ public static class FitnessEndpoints
             try
             {
                 var client = factory.CreateClient("fitness-nutrition");
-                var url = $"https://api.nal.usda.gov/fdc/v1/foods/search?api_key={Uri.EscapeDataString(apiKey)}&query={Uri.EscapeDataString(q)}&pageSize=10";
-                using var resp = await client.GetAsync(url, ct);
+                var url = $"https://api.nal.usda.gov/fdc/v1/foods/search?query={Uri.EscapeDataString(q)}&pageSize=10";
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
+                using var resp = await client.SendAsync(req, ct);
                 if (!resp.IsSuccessStatusCode)
                 {
                     return Results.Ok(new { available = true, results = Array.Empty<object>() });

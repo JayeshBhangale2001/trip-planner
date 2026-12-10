@@ -17,16 +17,26 @@ import { VaultService } from '../mindspace/vault.service';
 import { FitnessPalService } from './fitness-pal.service';
 import type { FitnessTab, ThemeChoice } from './fitness-pal.react';
 
-const FP_THEME_KEY = 'mindspace-fitness-pal-theme';
+const THEME_KEY = 'mindspace-theme';
+
+function systemScheme(): 'light' | 'dark' {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+}
 
 function readThemeChoice(): ThemeChoice {
   try {
-    const v = localStorage.getItem(FP_THEME_KEY);
+    const v = localStorage.getItem(THEME_KEY);
     if (v === 'light' || v === 'dark' || v === 'system') return v;
   } catch {
     /* ignore storage errors */
   }
   return 'system';
+}
+
+function resolveDocumentTheme(choice: ThemeChoice): 'light' | 'dark' {
+  return choice === 'system' ? systemScheme() : choice;
 }
 
 @Component({
@@ -89,7 +99,9 @@ export class FitnessPalComponent {
     }
     if (typeof window !== 'undefined') {
       this.onlineHandler = () => {
-        void this.fp.flushOfflineQueue().catch(() => {});
+        void this.fp.flushOfflineQueue().catch((e) => {
+          this.fp.error.set(e instanceof Error ? e.message : 'Failed to sync offline queue.');
+        });
       };
       window.addEventListener('online', this.onlineHandler);
     }
@@ -236,9 +248,14 @@ export class FitnessPalComponent {
           onThemeChoice: (choice) => {
             this.themeChoice.set(choice);
             try {
-              localStorage.setItem(FP_THEME_KEY, choice);
+              localStorage.setItem(THEME_KEY, choice);
             } catch {
               /* ignore storage errors */
+            }
+            if (typeof document !== 'undefined') {
+              const resolved = resolveDocumentTheme(choice);
+              document.documentElement.dataset['theme'] = resolved;
+              document.documentElement.style.colorScheme = resolved;
             }
           },
           onOpenVaultFiles: this.openVaultFiles,

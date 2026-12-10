@@ -265,9 +265,11 @@ The owner approved an application experience rather than another static gym dash
 
 F1 local validation passed: 527 frontend tests, 137 backend tests, production build, diagram converter and all 118 production-browser scenarios (including 12 new desktop/360×800 diary flows). Android CI is recorded on the PR for its final head. It does not claim durable offline form drafts, indexed large-history queries, workouts, charts, water logging or an external food catalog.
 
-## Fitness Pal — next product plan (6 Dec 2026)
+## Fitness Pal — status (10 Dec 2026)
 
-The owner wants a MyFitnessPal-style Android app, with ChatGPT logging food through MCP. That plan is [FITNESS-PAL.md](FITNESS-PAL.md). It replaces F2–F5 and the composed Gym app (#61) as the fitness product. Those screens stay in the repo until a later, reversible hide. The Explore app (#62) is not the fitness product and is not deleted by this plan. No fitness code is in the plan PR. Real logging waits on a move off the free Render Postgres (`mindspace-db`), which expires 13 Dec 2026.
+The owner wants a MyFitnessPal-style Android app, with ChatGPT logging food through MCP. That plan is [FITNESS-PAL.md](FITNESS-PAL.md). It replaces F2–F5 and the composed Gym app (#61) as the fitness product. Those screens stay in the repo until a later, reversible hide. The Explore app (#62) is not the fitness product and is not deleted by this plan.
+
+FP1–FP5 landed in PR #67 (`ce2c89f`), MCP App inline cards in PR #68 (`620c3f4`), and the follow-up Fitness Pal review fixes PR addresses USDA header authentication, duplicate serving labels, snackbar Undo, shared Mindspace theming, Diary equation operators, and `360x800` clearance. Remaining open milestones: N4–N7 in [NOTION-UI.md](NOTION-UI.md), and moving off the free Render Postgres (`mindspace-db`) before 13 Dec 2026.
 
 ## Generic application platform — active direction
 
