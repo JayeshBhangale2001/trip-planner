@@ -38,6 +38,8 @@ import { type MindActivation } from './lib/mindmap';
 import { searchDocuments } from './lib/search';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
+import { PlatformService } from './platform.service';
+import { parseThemeChoice, resolveTheme, type ResolvedTheme, type ThemeChoice } from './lib/theme';
 import { DEFAULT_VAULT } from './vault-api';
 import { ServerConfigService } from './server-config.service';
 import { VaultService } from './vault.service';
@@ -244,8 +246,9 @@ interface TreeRow {
               <h1>Settings</h1>
               <h2>Appearance</h2>
               <div class="theme-row">
-                <button type="button" [class.active]="theme() === 'dark'" (click)="setTheme('dark')">Dark</button>
-                <button type="button" [class.active]="theme() === 'light'" (click)="setTheme('light')">Light</button>
+                <button type="button" [class.active]="themeChoice() === 'system'" (click)="setTheme('system')">System</button>
+                <button type="button" [class.active]="themeChoice() === 'dark'" (click)="setTheme('dark')">Dark</button>
+                <button type="button" [class.active]="themeChoice() === 'light'" (click)="setTheme('light')">Light</button>
               </div>
               <app-style-editor />
               <h2>Server</h2>
@@ -582,6 +585,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   private readonly reminders = inject(RemindersService);
   protected readonly auth = inject(AuthService);
   protected readonly config = inject(ServerConfigService);
+  protected readonly platform = inject(PlatformService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly database = viewChild(DatabaseViewComponent);
@@ -765,15 +769,23 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     this.closeTransient(false);
   }
 
-  protected theme(): 'light' | 'dark' {
+  protected themeChoice(): ThemeChoice {
     this.themeTick();
-    return document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark';
+    return parseThemeChoice(localStorage.getItem(storageKeys.THEME));
   }
 
-  protected setTheme(theme: 'light' | 'dark'): void {
-    document.documentElement.dataset['theme'] = theme;
-    localStorage.setItem(storageKeys.THEME, theme);
+  protected theme(): ResolvedTheme {
+    this.themeTick();
+    return resolveTheme(this.themeChoice(), this.platform.systemDark());
+  }
+
+  protected setTheme(choice: ThemeChoice): void {
+    const resolved = resolveTheme(choice, this.platform.systemDark());
+    document.documentElement.dataset['theme'] = resolved;
+    document.documentElement.style.colorScheme = resolved;
+    localStorage.setItem(storageKeys.THEME, choice);
     this.themeTick.update((tick) => tick + 1);
+    void this.platform.setStatusBarTheme(resolved);
   }
 
   protected label(path: string): string {

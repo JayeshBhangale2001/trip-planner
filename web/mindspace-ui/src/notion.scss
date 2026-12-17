@@ -32,18 +32,18 @@
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --ink: #e6e6e5;
+  --ink: #d4d4d4;
   --muted: #a3a3a0;
   --faint: #777775;
   --rail: #202020;
   --rail-ink: #c7c7c5;
   --sidebar: #202020;
   --stage: #191919;
-  --card: #202020;
+  --card: #252525;
   --paper: #191919;
-  --panel: #202020;
-  --line: #323230;
-  --accent: #529cca;
+  --panel: #252525;
+  --line: #2f2f2f;
+  --accent: #2383e2;
   --accent-soft: #20384b;
   --hover: rgba(255, 255, 255, 0.065);
   --danger: #e79187;
@@ -56,6 +56,11 @@
   --canvas-background: #191919;
   --canvas-dot-pattern: #30302f;
   --graph-bg: #191919;
+}
+/* Dark headings read pure white; later component rules (muted section labels
+   and the like) still win on equal specificity. */
+[data-theme='dark'] :is(h1, h2, h3, h4, h5, h6) {
+  color: #ffffff;
 }
 body {
   font-family: var(--font-ui);
