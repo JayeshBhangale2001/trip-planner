@@ -45,6 +45,8 @@ import { VaultSwitcherComponent } from './vault-switcher.component';
 import { listShellApps, type ShellApp } from './lib/shell-apps';
 import { VaultApi } from './vault-api';
 import { RemindersService } from './reminders.service';
+import { PlatformService } from './platform.service';
+import { readThemeChoice, resolveTheme, storeThemeChoice, type ThemeChoice } from './lib/theme';
 
 type EditorMode = 'live' | 'read' | 'source';
 
@@ -432,7 +434,13 @@ interface ToastNote {
         <header class="side-head"><strong>Settings</strong></header>
         <div class="settings-body">
           <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
-          <button type="button" class="btn" (click)="theme.set(theme() === 'dark' ? 'light' : 'dark')">{{ theme() === 'dark' ? 'Use light theme' : 'Use dark theme' }}</button>
+          <label>Theme
+            <select [value]="theme()" (change)="theme.set($any($event.target).value)">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
           <app-style-editor />
           <div class="accent-row">
             @for (color of accents; track color) {
@@ -542,7 +550,8 @@ export class WorkspaceComponent {
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
-  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'dark' ? 'dark' : 'light');
+  protected readonly theme = signal<ThemeChoice>(readThemeChoice());
+  protected readonly resolvedTheme = computed(() => resolveTheme(this.theme(), this.platform.systemDark()));
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
   protected readonly board = signal<'home' | 'inbox' | 'trash' | null>(null);
@@ -552,6 +561,7 @@ export class WorkspaceComponent {
   protected readonly trashed = signal<{ path: string; originalPath: string; revision: number; publicId?: string }[]>([]);
   protected readonly trashError = signal('');
   protected readonly reminders = inject(RemindersService);
+  protected readonly platform = inject(PlatformService);
   private readonly trashApi = new VaultApi(this.auth);
   protected readonly isImagePath = isImagePath;
   protected readonly isDocumentPath = isDocumentPath;
@@ -591,7 +601,7 @@ export class WorkspaceComponent {
       run: () => this.openInstalled(app)
     })),
     { id: 'switch-vault', title: 'Switch vault', run: () => this.vaultMenuTick.update((n) => n + 1) },
-    { id: 'toggle-dark', title: 'Toggle dark mode', run: () => this.theme.update((theme) => theme === 'dark' ? 'light' : 'dark') }
+    { id: 'toggle-dark', title: 'Toggle dark mode', run: () => this.theme.set(this.resolvedTheme() === 'dark' ? 'light' : 'dark') }
   ]);
 
   protected readonly searchHits = computed(() => {
@@ -698,10 +708,12 @@ export class WorkspaceComponent {
       void this.followRoute(params.get('vault'), params.get('file') ?? '', query.get('heading') ?? undefined);
     });
     effect(() => {
-      const theme = this.theme();
-      document.documentElement.dataset['theme'] = theme;
-      document.documentElement.style.colorScheme = theme;
-      localStorage.setItem('mindspace-theme', theme);
+      const choice = this.theme();
+      const resolved = resolveTheme(choice, this.platform.systemDark());
+      document.documentElement.dataset['theme'] = resolved;
+      document.documentElement.style.colorScheme = resolved;
+      storeThemeChoice(choice);
+      void this.platform.setStatusBarTheme(resolved);
     });
     effect(() => {
       const accent = this.accent();
