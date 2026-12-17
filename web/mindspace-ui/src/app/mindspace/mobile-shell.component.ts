@@ -24,6 +24,8 @@ import { DiaryAppComponent } from './diary-app.component';
 import { AppCompositionComponent } from './app-composition.component';
 import { resolveAppPageForPath } from './lib/app-pages';
 import { RemindersService } from './reminders.service';
+import { InboxService } from './inbox.service';
+import { findMentions, unseen, type InboxMention, type InboxNotice } from './lib/inbox';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
 import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
@@ -192,8 +194,21 @@ interface TreeRow {
                   <span class="row-title">{{ item.reminder.title }}</span>
                   <small>{{ item.reminder.path }}</small>
                 </button>
-              } @empty {
-                <p class="quiet">You're all caught up. Due reminders and mentions appear here.</p>
+              }
+              @for (mention of inboxSnapshot()?.mentions ?? unseenMentions(); track mention.id) {
+                <button type="button" class="row" data-testid="inbox-mention" (click)="openPath(mention.sourcePath, false, mention.heading)">
+                  <span class="row-title">{{ label(mention.targetPath) }} mentioned</span>
+                  <small>{{ mention.sourcePath }} → {{ mention.targetPath }}</small>
+                </button>
+              }
+              @for (notice of inboxSnapshot()?.notices ?? inbox.unseenNotices(); track notice.id) {
+                <div class="row" data-testid="inbox-notice">
+                  <span class="row-title">{{ notice.text }}</span>
+                  <small>App notice</small>
+                </div>
+              }
+              @if (!dueReminders().length && !(inboxSnapshot()?.mentions ?? unseenMentions()).length && !(inboxSnapshot()?.notices ?? inbox.unseenNotices()).length) {
+                <p class="quiet">You're all caught up. Due reminders, mentions, and app notices appear here.</p>
               }
             </section>
           } @else if (screen() === 'search') {
@@ -586,17 +601,22 @@ interface TreeRow {
 })
 export class MobileShellComponent implements OnInit, OnDestroy {
   private readonly composition=inject(AppCompositionService);
-  protected newExpenseApp(){this.newSheet.set(false);void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message));}
-  protected newGymApp(){this.newSheet.set(false);void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
-  protected newExploreApp(){this.newSheet.set(false);void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
-  protected newComposableApp(){this.newSheet.set(false);void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private installNotice(run: Promise<unknown>, label: string): void {
+    this.newSheet.set(false);
+    void run.then(() => this.inbox.recordNotice(`${label} installed.`, 'install')).catch(e=>this.vault.notice.set(e.message));
+  }
+  protected newExpenseApp(){this.installNotice(this.composition.install('expenses'), 'Expense tracker app');}
+  protected newGymApp(){this.installNotice(this.composition.install('gym'), 'Gym app');}
+  protected newExploreApp(){this.installNotice(this.composition.install('explore'), 'Explore World app');}
+  protected newComposableApp(){this.installNotice(this.composition.install(), 'Personal Hub app');}
   private readonly fitnessPal = inject(FitnessPalService);
-  protected fitnessPalInstall(){this.newSheet.set(false);void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message));}
+  protected fitnessPalInstall(){this.installNotice(this.fitnessPal.install(), 'Fitness Pal app');}
   private readonly diaryApp=inject(DiaryAppService);
-  protected diaryAppInstall(){this.newSheet.set(false);void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
+  protected diaryAppInstall(){this.installNotice(this.diaryApp.install(), 'Fitness Diary app');}
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
   private readonly reminders = inject(RemindersService);
+  protected readonly inbox = inject(InboxService);
   protected readonly auth = inject(AuthService);
   protected readonly config = inject(ServerConfigService);
   protected readonly platform = inject(PlatformService);
@@ -666,7 +686,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly notePaths = computed(() => this.vault.filePaths().filter((path) => isMarkdownPath(path) && !path.split('/').some((part) => part.startsWith('.'))));
   protected readonly homePages = computed(() => (this.recents().length ? this.recents() : this.notePaths().filter((path) => !path.startsWith('Templates/')).slice(0, 12)));
   protected readonly dueReminders = this.reminders.due;
-  protected readonly inboxCount = computed(() => this.dueReminders().length);
+  protected readonly inboxSnapshot = signal<{ mentions: InboxMention[]; notices: InboxNotice[] } | null>(null);
+  protected readonly allMentions = computed(() => findMentions(this.vault.texts(), this.vault.filePaths()));
+  protected readonly unseenMentions = computed(() => unseen(this.allMentions(), this.inbox.seenIds()));
+  protected readonly inboxCount = computed(() => this.dueReminders().length + this.unseenMentions().length + this.inbox.unseenNotices().length);
   protected readonly installedApps = computed(() => {
     this.vault.texts();
     return listShellApps(this.vault.texts());
@@ -740,8 +763,20 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => {
+      const message = this.vault.notice();
+      if (!message) return;
+      untracked(() => this.inbox.recordNotice(message, 'notice'));
+    });
+    effect(() => {
+      const message = this.vault.error();
+      if (!message) return;
+      untracked(() => this.inbox.recordNotice(message, 'error'));
+    });
+    effect(() => {
       const name = this.vault.name();
       untracked(() => {
+        this.inbox.bind(name);
+        this.inboxSnapshot.set(null);
         this.bookmarks.set(readList(storageKeys.BOOKMARKS + name));
         this.recents.set(readList(`mindspace-recent:${name}`));
         this.recentSearches.set(readList(`mindspace-recent-searches:${name}`));
@@ -938,6 +973,14 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected go(view: 'home' | 'search' | 'inbox' | 'settings' | 'graph' | 'mind'): void {
     this.editing.set(false);
+    if (view === 'inbox' && !(this.screen() === 'inbox' && this.inboxSnapshot())) {
+      const mentions = this.unseenMentions();
+      const notices = this.inbox.unseenNotices();
+      this.inboxSnapshot.set({ mentions, notices });
+      this.inbox.markSeen([...mentions.map((m) => m.id), ...notices.map((n) => n.id)]);
+    } else if (view !== 'inbox') {
+      this.inboxSnapshot.set(null);
+    }
     if (view === 'home') {
       const name = this.vault.name();
       void this.router.navigate(name ? ['/v', name] : ['/']);
