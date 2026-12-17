@@ -43,6 +43,10 @@ import { migrateBrowserStorage, storageKeys } from './lib/storage';
 import { VaultService } from './vault.service';
 import { VaultSwitcherComponent } from './vault-switcher.component';
 import { listShellApps, type ShellApp } from './lib/shell-apps';
+import { FitnessPalComponent } from '../fitness/fitness-pal.component';
+import { DiaryAppComponent } from './diary-app.component';
+import { AppCompositionComponent } from './app-composition.component';
+import { appPageSource, resolveAppPageForPath } from './lib/app-pages';
 import { VaultApi } from './vault-api';
 import { RemindersService } from './reminders.service';
 import { PlatformService } from './platform.service';
@@ -96,7 +100,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -253,7 +257,8 @@ interface ToastNote {
                           }
                         </nav>
                         <app-reminders [path]="file.path" />
-                        <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" />
+                        @if (appPageFor(file.path)) { <span class="app-pill">App</span> }
+                        @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" /> }
                         <button type="button" class="icon-btn" title="Favorite" [class.active]="bookmarks().includes(file.path)" [attr.aria-pressed]="bookmarks().includes(file.path)" (click)="toggleBookmarkPath(file.path)"><app-icon name="star" /></button>
                         @if (vault.kind() === 'server') {
                           <button type="button" class="icon-btn" title="Share" (click)="shareTick.update((n) => n + 1)"><app-icon name="arrow-up-right" /></button>
@@ -278,6 +283,14 @@ interface ToastNote {
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
                       <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
+                    </div>
+                  } @else if (appPageFor(file.path) && showAppHost(file)) {
+                    <div class="pane-body app-page-host" data-testid="app-page-host">
+                      @switch (appPageFor(file.path)?.kind) {
+                        @case ('fitness-pal') { <app-fitness-pal /> }
+                        @case ('diary') { <app-diary-app /> }
+                        @default { <app-composition [appPath]="appPageFor(file.path)?.compositionPath ?? ''" /> }
+                      }
                     </div>
                   } @else {
                     <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
@@ -591,7 +604,7 @@ export class WorkspaceComponent {
   protected readonly inboxCount = computed(() => this.reminders.due().length);
   protected readonly installedApps = computed(() => {
     this.vault.texts();
-    return listShellApps({ get: (path) => this.vault.text(path) });
+    return listShellApps(this.vault.texts());
   });
   protected readonly quickActions = computed<PaletteCommand[]>(() => [
     { id: 'new-page', title: 'New page', run: () => void this.newNote() },
@@ -965,12 +978,42 @@ export class WorkspaceComponent {
   }
 
   protected openInstalled(app: ShellApp): void {
-    if (app.id === 'fitness-pal') {
-      const target = this.vault.name() ? ['/v', this.vault.name()] : ['/'];
-      void this.router.navigate(target);
+    if (!app.path) return;
+    // Apps installed before app pages (N6) get their page created on first
+    // open, so a sidebar entry always lands on a real page.
+    if (
+      !this.vault.filePaths().includes(app.path) &&
+      this.vault.writable() &&
+      this.vault.kind() === 'server'
+    ) {
+      void this.composition.commands
+        .activate()
+        .then(() =>
+          this.composition.commands.run([
+            { kind: 'create', path: app.path, text: appPageSource(app.id) },
+          ]),
+        )
+        .then(() => this.openFile(app.path))
+        .catch((e) => this.vault.error.set((e as Error).message));
       return;
     }
-    if (app.path) this.openFile(app.path);
+    this.openFile(app.path);
+  }
+
+  protected appPageFor(path: string) {
+    this.vault.texts();
+    try {
+      return resolveAppPageForPath(path, {
+        get: (p) => this.vault.text(p),
+        writable: this.vault.writable(),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  protected showAppHost(tab: FileTab): boolean {
+    return tab.mode === 'read' || this.route.snapshot.queryParamMap.get('builder') === '1';
   }
 
   private async loadTrash(): Promise<void> {
@@ -1070,7 +1113,6 @@ export class WorkspaceComponent {
     }
     if (request !== this.routeRequest || !this.vault.ready()) return;
     if (this.vault.name() !== name && !(this.auth.account() && name === 'Mindspace' && this.vault.name().startsWith('personal-'))) return;
-    if (!file && (this.vault.text('Fitness/Diary.database.json') || this.vault.text('Mindspace.app.json')) && this.route.snapshot.queryParamMap.get('builder') !== '1') return;
     this.initializeWorkspace();
     if (file) {
       if (this.vault.filePaths().includes(file)) {

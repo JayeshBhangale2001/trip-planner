@@ -12,6 +12,14 @@ import {
   type AppComposition,
   validateAppComposition,
 } from '../../src/app/mindspace/lib/app-composition';
+import {
+  DEFAULT_APP_PAGE_PATH,
+  EXPENSES_PAGE_PATH,
+  EXPLORE_WORLD_APP_ID,
+  EXPLORE_WORLD_PAGE_PATH,
+  GYM_PAGE_PATH,
+  appPageSource,
+} from '../../src/app/mindspace/lib/app-pages';
 export async function setup(
   page: Page,
   mobile: boolean,
@@ -112,9 +120,20 @@ export async function setup(
     starter.operations[1].text = JSON.stringify(c!.app);
     starter.operations[0].text = JSON.stringify(db);
   }
+  const appPagePath =
+    template === 'expenses'
+      ? EXPENSES_PAGE_PATH
+      : template === 'gym'
+        ? GYM_PAGE_PATH
+        : template === 'explore'
+          ? EXPLORE_WORLD_PAGE_PATH
+          : DEFAULT_APP_PAGE_PATH;
+  const appPageId =
+    template === 'gym' ? 'gym' : template === 'explore' ? EXPLORE_WORLD_APP_ID : 'default';
   const files = new Map<string, string>([
       ['Welcome.md', '# Welcome'],
       ...(installed ? starter.operations.map((o) => [o.path, o.text] as [string, string]) : []),
+      ...(installed ? ([[appPagePath, appPageSource(appPageId)]] as [string, string][]) : []),
     ]),
     revisions = new Map([...files.keys()].map((p) => [p, 1]));
   let uploadGate: Promise<void> | null = null,
@@ -371,13 +390,9 @@ export async function setup(
           : template === 'explore'
             ? 'Places to explore'
             : 'Your personal hub';
-    const heading = page.getByRole('heading', { name: headingName });
-    if (template === 'gym' || template === 'explore') {
-      const back = page.getByRole('button', { name: 'Return to app', exact: true });
-      await Promise.race([heading.waitFor(), back.waitFor()]);
-      if (await back.isVisible()) await back.click();
-    }
-    await heading.waitFor();
+    // N6: open the app through its app page inside the workspace/mobile shell.
+    await page.goto(`/v/Mindspace/${encodeURI(appPagePath)}`);
+    await page.getByRole('heading', { name: headingName }).waitFor();
   } else if (!mobile) {
     await page.waitForURL(/\/v\//);
     await page.getByTestId('workspace-nav').waitFor();

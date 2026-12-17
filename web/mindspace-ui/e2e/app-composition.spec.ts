@@ -105,7 +105,7 @@ for (const mobile of [false, true]) {
       '{"label":"Keep my draft"}',
     );
     await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
-    await expect(page.getByRole('banner')).toContainText('Remote hub');
+    await expect(page.locator('app-composition').getByText('Remote hub', { exact: true })).toBeVisible();
   });
   test(`malformed app recovery respects concurrent source ${mobile ? 'phone' : 'desktop'}`, async ({
     page,
@@ -128,7 +128,7 @@ for (const mobile of [false, true]) {
     await source.fill(repaired);
     await expect(source).toHaveValue(repaired);
     await page.getByRole('button', { name: 'Validate and publish recovery', exact: true }).click();
-    await expect(page.getByRole('banner')).toContainText('Recovered hub');
+    await expect(page.locator('app-composition').getByText('Recovered hub', { exact: true })).toBeVisible();
   });
   test(`generic app viewer can inspect without publishing ${mobile ? 'phone' : 'desktop'}`, async ({
     page,

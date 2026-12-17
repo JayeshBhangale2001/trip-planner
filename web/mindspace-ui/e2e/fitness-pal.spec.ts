@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fitnessPalStarter, FITNESS_FILES, prepareSetGoals } from '../src/app/mindspace/lib/fitness-pal';
+import { FITNESS_PAL_PAGE_PATH, appPageSource } from '../src/app/mindspace/lib/app-pages';
 
 async function setupFitnessVault(
   page: Page,
@@ -24,6 +25,7 @@ async function setupFitnessVault(
     '2026-12-07T00:00:00.000Z',
   );
   files.set(FITNESS_FILES.goals, goalOp.text);
+  files.set(FITNESS_PAL_PAGE_PATH, appPageSource('fitness-pal'));
 
   const revisions = new Map([...files.keys()].map((p) => [p, 1]));
   let cursor = 1;
@@ -152,6 +154,8 @@ async function setupFitnessVault(
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
   }
 
+  // N6: the app is reached through its app page, not a shell takeover.
+  await page.getByRole('button', { name: 'Fitness Pal' }).first().click();
   await page.locator('#fitness-pal').waitFor();
 }
 
@@ -165,7 +169,10 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   await expect(page.getByTestId('fp-water-card')).toBeVisible();
   await expect(page.getByTestId('fp-steps-card')).toBeVisible();
 
-  // Steps & Exercise card sits above the fixed bottom tab bar at 360x800
+  // The Mindspace app-page header reduces the viewport available to the embedded app.
+  // Ensure the dashboard remains scrollable and the card can be brought above its fixed tab bar.
+  await page.getByTestId('fp-steps-card').scrollIntoViewIfNeeded();
+  await page.locator('.mobile-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const stepsClear = await page.evaluate(() => {
     const steps = document.querySelector('[data-testid="fp-steps-card"]')?.getBoundingClientRect();
     const tabbar = document.querySelector('.fp-tabbar')?.getBoundingClientRect();
@@ -239,12 +246,19 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   await expect(page.getByText('72.4 kg').first()).toBeVisible();
   if (shotDir) await page.screenshot({ path: `${shotDir}/fitness-pal-progress-mobile.png` });
 
-  // Escape hatch: More -> Sign out visible + Vault files -> Return to Fitness Pal
+  // Escape hatch: More -> Sign out visible + Vault files -> reopen the app page
   await page.getByRole('button', { name: 'More' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByRole('button', { name: 'Vault files' }).click();
-  await page.getByRole('button', { name: 'Return to Fitness Pal' }).click();
+  await expect(page.getByTestId('bottom-nav')).toBeVisible();
+  await page.getByRole('button', { name: 'Fitness Pal' }).first().click();
   await expect(page.locator('#fitness-pal')).toBeVisible();
+
+  // N6 (mobile): the app tab bar replaces the Mindspace bottom bar on the page,
+  // and Back from the app page returns Home with the Mindspace bar restored.
+  await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
+  await page.getByTestId('page-back').click();
+  await expect(page.getByTestId('bottom-nav')).toBeVisible();
 });
 
 test('Fitness Pal offline queue resends exact request, treats already-exists as saved, shows errors, and never blocks remaining items', async ({

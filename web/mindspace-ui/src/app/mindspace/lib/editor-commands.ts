@@ -19,8 +19,8 @@ const c = (
 export const PAGE_COMMANDS: PageCommand[] = [
   c('database-link', 'Linked database', 'Knowledge', 'Embed an existing database in this page', 'database-link', undefined, 'inline database view notion'),
   c('database', 'Database', 'Mindspace', 'Create a database with views, properties and formulas', 'database', undefined, 'notion table board calendar workspace'),
-  c('fitness-dashboard', 'Fitness Pal dashboard', 'Mindspace', 'Link to the Fitness Pal page', 'mindspace-link', '[[Fitness Pal]]', 'app fitness meal diary'),
-  c('trip-itinerary', 'Trip itinerary', 'Mindspace', 'Link to a trip itinerary', 'mindspace-link', '[[Itinerary]]', 'trip packing list'),
+  c('fitness-dashboard', 'Fitness Pal dashboard', 'Mindspace', 'Embed the Fitness Pal app page', 'mindspace-link', '![[Fitness Pal]]', 'app fitness meal diary'),
+  c('trip-itinerary', 'Trip itinerary', 'Mindspace', 'Embed the Trip Planner app page', 'mindspace-link', '![[Trip Planner]]', 'trip packing list'),
   c('graph-view', 'Graph view', 'Mindspace', 'Link to a graph note', 'mindspace-link', '[[Graph view]]', 'graph links'),
   c('canvas-page', 'Canvas', 'Mindspace', 'Link to a canvas', 'mindspace-link', '[[Canvas]]', 'board whiteboard'),
   c('inline-field', 'Custom inline fields', 'Knowledge', 'Named values and calculated fields in Markdown', 'inline-field', undefined, 'property formula calculation'),

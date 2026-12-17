@@ -80,7 +80,7 @@ for (const mobile of [false, true]) {
     const downloaded = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download train.pdf', exact: true }).click();
     expect((await downloaded).suggestedFilename()).toBe('train.pdf');
-    await page.getByRole('banner').scrollIntoViewIfNeeded();
+    await page.locator('app-composition header').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `../../docs/screenshots/app-files-detail-${device}.png` });
     await page.getByRole('button', { name: 'Undo last change', exact: true }).click();
     await expect(page.locator('[data-app-node="detail"]')).toContainText(

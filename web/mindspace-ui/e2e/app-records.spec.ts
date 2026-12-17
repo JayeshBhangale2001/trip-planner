@@ -33,7 +33,7 @@ for (const mobile of [false, true]) {
       .screenshot({ path: `../../docs/screenshots/app-records-table-${size}.png` });
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(page.locator('[data-app-node="total"]')).toContainText('105');
-    await page.getByRole('banner').scrollIntoViewIfNeeded();
+    await page.locator('app-composition header').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `../../docs/screenshots/app-records-overview-${size}.png` });
     await page.getByLabel('Currency', { exact: true }).selectOption('USD');
     await expect(page.locator('[data-app-node="total"]')).toContainText('0');

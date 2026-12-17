@@ -10,6 +10,14 @@ import { VaultApi } from './vault-api';
 import { AuthService } from './auth.service';
 import { AppCommandService } from './app-command.service';
 import { compositionStarter, parseAppComposition } from './lib/app-composition';
+import {
+  DEFAULT_APP_PAGE_PATH,
+  EXPENSES_PAGE_PATH,
+  EXPLORE_WORLD_APP_ID,
+  EXPLORE_WORLD_PAGE_PATH,
+  GYM_PAGE_PATH,
+  appPageSource,
+} from './lib/app-pages';
 @Injectable({ providedIn: 'root' })
 export class AppCompositionService {
   readonly preparing = signal(false);
@@ -39,12 +47,15 @@ export class AppCompositionService {
             revision: this.vault.revision(path),
           }));
         const ops = planGymInstall(existing);
-        await this.commands.run(ops);
+        const allOps = [...ops];
+        if (!this.vault.filePaths().includes(GYM_PAGE_PATH))
+          allOps.push({ kind: 'create', path: GYM_PAGE_PATH, text: appPageSource('gym') });
+        await this.commands.run(allOps);
         const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
         const preserved = existing.some((file) => file.path.endsWith('.database.json'));
         if (preserved)
           this.vault.notice.set('Existing food and goal logs were left unchanged.');
-        await this.router.navigate(['/v', this.vault.name()], {
+        await this.router.navigate(['/v', this.vault.name(), ...GYM_PAGE_PATH.split('/')], {
           queryParams:
             registry.active === 'gym' ? { screen: 'today', design: null, builder: null } : { builder: '1' },
         });
@@ -69,11 +80,18 @@ export class AppCompositionService {
             revision: this.vault.revision(path),
           }));
         const ops = planExploreInstall(existing);
-        await this.commands.run(ops);
+        const allOps = [...ops];
+        if (!this.vault.filePaths().includes(EXPLORE_WORLD_PAGE_PATH))
+          allOps.push({
+            kind: 'create',
+            path: EXPLORE_WORLD_PAGE_PATH,
+            text: appPageSource(EXPLORE_WORLD_APP_ID),
+          });
+        await this.commands.run(allOps);
         const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
         if (existing.some((file) => file.path.endsWith('.database.json')))
           this.vault.notice.set('Existing Explore databases were left unchanged. Notes were not edited.');
-        await this.router.navigate(['/v', this.vault.name()], {
+        await this.router.navigate(['/v', this.vault.name(), ...EXPLORE_WORLD_PAGE_PATH.split('/')], {
           queryParams:
             registry.active === 'explore'
               ? { screen: 'map', design: null, builder: null }
@@ -82,8 +100,16 @@ export class AppCompositionService {
         return;
       }
       const s = template === 'expenses' ? expenseStarter() : compositionStarter();
-      await this.commands.run(s.files.map((f) => ({ kind: 'create', path: f.path, text: f.text })));
-      await this.router.navigate(['/v', this.vault.name()], {
+      const pagePath = template === 'expenses' ? EXPENSES_PAGE_PATH : DEFAULT_APP_PAGE_PATH;
+      const fileOps = s.files.map((f) => ({ kind: 'create', path: f.path, text: f.text }));
+      if (!this.vault.filePaths().includes(pagePath))
+        fileOps.push({
+          kind: 'create',
+          path: pagePath,
+          text: appPageSource('default'),
+        });
+      await this.commands.run(fileOps);
+      await this.router.navigate(['/v', this.vault.name(), ...pagePath.split('/')], {
         queryParams: { screen: s.app.startScreen, design: '1' },
       });
     } catch (e) {
