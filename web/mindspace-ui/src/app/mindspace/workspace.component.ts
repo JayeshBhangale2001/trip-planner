@@ -49,6 +49,8 @@ import { AppCompositionComponent } from './app-composition.component';
 import { appPageSource, resolveAppPageForPath } from './lib/app-pages';
 import { VaultApi } from './vault-api';
 import { RemindersService } from './reminders.service';
+import { InboxService } from './inbox.service';
+import { findMentions, unseen, type InboxMention, type InboxNotice } from './lib/inbox';
 import { PlatformService } from './platform.service';
 import { readThemeChoice, resolveTheme, storeThemeChoice, type ThemeChoice } from './lib/theme';
 
@@ -197,7 +199,14 @@ interface ToastNote {
                   <p class="quiet">Reminders, mentions, and app notices.</p>
                   @for (item of reminders.due(); track item.reminder.id) {
                     <button type="button" class="link-row" (click)="reminders.open(item)"><span>{{ item.reminder.title }}</span><small>Due</small></button>
-                  } @empty { <p>Inbox is clear.</p> }
+                  }
+                  @for (mention of inboxSnapshot()?.mentions ?? unseenMentions(); track mention.id) {
+                    <button type="button" class="link-row" data-testid="inbox-mention" (click)="openFile(mention.sourcePath, mention.heading)"><span>{{ stem(mention.targetPath) }} mentioned</span><small>{{ mention.sourcePath }} → {{ mention.targetPath }}</small></button>
+                  }
+                  @for (notice of inboxSnapshot()?.notices ?? inbox.unseenNotices(); track notice.id) {
+                    <div class="link-row" data-testid="inbox-notice"><span>{{ notice.text }}</span><small>App notice</small></div>
+                  }
+                  @if (!reminders.due().length && !(inboxSnapshot()?.mentions ?? unseenMentions()).length && !(inboxSnapshot()?.notices ?? inbox.unseenNotices()).length) { <p>Inbox is clear.</p> }
                 </section>
               } @else {
                 <section aria-label="Trash">
@@ -521,14 +530,17 @@ interface ToastNote {
 })
 export class WorkspaceComponent {
   private readonly composition=inject(AppCompositionService);
-  protected newExpenseApp(){void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message));}
-  protected newGymApp(){void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
-  protected newExploreApp(){void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
-  protected newComposableApp(){void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private installNotice(run: Promise<unknown>, label: string): void {
+    void run.then(() => this.inbox.recordNotice(`${label} installed.`, 'install')).catch(e=>this.vault.notice.set(e.message));
+  }
+  protected newExpenseApp(){this.installNotice(this.composition.install('expenses'), 'Expense tracker app');}
+  protected newGymApp(){this.installNotice(this.composition.install('gym'), 'Gym app');}
+  protected newExploreApp(){this.installNotice(this.composition.install('explore'), 'Explore World app');}
+  protected newComposableApp(){this.installNotice(this.composition.install(), 'Personal Hub app');}
   private readonly fitnessPal = inject(FitnessPalService);
-  protected fitnessPalInstall(){void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message));}
+  protected fitnessPalInstall(){this.installNotice(this.fitnessPal.install(), 'Fitness Pal app');}
   private readonly diaryApp=inject(DiaryAppService);
-  protected diaryAppInstall(){void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
+  protected diaryAppInstall(){this.installNotice(this.diaryApp.install(), 'Fitness Diary app');}
   protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
@@ -574,6 +586,7 @@ export class WorkspaceComponent {
   protected readonly trashed = signal<{ path: string; originalPath: string; revision: number; publicId?: string }[]>([]);
   protected readonly trashError = signal('');
   protected readonly reminders = inject(RemindersService);
+  protected readonly inbox = inject(InboxService);
   protected readonly platform = inject(PlatformService);
   private readonly trashApi = new VaultApi(this.auth);
   protected readonly isImagePath = isImagePath;
@@ -601,7 +614,10 @@ export class WorkspaceComponent {
     return countNote(this.vault.text(path));
   });
 
-  protected readonly inboxCount = computed(() => this.reminders.due().length);
+  protected readonly inboxSnapshot = signal<{ mentions: InboxMention[]; notices: InboxNotice[] } | null>(null);
+  protected readonly allMentions = computed(() => findMentions(this.vault.texts(), this.vault.filePaths()));
+  protected readonly unseenMentions = computed(() => unseen(this.allMentions(), this.inbox.seenIds()));
+  protected readonly inboxCount = computed(() => this.reminders.due().length + this.unseenMentions().length + this.inbox.unseenNotices().length);
   protected readonly installedApps = computed(() => {
     this.vault.texts();
     return listShellApps(this.vault.texts());
@@ -688,12 +704,12 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
-    {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
-    {id:'gym-app',title:'App: Create a gym app from shared components',run:()=>void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message))},
-    {id:'explore-app',title:'App: Create an Explore World app',run:()=>void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message))},
-    {id:'composable-app',title:'App: Create a composable personal hub',run:()=>void this.composition.install().catch(e=>this.vault.notice.set(e.message))},
-    { id: 'fitness-pal-app', title: 'App: Create Fitness Pal app', run: () => void this.fitnessPal.install().catch(e=>this.vault.notice.set(e.message)) },
-    { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
+    {id:'expense-app',title:'App: Create an expense tracker',run:()=>this.installNotice(this.composition.install('expenses'), 'Expense tracker app')},
+    {id:'gym-app',title:'App: Create a gym app from shared components',run:()=>this.installNotice(this.composition.install('gym'), 'Gym app')},
+    {id:'explore-app',title:'App: Create an Explore World app',run:()=>this.installNotice(this.composition.install('explore'), 'Explore World app')},
+    {id:'composable-app',title:'App: Create a composable personal hub',run:()=>this.installNotice(this.composition.install(), 'Personal Hub app')},
+    { id: 'fitness-pal-app', title: 'App: Create Fitness Pal app', run: () => this.installNotice(this.fitnessPal.install(), 'Fitness Pal app') },
+    { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => this.installNotice(this.diaryApp.install(), 'Fitness Diary app') },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
     {id:'react-component',title:'React: Create a reusable component',run:()=>void this.newReactComponent()},
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
@@ -740,6 +756,7 @@ export class WorkspaceComponent {
         this.vault.notice.set('');
         const key = rememberedNotice(message);
         if (key && localStorage.getItem(key) === 'off') return;
+        this.inbox.recordNotice(message, 'notice');
         this.pushToast(message, Boolean(key), key ?? undefined);
       });
     });
@@ -748,12 +765,15 @@ export class WorkspaceComponent {
       if (!message) return;
       untracked(() => {
         this.vault.error.set('');
+        this.inbox.recordNotice(message, 'error');
         this.pushToast(message, false);
       });
     });
     effect(() => {
       const name = this.vault.name();
       if (!name) return;
+      this.inbox.bind(name);
+      this.inboxSnapshot.set(null);
       try {
         this.bookmarks.set(JSON.parse(localStorage.getItem(`mindspace-bookmarks:${name}`) ?? '[]') as string[]);
       } catch {
@@ -972,6 +992,14 @@ export class WorkspaceComponent {
     localStorage.setItem('mindspace-left-width',String(this.leftWidth()));
   }
   protected showBoard(board: 'home' | 'inbox' | 'trash'): void {
+    if (board === 'inbox' && !(this.board() === 'inbox' && this.inboxSnapshot())) {
+      const mentions = this.unseenMentions();
+      const notices = this.inbox.unseenNotices();
+      this.inboxSnapshot.set({ mentions, notices });
+      this.inbox.markSeen([...mentions.map((m) => m.id), ...notices.map((n) => n.id)]);
+    } else if (board !== 'inbox') {
+      this.inboxSnapshot.set(null);
+    }
     this.board.set(board);
     this.pageMenu.set('');
     if (board === 'trash') void this.loadTrash();
