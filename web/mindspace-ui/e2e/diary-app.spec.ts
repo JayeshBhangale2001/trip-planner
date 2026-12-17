@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { appStarter, APP_PATH } from '../src/app/mindspace/lib/diary-app';
+import { DIARY_PAGE_PATH, appPageSource } from '../src/app/mindspace/lib/app-pages';
 async function setup(page: Page, mobile: boolean, viewer = false, installed = true) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const starter = appStarter(),
     files = new Map<string, string>([
       ['Welcome.md', '# Welcome'],
       ...(installed ? starter.operations.map((o) => [o.path, o.text] as [string, string]) : []),
+      ...(installed ? ([[DIARY_PAGE_PATH, appPageSource('diary')]] as [string, string][]) : []),
     ]),
     revisions = new Map([...files.keys()].map((p) => [p, 1]));
   let cursor = 1,
@@ -107,8 +109,11 @@ async function setup(page: Page, mobile: boolean, viewer = false, installed = tr
     await page.getByPlaceholder('Server token').fill('test');
     await page.getByRole('button', { name: 'Open server vault', exact: true }).click();
   }
-  if (installed)
+  if (installed) {
+    // N6: reach the diary through its app page (sidebar / Home Apps entry).
+    await page.getByRole('button', { name: 'My fitness' }).first().click();
     await page.getByRole('heading', { name: 'A little progress, every day.' }).waitFor();
+  }
   else if (!mobile) {
     await page.waitForURL(/\/v\//);
     await page.getByTestId('workspace-nav').waitFor();
@@ -205,8 +210,7 @@ for (const mobile of [false, true]) {
     await page.goBack();
     await expect(page.getByRole('button', { name: 'Edit targets' })).toBeVisible();
     await page.getByRole('button', { name: 'Open builder', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Return to fitness app' })).toBeVisible();
-    await page.getByRole('button', { name: 'Return to fitness app' }).click();
+    await expect(page).toHaveURL(/builder=1/);
     await expect(
       page.getByRole('heading', { name: 'A little progress, every day.' }),
     ).toBeVisible();
@@ -242,6 +246,7 @@ for (const mobile of [false, true]) {
       page.getByRole('heading', { name: 'A little progress, every day.' }),
     ).toBeVisible();
     expect(s.files.has(APP_PATH)).toBe(true);
+    expect(s.files.has(DIARY_PAGE_PATH)).toBe(true);
     expect(JSON.parse(s.files.get(s.starter.manifest.entries)!).rows).toEqual([]);
   });
 }

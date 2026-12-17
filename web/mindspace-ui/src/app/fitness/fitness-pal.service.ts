@@ -6,6 +6,11 @@ import { isNativeApp } from '../mindspace/lib/platform';
 import { VaultApi } from '../mindspace/vault-api';
 import { VaultService } from '../mindspace/vault.service';
 import {
+  FITNESS_PAL_APP_ID,
+  FITNESS_PAL_PAGE_PATH,
+  appPageSource,
+} from '../mindspace/lib/app-pages';
+import {
   FITNESS_FILES,
   fitnessPalStarter,
   prepareCacheExternalFood,
@@ -191,13 +196,23 @@ export class FitnessPalService {
     if (this.busy()) return;
     try {
       await this.activate();
-      const ops = fitnessPalStarter(this.vault.filePaths()).operations;
+      const ops = [...fitnessPalStarter(this.vault.filePaths()).operations];
+      if (!this.vault.filePaths().includes(FITNESS_PAL_PAGE_PATH)) {
+        ops.push({
+          kind: 'create',
+          path: FITNESS_PAL_PAGE_PATH,
+          text: appPageSource(FITNESS_PAL_APP_ID),
+        });
+      }
       if (ops.length > 0) {
         await this.commands.run(ops);
       }
-      await this.router.navigate(['/v', this.vault.name()], {
-        queryParams: { fp: 'dashboard', builder: null },
-      });
+      await this.router.navigate(
+        ['/v', this.vault.name(), ...FITNESS_PAL_PAGE_PATH.split('/')],
+        {
+          queryParams: { fp: 'dashboard', builder: null },
+        },
+      );
     } catch (e) {
       this.error.set((e as Error).message);
       throw e;

@@ -19,6 +19,10 @@ import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, s
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { listShellApps, type ShellApp } from './lib/shell-apps';
+import { FitnessPalComponent } from '../fitness/fitness-pal.component';
+import { DiaryAppComponent } from './diary-app.component';
+import { AppCompositionComponent } from './app-composition.component';
+import { resolveAppPageForPath } from './lib/app-pages';
 import { RemindersService } from './reminders.service';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
@@ -53,7 +57,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -277,8 +281,18 @@ interface TreeRow {
             </section>
           } @else if (path(); as current) {
             <app-reminders [path]="current" />
-            <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
-            @if (isDocumentPath(current)) {
+            @if (!appPageFor(current)) {
+              <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
+            }
+            @if (appPageFor(current) && !editing()) {
+              <section class="page app-page-host" data-testid="app-page-host">
+                @switch (appPageFor(current)?.kind) {
+                  @case ('fitness-pal') { <app-fitness-pal /> }
+                  @case ('diary') { <app-diary-app /> }
+                  @default { <app-composition [appPath]="appPageFor(current)?.compositionPath ?? ''" /> }
+                }
+              </section>
+            } @else if (isDocumentPath(current)) {
               <section class="page connected-mobile-page"><app-connected-document [path]="current" [readonly]="!editing()" (openLink)="followLink($event)" /></section>
             } @else if (isDatabasePath(current)) {
               <section class="page" data-testid="mobile-database"><app-database-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" /></section>
@@ -339,7 +353,7 @@ interface TreeRow {
             <button type="button" data-testid="kb-undo" aria-label="Undo" (click)="undoEdit()"><app-icon name="undo" /></button>
             <button type="button" data-testid="kb-hide" aria-label="Hide keyboard" (click)="hideKeyboard()"><app-icon name="chevron-down" /></button>
           </div>
-        } @else {
+        } @else if (!hideBottomNav()) {
           <nav class="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
             <button type="button" data-testid="nav-home" [class.active]="screen() === 'home'" (click)="go('home')"><app-icon name="home" /><span>Home</span></button>
             <button type="button" data-testid="nav-search" [class.active]="screen() === 'search'" (click)="go('search')"><app-icon name="search" /><span>Search</span></button>
@@ -655,7 +669,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly inboxCount = computed(() => this.dueReminders().length);
   protected readonly installedApps = computed(() => {
     this.vault.texts();
-    return listShellApps({ get: (p) => this.vault.text(p) });
+    return listShellApps(this.vault.texts());
   });
   protected readonly vaultInitial = computed(() => (this.vault.displayName() || 'M').trim().slice(0, 1).toUpperCase() || 'M');
   protected readonly homeSections = computed(() => {
@@ -701,6 +715,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   });
   protected readonly showKeyboardToolbar = computed(() =>
     this.screen() === 'page' && this.editing() && !this.sourceMode() && isMarkdownPath(this.path()),
+  );
+  /** On an app page the app's own tab bar is the only bottom bar (N6). */
+  protected readonly hideBottomNav = computed(
+    () => this.screen() === 'page' && this.appPageFor(this.path()) !== null,
   );
   protected readonly folders = computed(() => {
     const set = new Set<string>(['']);
@@ -831,12 +849,19 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected openInstalledApp(app: ShellApp): void {
-    if (app.id === 'fitness-pal') {
-      const name = this.vault.name();
-      void this.router.navigate(name ? ['/v', name] : ['/'], { queryParams: { fp: 'dashboard' } });
-      return;
-    }
     if (app.path) this.openPath(app.path);
+  }
+
+  protected appPageFor(path: string) {
+    this.vault.texts();
+    try {
+      return resolveAppPageForPath(path, {
+        get: (p) => this.vault.text(p),
+        writable: this.vault.writable(),
+      });
+    } catch {
+      return null;
+    }
   }
 
 

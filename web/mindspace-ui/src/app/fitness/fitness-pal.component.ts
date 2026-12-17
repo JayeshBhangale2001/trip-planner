@@ -186,11 +186,10 @@ export class FitnessPalComponent {
   }
 
   protected openVaultFiles = () => {
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { builder: '1', fp: null, date: null },
-      queryParamsHandling: 'merge',
-    });
+    // N6 hosts Fitness Pal on a normal app page; leave that page for Home
+    // rather than toggling a root-only builder query that no longer applies.
+    const name = this.vault.name();
+    void this.router.navigate(name ? ['/v', name] : ['/']);
   };
 
   private render() {
