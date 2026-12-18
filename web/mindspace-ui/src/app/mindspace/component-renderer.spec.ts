@@ -100,3 +100,25 @@ it('renders shared structured card parts and styles actions without changing the
   }
   expect(run).not.toHaveBeenCalled();
 });
+it('applies accessible sizing and focus presentation to the mount surface', () => {
+  const html = renderToStaticMarkup(
+    ComponentRenderer({
+      source: '<Text>Metric</Text>',
+      resolve: () => null,
+      assets: {},
+      presentation: { sizing: 'wide', minHeight: 120, focusable: true, accessibleLabel: 'Sales metric' },
+    }),
+  );
+  expect(html).toContain('data-component-sizing="wide"');
+  expect(html).toContain('data-component-focusable="true"');
+  expect(html).toContain('role="region"');
+  expect(html).toContain('aria-label="Sales metric"');
+  expect(html).toContain('tabindex="0"');
+  expect(html).toContain('min-height:120px');
+  expect(html).toContain('max-width:72rem');
+  const plain = renderToStaticMarkup(
+    ComponentRenderer({ source: '<Text>Metric</Text>', resolve: () => null, assets: {} }),
+  );
+  expect(plain).toContain('data-component-sizing="auto"');
+  expect(plain).not.toContain('tabindex=');
+});
