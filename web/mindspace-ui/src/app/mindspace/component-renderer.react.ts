@@ -21,6 +21,27 @@ import {
 import type { FormulaValue } from './lib/formula';
 import { formatFormula } from './lib/formula';
 const h = React.createElement;
+/**
+ * Error boundary for mounted component subtrees: a render-phase throw inside one
+ * mounted component replaces that subtree with its fallback instead of unmounting
+ * the host document. Construction-time errors (template/formula evaluation while
+ * `ComponentRenderer` builds its element tree) are unchanged — hosts still catch
+ * those and show the definition fallback with the message.
+ */
+export class ComponentErrorBoundary extends React.Component<
+  { fallback?: string; children?: React.ReactNode },
+  { error: boolean }
+> {
+  override state = { error: false };
+  static getDerivedStateFromError() {
+    return { error: true };
+  }
+  override render() {
+    return this.state.error
+      ? h('aside', { role: 'alert' }, this.props.fallback ?? 'Component unavailable')
+      : this.props.children;
+  }
+}
 /** The same trusted React built-ins render local native templates and library instances. */
 export function ComponentRenderer(p: {
   source: string;
@@ -28,6 +49,7 @@ export function ComponentRenderer(p: {
   assets: Record<string, string>;
   open?: (path: string) => void;
   action?: (id: string, label: string, key: number) => React.ReactNode;
+  fallback?: string;
 }) {
   const label = (nodes: TemplateNode[]): string =>
     nodes
@@ -232,8 +254,13 @@ export function ComponentRenderer(p: {
     }
   };
   return h(
-    Surface,
-    { 'data-testid': 'component-renderer', style: { minWidth: 0 } },
-    parseComponentTemplate(p.source).map(render),
+    ComponentErrorBoundary,
+    // A new source remounts the boundary, so fixing the source recovers the mount.
+    { key: p.source, fallback: p.fallback },
+    h(
+      Surface,
+      { 'data-testid': 'component-renderer', style: { minWidth: 0 } },
+      parseComponentTemplate(p.source).map(render),
+    ),
   );
 }
