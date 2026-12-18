@@ -5966,6 +5966,7 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
     let overrides = Object.assign({}, ...chain.map((v) => v.props ?? {}), node.props ?? {});
     let presentation = node.presentation ??
         [...chain].reverse().find((v) => v.presentation !== undefined)?.presentation;
+    let componentPresentation;
     const release = node.release ?? [...chain].reverse().find((v) => v.release !== undefined)?.release;
     let presetLayout;
     const preset = type.startsWith('preset:');
@@ -6001,6 +6002,7 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
                 })());
         if (d.disabled)
             throw Error('Library component is disabled.');
+        componentPresentation = (0, component_library_1.resolveComponentPresentation)(d);
         schema = Object.fromEntries(selected.properties.map((p) => [p.name, { type: p.type, default: p.default }]));
         source = selected.source;
     }
@@ -6220,6 +6222,7 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         source,
         slots: node.slots ?? {},
         ...(recordLayout ? { recordLayout } : {}),
+        ...(componentPresentation ? { componentPresentation } : {}),
     };
 }
 function createAppResolver(app, files, state, queries) {

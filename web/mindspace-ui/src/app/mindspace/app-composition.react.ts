@@ -408,6 +408,7 @@ export function CompositionApp(p: CompositionProps) {
               return v[name];
             },
             assets: {},
+            presentation: r.componentPresentation,
             open: p.open,
             action: (id, label, key) =>
               h(Button, { key, disabled: p.design, onClick: () => action(id) }, label),
