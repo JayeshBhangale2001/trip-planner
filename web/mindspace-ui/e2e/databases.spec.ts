@@ -130,7 +130,7 @@ async function openDb(page: Page, mobile: boolean) {
   if(await edit.isEnabled()) await edit.click();
 }
 async function saved(page: Page) {
-  await expect(page.getByTestId('database-view').locator('[role="status"]')).toHaveText('Saved');
+  await expect(page.getByTestId('database-view').getByTestId('save-status')).toHaveText('Saved');
 }
 for (const mobile of [false, true]) {
   test(`database CRUD, formula, views and persistence ${mobile ? '360px' : 'desktop'}`, async ({
@@ -461,4 +461,81 @@ test('required max-length multiline text editor validates cell edits', async ({ 
   await notes.fill('ok\nfine');
   await notes.press('Tab');
   await expect.poll(storedNotes).toBe('ok\nfine');
+});
+
+test('explicit layout scope, reusable template, linked detail panel and keyboard navigation together', async ({ page }) => {
+  const f = await setup(page, false);
+  const goa = newRow(f.db);
+  goa.values[f.db.properties[0]!.id] = 'Goa';
+  f.db.rows.push(goa);
+  f.db.properties.push({ id: 'related', name: 'Related', type: 'relation', database: 'Trips.database.json' });
+  f.db.rows[0]!.values['related'] = [goa.id];
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(f.db));
+  await openDb(page, false);
+  const storedDb = () => JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  const personalWidths = () =>
+    page.evaluate(() => {
+      const all = JSON.parse(localStorage.getItem('mindspace-table-layout:Mindspace') || '{}');
+      return Object.values(all).map((l) => (l as { widths?: Record<string, number> }).widths?.['price'] ?? null);
+    });
+  const columnWidth = () =>
+    page.evaluate(() => document.querySelector('col[data-column="price"]')?.style.width || null);
+  // Keyboard navigation: arrows move the marked row and focus its open button; Enter opens the detail panel; Escape closes it and restores focus.
+  await page.getByTestId('database-table').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('selection-status')).toHaveText('1 selected');
+  await expect(page.getByRole('button', { name: 'Open record Himachal' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  let dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Himachal');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open record Himachal' })).toBeFocused();
+  // Linked detail panel: the relation summary in Himachal's panel opens Goa's panel.
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit record' });
+  const linked = dialog.locator('.relation-link').filter({ hasText: 'Goa' });
+  await expect(linked).toBeVisible();
+  await linked.click();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Goa');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // Reusable template: save Himachal (values + Markdown body), create a record from it and open its linked page.
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await dialog.getByText('Save a record template', { exact: true }).click();
+  await dialog.getByLabel('Template name', { exact: true }).fill('Layout trip template');
+  await dialog.getByLabel('Page body (Markdown)', { exact: true }).fill('## Layout packing\n\n- [ ] Tickets');
+  await dialog.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect.poll(() => storedDb().templates.length).toBe(1);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByLabel('Record template').selectOption({ label: 'Layout trip template' });
+  await page.getByTestId('new-record').click();
+  dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog.getByLabel('Price', { exact: true })).toHaveValue('25');
+  await dialog.getByRole('button', { name: 'Open page', exact: true }).click();
+  await page.getByTestId('file-mode-edit').click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Layout packing');
+  // Explicit local layout scope: resize stays on this device only and survives reload.
+  await openDb(page, false);
+  await page.getByText('Table layout', { exact: true }).click();
+  await page.getByLabel('Layout scope').selectOption('local');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('mindspace-layout-scope:Mindspace') || '')).toContain('local');
+  await page.locator('[aria-label="Resize Price"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(personalWidths).toContain(196);
+  await expect.poll(columnWidth).toBe('196px');
+  expect(storedDb().views[0]!.layout?.widths?.['price'] ?? null).toBeNull();
+  await page.goto('/');
+  await openDb(page, false);
+  await expect.poll(columnWidth).toBe('196px');
+  await page.getByText('Table layout', { exact: true }).click();
+  await expect(page.getByLabel('Layout scope')).toHaveValue('local');
+  // Switching scope carries the visible layout into the shared view; resetting this device's layout reveals it unchanged.
+  await page.getByLabel('Layout scope').selectOption('shared');
+  await expect.poll(() => storedDb().views[0]!.layout?.widths?.['price'] ?? null).toBe(196);
+  await page.getByRole('button', { name: "Reset this device's layout" }).click();
+  await expect.poll(personalWidths).not.toContain(196);
+  await expect.poll(columnWidth).toBe('196px');
 });
