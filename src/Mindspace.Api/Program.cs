@@ -171,6 +171,7 @@ app.MapPost("/api/apps/preview", (PreviewRequest r, PreviewService s, Cancellati
 app.MapPost("/api/apps/preview/share", (PreviewShareRequest r, PreviewService s, CancellationToken ct) => s.Share(r.Id, r.Now, r.Target, r.Path, r.Share, r.Vault, ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
 app.MapPost("/api/components/bridge/read", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.ReadAsync(r, ct));
+app.MapPost("/api/components/bridge/action", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.ActionAsync(r, ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();
