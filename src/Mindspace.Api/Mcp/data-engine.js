@@ -7890,6 +7890,7 @@ exports.formatRulesForCell = formatRulesForCell;
 exports.formatRulesForRow = formatRulesForRow;
 exports.resolveFormat = resolveFormat;
 exports.viewSummaries = viewSummaries;
+exports.viewGroupSubtotals = viewGroupSubtotals;
 exports.visibleRows = visibleRows;
 exports.parseCell = parseCell;
 exports.csvExport = csvExport;
@@ -8076,6 +8077,17 @@ function parseDatabase(source) {
                 !exports.SUMMARY_AGGREGATES.includes(s.aggregate)) ||
             new Set(v.summaries.map((s) => s?.id)).size !== v.summaries.length)))
         throw Error('Invalid view summaries.');
+    if (db.views.some((v) => v.groupSubtotals !== undefined &&
+        (!Array.isArray(v.groupSubtotals) ||
+            v.groupSubtotals.length > 10 ||
+            v.groupSubtotals.some((s) => !s ||
+                typeof s.id !== 'string' ||
+                !s.id ||
+                typeof s.property !== 'string' ||
+                !s.property ||
+                !exports.SUMMARY_AGGREGATES.includes(s.aggregate)) ||
+            new Set(v.groupSubtotals.map((s) => s?.id)).size !== v.groupSubtotals.length)))
+        throw Error('Invalid group subtotals.');
     if (db.views.some((v) => v.filterGroups !== undefined &&
         (!Array.isArray(v.filterGroups) ||
             v.filterGroups.length > 10 ||
@@ -8267,6 +8279,25 @@ function viewSummaries(view, rows, cell) {
                         : Math.max(...nums);
         return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
     });
+}
+/** Group subtotals run the shared summary engine over each caller-defined group of the visible rows, preserving first-seen key order. Count is the group's row count; numeric aggregates follow viewSummaries semantics (null when no numeric values remain in that group). */
+function viewGroupSubtotals(view, rows, cell, keyOf) {
+    const subtotals = view.groupSubtotals ?? [];
+    if (!subtotals.length)
+        return [];
+    const groups = new Map();
+    for (const row of rows) {
+        const key = keyOf(row);
+        const group = groups.get(key) ?? [];
+        group.push(row);
+        groups.set(key, group);
+    }
+    const subView = { ...view, summaries: subtotals };
+    return [...groups].map(([key, groupRows]) => ({
+        key,
+        count: groupRows.length,
+        summaries: viewSummaries(subView, groupRows, cell),
+    }));
 }
 function visibleRows(db, view, cell) {
     const rows = db.rows.filter((row) => {

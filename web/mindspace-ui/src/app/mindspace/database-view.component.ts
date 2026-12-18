@@ -43,6 +43,7 @@ import {
   serializeDatabase,
   SUMMARY_AGGREGATES,
   viewSummaries,
+  viewGroupSubtotals,
   uid,
   VIEW_TYPES,
   visibleRows,
@@ -204,6 +205,20 @@ export class DatabaseViewComponent {
     const view = this.view();
     return view ? viewSummaries(view, this.rows(), (r, p) => this.cell(r, p)) : [];
   });
+  protected readonly groupedSubtotals = computed(() => {
+    const view = this.view();
+    if (!view?.groupSubtotals?.length) return [];
+    const groupProperty = this.db()?.properties.find((p) => p.id === view.group);
+    return viewGroupSubtotals(
+      view,
+      this.rows(),
+      (r, p) => this.cell(r, p),
+      (r) => (groupProperty ? this.display(r, groupProperty) : 'All records'),
+    );
+  });
+  protected groupSubtotalsFor(name: string) {
+    return this.groupedSubtotals().find((g) => g.key === name)?.summaries ?? [];
+  }
   protected summaryName(id: string): string {
     return this.db()?.properties.find((p) => p.id === id)?.name ?? id;
   }
@@ -899,6 +914,29 @@ export class DatabaseViewComponent {
     this.editView(
       'summaries',
       (this.view()!.summaries ?? []).filter((_, i) => i !== index),
+    );
+  }
+  protected addGroupSubtotal(): void {
+    if ((this.view()?.groupSubtotals ?? []).length >= 10) return;
+    const first =
+      this.db()?.properties.find((p) => p.type === 'number') ?? this.db()?.properties[0];
+    if (!first) return;
+    const subtotal: DbSummary = {
+      id: uid(),
+      property: first.id,
+      aggregate: first.type === 'number' ? 'sum' : 'count',
+    };
+    this.editView('groupSubtotals', [...(this.view()?.groupSubtotals ?? []), subtotal]);
+  }
+  protected groupSubtotalRule(index: number, key: string, event: Event): void {
+    const subtotals = structuredClone(this.view()!.groupSubtotals ?? []);
+    Object.assign(subtotals[index]!, { [key]: this.text(event) });
+    this.editView('groupSubtotals', subtotals);
+  }
+  protected removeGroupSubtotal(index: number): void {
+    this.editView(
+      'groupSubtotals',
+      (this.view()!.groupSubtotals ?? []).filter((_, i) => i !== index),
     );
   }
   protected hide(p: DbProperty, event: Event): void {

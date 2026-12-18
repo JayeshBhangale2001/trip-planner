@@ -79,6 +79,11 @@ export interface DbSummaryResult {
   value: number | null;
   values: number;
 }
+export interface DbGroupSubtotals {
+  key: string;
+  count: number;
+  summaries: DbSummaryResult[];
+}
 export interface DbTableLayout {
   engine?: 'table' | 'community';
   widths?: Record<string, number>;
@@ -104,6 +109,7 @@ export interface DbView {
   search?: string;
   formatRules?: DbFormatRule[];
   summaries?: DbSummary[];
+  groupSubtotals?: DbSummary[];
   filterGroups?: DbFilterGroup[];
 }
 export interface DbTemplate {
@@ -360,6 +366,25 @@ export function parseDatabase(source: string): Database {
   if (
     db.views.some(
       (v) =>
+        v.groupSubtotals !== undefined &&
+        (!Array.isArray(v.groupSubtotals) ||
+          v.groupSubtotals.length > 10 ||
+          v.groupSubtotals.some(
+            (s) =>
+              !s ||
+              typeof s.id !== 'string' ||
+              !s.id ||
+              typeof s.property !== 'string' ||
+              !s.property ||
+              !SUMMARY_AGGREGATES.includes(s.aggregate),
+          ) ||
+          new Set(v.groupSubtotals.map((s) => s?.id)).size !== v.groupSubtotals.length),
+    )
+  )
+    throw Error('Invalid group subtotals.');
+  if (
+    db.views.some(
+      (v) =>
         v.filterGroups !== undefined &&
         (!Array.isArray(v.filterGroups) ||
           v.filterGroups.length > 10 ||
@@ -568,6 +593,29 @@ export function viewSummaries(
             : Math.max(...nums);
     return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
   });
+}
+/** Group subtotals run the shared summary engine over each caller-defined group of the visible rows, preserving first-seen key order. Count is the group's row count; numeric aggregates follow viewSummaries semantics (null when no numeric values remain in that group). */
+export function viewGroupSubtotals(
+  view: DbView,
+  rows: DbRow[],
+  cell: (row: DbRow, id: string) => Cell,
+  keyOf: (row: DbRow) => string,
+): DbGroupSubtotals[] {
+  const subtotals = view.groupSubtotals ?? [];
+  if (!subtotals.length) return [];
+  const groups = new Map<string, DbRow[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  const subView: DbView = { ...view, summaries: subtotals };
+  return [...groups].map(([key, groupRows]) => ({
+    key,
+    count: groupRows.length,
+    summaries: viewSummaries(subView, groupRows, cell),
+  }));
 }
 export function visibleRows(
   db: Database,

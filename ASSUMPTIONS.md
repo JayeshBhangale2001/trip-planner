@@ -639,3 +639,10 @@ These decisions close the open questions in [docs/plans/NOTION-UI.md](docs/plans
 - Evaluation is explicit and backward compatible: the legacy flat filters keep their existing all/any behaviour, then every group must also pass (AND across groups), with the group's own mode inside. An empty group passes vacuously. Existing saved views without groups evaluate exactly as before; no format migration is needed.
 - Multi-sort needs no new storage: `DbView.sorts` is already an ordered list applied in priority order by the shared evaluator and edited in that order in View settings.
 - This is the next slice of the M8 query/action-engine item. Custom grouping/subtotals/aggregation, bulk edits beyond the existing slice and undo/redo remain outstanding, so the MASTER checkbox for that item remains open.
+
+## Group subtotals (M8, 2026-12-18)
+
+- A group subtotal is saved data on the view (`DbView.groupSubtotals`, at most 10): the same property id plus aggregate (count/sum/average/min/max) shape as a summary. `parseDatabase` rejects unknown aggregates, empty ids/properties, duplicate ids and oversized sets before rendering, mirroring the summary validation.
+- `viewGroupSubtotals` runs over the caller's visible rows and a caller-supplied group key, preserving first-seen key order, then reuses the shared summary engine per group: count is the group size, numeric aggregates ignore error/empty/non-numeric cells, and a group with no numeric values yields null rather than a fabricated zero. Views without group subtotals are unchanged; no format migration is needed.
+- Presentation follows the existing board grouping: the database view keys groups by its Group property display value (or a single All records group when no Group property is set) and shows each board column's subtotals in its header. Preseeded empty option columns still show their zero count and simply have no subtotal values.
+- This is the next slice of the M8 query/action-engine item. Bulk edits beyond the existing slice and undo/redo remain outstanding, so the MASTER checkbox for that item remains open.
