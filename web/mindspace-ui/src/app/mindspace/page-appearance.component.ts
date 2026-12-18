@@ -1,13 +1,14 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { parseFrontmatter, patchFrontmatterProperty } from './lib/frontmatter';
-import { isImagePath } from './lib/paths';
+import { basename, isImagePath } from './lib/paths';
+import { displayPageName } from './lib/presentation';
 import { VaultService } from './vault.service';
 @Component({
   selector: 'app-page-appearance',
   imports: [IconComponent],
   template: `
-    <section class="page-appearance" (keydown.escape)="editing.set(false)">
+    <section class="page-appearance" [class.has-cover]="!!cover()" (keydown.escape)="editing.set(false)">
       @if (cover()) {
         <div class="document-cover" [style.background]="paint()">
           @if (url(); as image) {
@@ -27,10 +28,11 @@ import { VaultService } from './vault.service';
             {{ icon() }}
           </button>
         }
-        <button type="button" (click)="editing.set(!editing())" [disabled]="readonly() || !vault.writable()">
+        <button type="button" [class.hover-only]="!!icon() || !!cover()" (click)="editing.set(!editing())" [disabled]="readonly() || !vault.writable()">
           <app-icon name="image" />{{ cover() ? 'Change cover' : 'Add icon or cover' }}
         </button>
       </div>
+      <p class="page-title">{{ pageTitle() }}</p>
       @if (editing()) {
         <form class="appearance-panel" aria-label="Page appearance" (submit)="save($event)">
           <label
@@ -87,6 +89,7 @@ export class PageAppearanceComponent {
   protected readonly error = signal('');
   protected readonly emojis = ['📄', '🚀', '🌿', '📚', '💡', '🎯', '🗓️', '✍️', '🧭', '✨'];
   private readonly meta = computed(() => parseFrontmatter(this.vault.text(this.path())).data);
+  protected readonly pageTitle = computed(() => displayPageName(basename(this.path())));
   protected readonly icon = computed(() => String(this.meta()['icon'] ?? ''));
   protected readonly cover = computed(() => String(this.meta()['cover'] ?? ''));
   protected readonly images = computed(() => this.vault.filePaths().filter(isImagePath));

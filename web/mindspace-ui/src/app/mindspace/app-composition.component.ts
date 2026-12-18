@@ -3,6 +3,7 @@ import {
   DestroyRef,
   ElementRef,
   effect,
+  input,
   inject,
   signal,
   untracked,
@@ -16,7 +17,14 @@ import { AppCompositionService } from './app-composition.service';
 import { parseAppComposition } from './lib/app-composition';
 import { STYLE_PATH, normalizeVaultStyles } from './lib/app-styles';
 import { parsePreviewSnapshot } from './lib/app-preview';
-import { APPS_PATH, addVaultApp, resolveActiveApp, switchVaultApp } from './lib/app-registry';
+import {
+  APPS_PATH,
+  addVaultApp,
+  parseAppRegistry,
+  resolveActiveApp,
+  switchVaultApp,
+  type VaultApp,
+} from './lib/app-registry';
 import { isNativeApp } from './lib/platform';
 @Component({
   selector: 'app-composition',
@@ -84,11 +92,26 @@ export class AppCompositionComponent {
   private react?: typeof import('react');
   private view?: typeof import('./app-composition.react');
   private alive = true;
+  /**
+   * When set (app-page hosting, NOTION-UI N6), this host renders the
+   * registered app at this `.app.json` path instead of the active app.
+   */
+  readonly appPath = input<string>('');
+  private resolveTarget(): VaultApp {
+    const wanted = this.appPath();
+    if (!wanted) return resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable());
+    const app =
+      parseAppRegistry(this.vault.text(APPS_PATH)).apps.find((item) => item.path === wanted) ??
+      ({ id: 'app', title: 'App', path: wanted, access: 'read' } as VaultApp);
+    if (app.access === 'write' && !this.vault.writable())
+      throw Error('This app is limited to people who can edit the vault.');
+    return app;
+  }
   private editorPath() {
     try {
-      return resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable()).path;
+      return this.resolveTarget().path;
     } catch {
-      return 'Mindspace.app.json';
+      return this.appPath() || 'Mindspace.app.json';
     }
   }
   private readonly hostScheme = signal<'light' | 'dark'>(
@@ -137,6 +160,7 @@ export class AppCompositionComponent {
       this.vault.files();
       this.vault.writable();
       this.query();
+      this.appPath();
       this.commands.ready();
       this.service.preparing();
       this.commands.busy();
@@ -243,7 +267,7 @@ export class AppCompositionComponent {
       }
     }
     try {
-      const active = resolveActiveApp(this.vault.text(APPS_PATH), this.vault.writable()),
+      const active = this.resolveTarget(),
         source = this.vault.text(active.path),
         app = parseAppComposition(source);
       this.error.set('');

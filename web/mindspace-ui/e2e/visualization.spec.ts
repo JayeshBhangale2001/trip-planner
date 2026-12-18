@@ -232,6 +232,7 @@ test('mind map branch focus restores folds and standalone nodes open a dismissib
   await expect(beside.locator('[data-text="Plan"]')).not.toHaveClass(/is-muted/);
   await expect(page.getByTestId('note-view')).toBeVisible();
 
+  await page.getByRole('button', { name: 'Page actions', exact: true }).click();
   await page.getByTestId('ribbon-mind-map').click();
   await page.getByTestId('mind-map').locator('[data-text="Plan"] .mind-node-card').click();
   const dialog = page.getByRole('dialog', { name: 'Node content' });

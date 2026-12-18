@@ -180,7 +180,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator('[data-app-node="retained-note"]')).toContainText('Retained focus');
     expect(s.files.get('Mindspace.app.json')).not.toContain('retained-note');
     await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
-    await expect(page.getByRole('banner')).toContainText('Remote hub');
+    await expect(page.locator('app-composition').getByText('Remote hub', { exact: true })).toBeVisible();
     await expect(page.locator('[data-app-node="retained-note"]')).toHaveCount(0);
   });
 }

@@ -88,7 +88,7 @@
       (pointerdown)="$event.preventDefault()"
     >
       <span class="selection-label">Text <app-icon name="chevron-down" /></span>
-      @for (id of ['bold', 'italic', 'underline', 'link', 'style']; track id) {
+      @for (id of ['bold', 'italic', 'underline', 'strike', 'code', 'link', 'style']; track id) {
         <button
           type="button"
           [attr.aria-label]="label(id)"
@@ -98,6 +98,7 @@
           <app-icon [name]="commandIcon(id)" />
         </button>
       }
+      <button type="button" aria-label="Turn into" (click)="showInsert()">Turn into</button>
     </div>
   }
   @if (blockMenu()) {
@@ -182,16 +183,8 @@
       />
       <div class="command-results" role="listbox" aria-label="Commands">
         @for (command of results(); track command.id; let i = $index) {
-          @if (i === 0 || results()[i - 1].category !== command.category) {
-            <h3>
-              {{
-                command.category === 'Text'
-                  ? 'Basic blocks'
-                  : command.category === 'Knowledge'
-                    ? 'Pages & databases'
-                    : command.category
-              }}
-            </h3>
+          @if (i === 0 || slashGroup(results()[i - 1].category) !== slashGroup(command.category)) {
+            <h3>{{ slashGroup(command.category) }}</h3>
           }
           <button
             type="button"

@@ -81,7 +81,7 @@ for (const mobile of [false, true]) {
     await page.getByRole('button', { name: 'Details', exact: true }).click();
     await page.getByLabel('Transaction', { exact: true }).selectOption(id);
     await expect(page.locator('[data-app-node="detail"]')).toContainText('Chloe, Ada');
-    await page.getByRole('banner').scrollIntoViewIfNeeded();
+    await page.locator('app-composition header').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `../../docs/screenshots/app-relations-detail-${device}.png` });
     await page.getByRole('button', { name: 'Undo last change', exact: true }).click();
     await expect(page.locator('[data-app-node="detail"]')).toContainText(

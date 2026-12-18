@@ -251,6 +251,46 @@ export class VaultApi {
     await this.send(`/api/reminders/${id}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
+  lookupBarcode(code: string): Promise<{
+    found: boolean;
+    barcode: string;
+    attribution?: string;
+    product?: {
+      name: string;
+      brand?: string;
+      source: 'off';
+      sourceId: string;
+      incomplete?: boolean;
+      missingNutrients?: string[];
+      basis: 'per_100_g' | 'per_100_ml';
+      calories: number;
+      protein: number;
+      carbs: number;
+      fat: number;
+      servingLabel?: string | null;
+      servingGrams?: number | null;
+    };
+  }> {
+    return this.json(`/api/fitness/barcode/${encodeURIComponent(code)}`);
+  }
+
+  searchUsda(query: string): Promise<{
+    available: boolean;
+    results: {
+      name: string;
+      brand?: string;
+      source: 'usda';
+      sourceId: string;
+      basis: 'per_100_g' | 'per_100_ml';
+      calories: number;
+      protein: number;
+      carbs: number;
+      fat: number;
+    }[];
+  }> {
+    return this.json(`/api/fitness/usda/search?query=${encodeURIComponent(query)}`);
+  }
+
   async content<T>(route:string, body?:unknown, method='POST'):Promise<T> {
     const response=await this.send('/api/'+route,body===undefined?{}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok){let detail='The source or map changed. Preview again before saving.';try{const problem=await response.json() as {title?:string};if(problem.title)detail=problem.title;}catch{}throw new VaultRequestError(response.status,detail);}

@@ -550,3 +550,52 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Expand trusted declarative JSX additively with structured card parts, alerts/skeletons and enum-validated button variants/sizes. Keep arbitrary JS/imports/events closed until the separate sandbox runtime.
 - The catalogue and visual-edit helper are shared with the MCP data engine. A read-only preparation tool does not read a vault, write, publish or execute actions; normal revision-checked publication is still required.
 - Visual editing changes one opening tag and preserves surrounding source. A value containing both literal quote styles must be edited as child text; failed visual edits preserve the source. Inserted examples use explicit placeholders until the owner chooses their bindings/assets/actions.
+
+## Fitness Pal plan (2026-12-06)
+
+These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FITNESS-PAL.md). This note does not build the app.
+
+- The product is a dedicated React diary, not a composed Gym or Explore screen. F2–F5 and the Gym composition (#61) are superseded as the fitness product. Their code stays until the owner confirms a later hide. The Explore app (#62) stays in the repo and is not installed into the new vault. Both server vaults were deleted on 6 Dec 2026, so there is no live diary to migrate.
+- The new vault is named **Fitness**. It is created empty after `DATABASE_URL` points at a free Neon Postgres. The free Render database `mindspace-db` expires 13 Dec 2026. The connection string is typed into the Render dashboard and is not written into the repo.
+- ChatGPT calls `log_food` once. The server writes when every item resolves to one food. If an item matches several foods, the tool returns candidates and writes nothing for that item. It does not pick a brand or a meal the user did not name. An unnamed meal is stored as snacks with `mealUnspecified`. "Today" is the device's local diary date, not a UTC instant.
+- A catalog miss is saved only when the caller sets `estimate: true` and sends the nutrient numbers. The diary shows it as needing a check. Exercise does not add calories back into the food budget.
+- Food sources stay free. USDA FoodData Central is public domain and needs a free API key in the environment, not in git. Open Food Facts is used for barcodes under its licence, with attribution. The full IFCT 2017 tables are not vendored until redistribution is confirmed. FP1 seeds a small staple list (roti, paneer, peanut butter, and a few others) as Mindspace foods. `roti` is a serving on the roti food, not a global unit. Global units are g, ml, piece, and cup.
+- No calorie goal is invented. Remaining calories appear only after the owner sets a goal. Water defaults to a 2000 ml target and a 250 ml quick add, shown as a personal setting rather than advice.
+- Tailwind and shadcn/ui render inside `#fitness-pal` with preflight off, so the Angular shell keeps its current CSS. Dark mode follows the existing theme preference. The phone layout is designed at 360×800, with a bottom tab bar and safe areas.
+- Each milestone is one reversible PR. Hiding the old "Create fitness diary" and "Create gym app" buttons is a later change, not a deletion of the commands.
+
+## Fitness Pal UI mockups (2026-12-07)
+
+- The four images in [docs/plans/fitness-pal-mockups/](docs/plans/fitness-pal-mockups/) (Dashboard, Diary, Add Food, Progress) are the visual reference for FP2–FP4. They are AI-generated concept mockups with synthetic sample data. The build follows their layout, style, and Android feel; it is not pixel-exact.
+
+## Fitness Pal implementation (2026-12-09)
+
+- **One-time PR exception:** FP1–FP5 are delivered together in PR #67 (rather than five separate PRs) to conserve coding usage. This is a one-time exception to the one-PR-per-stage rule; future stage 6 (optional shadcn shell restyle) remains a separate PR.
+- **Food matching & estimates:** `log_food` and `search_foods` match whole words only and auto-pick only on a unique exact name or exact alias match. Any other word match (such as `milk`, `cheese`, or `tea`) returns candidates without writing. When `estimate: true` is sent with all four nutrient fields (`calories`, `protein`, `carbs`, `fat`), the estimate is logged directly with `source: "estimate"`; updating an estimate's `quantity` rescales its nutrients proportionally.
+- **Tool contract & first-use setup:** `date` is required in the user's local date (`Asia/Kolkata`, `YYYY-MM-DD`) and tool descriptions target `vault: Fitness`. `log_food` initializes any missing `Fitness/*.database.json` starter files atomically on first successful write.
+- **Offline queue & barcodes:** Offline `log_food` items freeze their exact `CommandOperation[]` payload and `idempotencyKey`, resend the exact saved request on reconnect, treat `"already exists"` responses as saved, surface non-network errors, and continue flushing remaining queued items without blocking. Open Food Facts barcode lookups (`/api/fitness/barcode/{code}`) convert kJ to kcal when kcal is missing, flag missing nutrients as `incomplete`, send a contact `User-Agent`, and use in-memory caching plus a 20 req/min rate limit (`fitness-external`).
+
+- **Fitness Pal review follow-up (2026-12-10):**
+  - USDA FoodData Central search (`/api/fitness/usda/search`) sends `USDA_FDC_API_KEY` via the `X-Api-Key` request header rather than a URL query parameter.
+  - Fitness Pal shares `mindspace-theme` (`light` / `dark` / `system`) in `localStorage` and updates `document.documentElement.dataset.theme` rather than maintaining a separate `mindspace-fitness-pal-theme` key.
+  - Non-error status notices (including `"Saved to your vault."` + `Undo`) render in a floating bottom `.fp-snackbar` above the tab bar so the `360x800` Dashboard keeps the Steps & Exercise card clear of the bottom navigation bar.
+  - Camera-based live barcode capture remains manual EAN/UPC entry in the Barcode lookup sheet without adding a paid or heavy camera plugin.
+
+## MCP Apps cards (2026-12-10)
+
+- Every MCP tool returns `structuredContent` for a card and one line of text for hosts that cannot draw a card. Fitness Pal tools use a dedicated card (log, ambiguous chooser, search, day, goals, weight, water, exercise, undo, and the other fitness writes). Every other tool uses one shared result card.
+- ChatGPT reads `openai/outputTemplate` and `text/html+skybridge`. Claude and Gemini Enterprise read `_meta.ui.resourceUri` and `text/html;profile=mcp-app`. The same HTML is registered at both URIs. Personal Gemini does not draw widgets yet, so it shows the text line.
+- Cards are self-contained HTML. They do not load a CDN or a paid chart library. Light and dark follow the host theme, then the device theme. The open link uses `Mcp:OAuth:PublicUrl` when that is set, otherwise `https://mindspace-vault.onrender.com`.
+- An ambiguous `log_food` result keeps the quantity, unit, and meal so a choice button can call `log_food` again with the chosen `food_id`. Undo calls `undo_last_fitness_write` through `window.openai.callTool` or the MCP Apps `tools/call` bridge. `log_exercise` records the activity and does not add those calories back to food remaining.
+
+## Notion-style shell (2026-12-10)
+
+These decisions close the open questions in [docs/plans/NOTION-UI.md](docs/plans/NOTION-UI.md). The plan PR does not change the shell.
+
+- **Inbox** holds three kinds of item: personal reminders (the existing reminder inbox), mentions, and app notifications. A mention is a wikilink or block reference that points at a page in this vault and appeared after the inbox was last opened; the shell computes it from vault text on the client. App notifications are local shell events (install finished, save failed, reminder became due). There is no stored log of MCP assistant writes that is safe to show, so the inbox does not invent "ChatGPT logged lunch". A later change can add that line only when the client can name the actor without reading a token.
+- **The sidebar groups pages by top-level folder** (Fitness, Trips, and so on). Notes at the vault root sit in a Pages section. Nesting inside a section stays the current file tree. A folder is still a page.
+- **Inside a mini app on a phone, that app's tab bar replaces the Mindspace bottom bar.** The shell does not stack two bars. Back leaves the app and shows the Mindspace bar again.
+- **PR #63 is not merged and not rebased for this work.** It is a React/Radix foundation based on `119ca02`, before Fitness Pal, and its description says not to merge it automatically. The Notion chrome stays in the Angular shell, which already has dialogs. Fitness Pal keeps the primitives in `app/fitness/ui/primitives.ts`. #63 can still land later as its own React-app change.
+- **Shortcuts that already ship stay.** `Ctrl+\` splits the pane. `Ctrl+Shift+B` collapses the sidebar. `Ctrl+P` opens the command palette. `Ctrl+K` opens that same palette only when focus is outside a text field and the editor; inside the editor it remains the link command. `Ctrl+O` stays quick-open.
+- **Web Home** is a column of recents and favorites, not a third sidebar mode. The vault root opens Home instead of taking over the screen with Fitness Pal (that takeover ends in N6, not in the plan PR).
+- Mockup text that the generator got wrong is not binding: the M4 fat goal is not 50 g (the sample target is 60 g), the W3 breadcrumb is `Apps / Fitness Pal`, and the W4 footer hint is `Ctrl ↵`.

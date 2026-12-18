@@ -9,6 +9,7 @@ import {
   parseAppManifest,
   type DiaryChange,
 } from './lib/diary-app';
+import { DIARY_APP_ID, DIARY_PAGE_PATH, appPageSource } from './lib/app-pages';
 @Injectable({ providedIn: 'root' })
 export class DiaryAppService {
   readonly vault = inject(VaultService);
@@ -37,8 +38,14 @@ export class DiaryAppService {
     if (this.busy()) return;
     try {
       await this.activate();
-      await this.commands.run(appStarter().operations);
-      await this.router.navigate(['/v', this.vault.name()], { queryParams: { app: 'today' } });
+      const ops = [...appStarter().operations];
+      if (!this.vault.filePaths().includes(DIARY_PAGE_PATH)) {
+        ops.push({ kind: 'create', path: DIARY_PAGE_PATH, text: appPageSource(DIARY_APP_ID) });
+      }
+      await this.commands.run(ops);
+      await this.router.navigate(['/v', this.vault.name(), ...DIARY_PAGE_PATH.split('/')], {
+        queryParams: { app: 'today' },
+      });
     } catch (e) {
       this.error.set((e as Error).message);
       throw e;

@@ -1,4 +1,5 @@
 import {AppCompositionService} from './app-composition.service';
+import { FitnessPalService } from '../fitness/fitness-pal.service';
 import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
@@ -41,6 +42,17 @@ import { AuthService } from './auth.service';
 import { migrateBrowserStorage, storageKeys } from './lib/storage';
 import { VaultService } from './vault.service';
 import { VaultSwitcherComponent } from './vault-switcher.component';
+import { listShellApps, type ShellApp } from './lib/shell-apps';
+import { FitnessPalComponent } from '../fitness/fitness-pal.component';
+import { DiaryAppComponent } from './diary-app.component';
+import { AppCompositionComponent } from './app-composition.component';
+import { appPageSource, resolveAppPageForPath } from './lib/app-pages';
+import { VaultApi } from './vault-api';
+import { RemindersService } from './reminders.service';
+import { InboxService } from './inbox.service';
+import { findMentions, unseen, type InboxMention, type InboxNotice } from './lib/inbox';
+import { PlatformService } from './platform.service';
+import { readThemeChoice, resolveTheme, storeThemeChoice, type ThemeChoice } from './lib/theme';
 
 type EditorMode = 'live' | 'read' | 'source';
 
@@ -90,7 +102,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -119,68 +131,104 @@ interface ToastNote {
     } @else {
       <div class="workspace" [class.is-zen]="zen()">
         @if (leftOpen() && !zen()) {
-          <aside id="workspace-sidebar" class="sidebar" [style.width.px]="leftWidth()" aria-label="Pages sidebar">
+          <aside id="workspace-sidebar" class="sidebar notion-sidebar" [style.width.px]="leftWidth()" aria-label="Pages sidebar">
             <header class="side-head">
-              @if (vault.kind() === 'server') { <app-vault-switcher /> } @else { <strong>{{ vault.name() }}</strong> }
-              <span class="quiet">{{ vault.kind() === 'server' ? 'Workspace' : vault.writable() ? (vault.kind() === 'memory' ? 'In this tab' : 'On this computer') : 'Read-only' }}</span>
-              <div class="side-tabs sidebar-switches">
-                <button type="button" title="File explorer" [class.active]="leftTab() === 'files'" (click)="leftTab.set('files')"><app-icon name="folder-open" /></button>
-                <button type="button" title="Search" [class.active]="leftTab() === 'search'" (click)="leftTab.set('search')"><app-icon name="search" /></button>
-                <button type="button" title="Bookmarks" [class.active]="leftTab() === 'bookmarks'" (click)="leftTab.set('bookmarks')"><app-icon name="bookmark" /></button>
-              </div>
+              @if (vault.kind() === 'server') {
+                <app-vault-switcher [manageTick]="shareTick()" [menuTick]="vaultMenuTick()" />
+              } @else {
+                <div class="vault-current local-vault">
+                  <span class="vault-mark" aria-hidden="true">M</span>
+                  <span class="vault-label"><strong>Mindspace</strong><small>{{ vault.name() }}</small></span>
+                </div>
+              }
             </header>
-            <nav class="ribbon" aria-label="Workspace">
-              <button type="button" title="File explorer" (click)="leftTab.set('files')" [class.active]="leftTab() === 'files'"><app-icon name="file-text" /><span>Pages</span></button>
-              <button type="button" title="Search (Ctrl+Shift+F)" (click)="leftTab.set('search')" [class.active]="leftTab() === 'search'"><app-icon name="search" /><span>Search</span><kbd>⇧⌘F</kbd></button>
-              <button type="button" title="Bookmarks" (click)="leftTab.set('bookmarks')" [class.active]="leftTab() === 'bookmarks'"><app-icon name="star" /><span>Favorites</span></button>
-              <div class="workspace-tools" role="group" aria-label="Workspace tools">
-                <button type="button" title="Graph view (Ctrl+G)" (click)="openGraph('vault')"><app-icon name="network" /></button>
-                <button type="button" title="Open mind map of current note" data-testid="ribbon-mind-map" (click)="openMind(activePath())"><app-icon name="waypoints" /></button>
-                <button type="button" title="Create expense tracker" (click)="newExpenseApp()"><app-icon name="database" /></button>
-                <button type="button" title="Create composable app" (click)="newComposableApp()"><app-icon name="grid" /></button>
-                <button type="button" title="Create fitness diary app" (click)="diaryAppInstall()"><app-icon name="heart" /></button>
-                <button type="button" title="Create gym app" (click)="newGymApp()"><app-icon name="calendar" /></button>
-                <button type="button" title="Create Explore World app" (click)="newExploreApp()"><app-icon name="map" /></button>
-                <button type="button" title="New connected page" (click)="newConnectedDocument()"><app-icon name="file-text" /></button>
-                <button type="button" title="New React component" aria-label="New React component" (click)="newReactComponent()"><app-icon name="code" /></button><button type="button" title="New database" (click)="newDatabase()"><app-icon name="database" /></button>
-                <button type="button" title="New drawing" (click)="newDrawing()"><app-icon name="image" /></button>
-                <button type="button" title="New canvas" (click)="newCanvas()"><app-icon name="workflow" /></button>
-                <button type="button" title="Command palette (Ctrl+P)" (click)="palette.set('commands')"><app-icon name="command" /></button>
-                <button type="button" title="Open today's daily note" (click)="dailyNote()"><app-icon name="calendar" /></button>
-                <button type="button" title="Focus mode" (click)="zen.set(true)"><app-icon name="maximize" /></button>
-                <button type="button" title="Settings" (click)="settingsOpen.set(true)"><app-icon name="settings" /></button>
-              </div>
+            <nav class="notion-nav" data-testid="workspace-nav" aria-label="Workspace">
+              <button type="button" (click)="palette.set('search')"><app-icon name="search" /><span>Search</span></button>
+              <button type="button" [class.active]="board() === 'home'" (click)="showBoard('home')"><app-icon name="home" /><span>Home</span></button>
+              <button type="button" [class.active]="board() === 'inbox'" (click)="showBoard('inbox')"><app-icon name="mail" /><span>Inbox</span>@if (inboxCount()) { <span class="nav-badge">{{ inboxCount() }}</span> }</button>
             </nav>
-            @if (leftTab() === 'files') {
-              <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" [revealTick]="revealTick()" (opened)="openFile($event)" (openWhere)="openWhere($event)" />
-            } @else if (leftTab() === 'search') {
-              <div class="search-pane">
-                <input data-testid="vault-search" placeholder="Search" [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" />
-                @for (hit of searchHits(); track hit.path + hit.line) {
-                  <button type="button" class="link-row" (click)="openFile(hit.path)"><span>{{ hit.path }}</span><small>{{ hit.snippet }}</small></button>
-                }
-              </div>
-            } @else {
-              <div class="tag-pane">
+            <div class="sidebar-scroll">
+              <section class="nav-section" aria-label="Favorites">
+                <h2>Favorites</h2>
                 @for (path of bookmarks(); track path) {
-                  <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span></button>
+                  <button type="button" class="nav-row" [class.active]="path === activePath()" (click)="openFile(path)"><app-icon name="file-text" /><span>{{ stem(path) }}</span></button>
                 } @empty {
-                  <p class="quiet">No bookmarks yet. Use the command Bookmark.</p>
+                  <p class="quiet">No favorites yet. Star a page to pin it.</p>
                 }
-              </div>
-            }
-
+              </section>
+              <app-explorer [active]="activePath() ?? ''" [revealPath]="revealPath()" [revealTick]="revealTick()" (opened)="openFile($event)" (openWhere)="openWhere($event)" (favorite)="toggleBookmarkPath($event)" />
+              <section class="nav-section" aria-label="Apps">
+                <h2>Apps</h2>
+                @for (app of installedApps(); track app.id) {
+                  <button type="button" class="nav-row" (click)="openInstalled(app)"><span class="app-emoji" aria-hidden="true">{{ app.emoji }}</span><span>{{ app.title }}</span></button>
+                } @empty {
+                  <p class="quiet">No apps installed. Create one from the command palette.</p>
+                }
+              </section>
+            </div>
+            <div class="sidebar-foot">
+              <button type="button" (click)="settingsOpen.set(true)"><app-icon name="settings" /><span>Settings</span></button>
+              <button type="button" [class.active]="board() === 'trash'" (click)="showBoard('trash')"><app-icon name="trash" /><span>Trash</span></button>
+            </div>
           </aside>
           <div class="splitter" title="Resize sidebar" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Sidebar width" aria-valuemin="220" aria-valuemax="400" [attr.aria-valuenow]="leftWidth()" (keydown)="resizeSidebarKey($event)" (pointerdown)="startResize('left', $event)"></div>
         }
         <section class="stage">
-          @if (!leftOpen() && !zen()) { <nav class="sidebar-rail" aria-label="Collapsed workspace navigation"><button type="button" aria-label="Show pages sidebar" (click)="toggleSidebar()"><app-icon name="menu" /></button><button type="button" aria-label="Search vault" (click)="leftTab.set('search'); toggleSidebar()"><app-icon name="search" /></button><button type="button" aria-label="Favorites" (click)="leftTab.set('bookmarks'); toggleSidebar()"><app-icon name="star" /></button></nav> }
-          <div class="panes">
+          @if (!leftOpen() && !zen()) { <nav class="sidebar-rail" aria-label="Collapsed workspace navigation"><button type="button" aria-label="Show pages sidebar" (click)="toggleSidebar()"><app-icon name="menu" /></button><button type="button" aria-label="Search vault" (click)="palette.set('search')"><app-icon name="search" /></button><button type="button" aria-label="Favorites" (click)="showBoard('home')"><app-icon name="star" /></button></nav> }
+          @if (board(); as currentBoard) {
+            <header class="notion-top">
+              <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
+              <strong class="board-title">{{ currentBoard === 'home' ? 'Home' : currentBoard === 'inbox' ? 'Inbox' : 'Trash' }}</strong>
+            </header>
+            <div class="notion-board" [attr.data-board]="currentBoard">
+              @if (currentBoard === 'home') {
+                <section aria-label="Recent">
+                  <h2>Recent</h2>
+                  @for (path of recentFiles(); track path) {
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span><small>{{ path }}</small></button>
+                  } @empty { <p class="quiet">Pages you open will show up here.</p> }
+                </section>
+                <section aria-label="Favorite pages">
+                  <h2>Favorites</h2>
+                  @for (path of bookmarks(); track path) {
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span></button>
+                  } @empty { <p class="quiet">Star a page to keep it here.</p> }
+                </section>
+              } @else if (currentBoard === 'inbox') {
+                <section aria-label="Inbox">
+                  <p class="quiet">Reminders, mentions, and app notices.</p>
+                  @for (item of reminders.due(); track item.reminder.id) {
+                    <button type="button" class="link-row" (click)="reminders.open(item)"><span>{{ item.reminder.title }}</span><small>Due</small></button>
+                  }
+                  @for (mention of inboxSnapshot()?.mentions ?? unseenMentions(); track mention.id) {
+                    <button type="button" class="link-row" data-testid="inbox-mention" (click)="openFile(mention.sourcePath, mention.heading)"><span>{{ stem(mention.targetPath) }} mentioned</span><small>{{ mention.sourcePath }} → {{ mention.targetPath }}</small></button>
+                  }
+                  @for (notice of inboxSnapshot()?.notices ?? inbox.unseenNotices(); track notice.id) {
+                    <div class="link-row" data-testid="inbox-notice"><span>{{ notice.text }}</span><small>App notice</small></div>
+                  }
+                  @if (!reminders.due().length && !(inboxSnapshot()?.mentions ?? unseenMentions()).length && !(inboxSnapshot()?.notices ?? inbox.unseenNotices()).length) { <p>Inbox is clear.</p> }
+                </section>
+              } @else {
+                <section aria-label="Trash">
+                  @if (vault.kind() !== 'server') {
+                    <p class="quiet">Trash is kept for server vaults. This vault stays in the browser.</p>
+                  } @else if (trashError()) {
+                    <p role="alert">{{ trashError() }}</p>
+                  } @else {
+                    @for (item of trashed(); track item.path) {
+                      <div class="link-row"><span>{{ item.originalPath }}</span><button type="button" (click)="restoreTrashed(item)">Restore</button></div>
+                    } @empty { <p class="quiet">Trash is empty.</p> }
+                  }
+                </section>
+              }
+            </div>
+          }
+          <div class="panes" [class.is-hidden]="!!board()">
             @for (pane of panes(); track pane.id; let last = $last) {
               <div class="pane" [class.active]="pane.id === activePaneId()" (pointerdown)="activePaneId.set(pane.id)">
                 <div class="pane-toolbar">
                   <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
-                  <div class="tabbar" role="tablist">
+                  <div class="tabbar" role="tablist" [class.single-tab]="pane.tabs.length < 2">
                     @for (tab of pane.tabs; track tab.id) {
                       <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
                         <span>{{ tabTitle(tab) }}</span>
@@ -218,14 +266,25 @@ interface ToastNote {
                           }
                         </nav>
                         <app-reminders [path]="file.path" />
-                        @if (isMarkdownPath(file.path)) {
-                          <div class="note-actions"><button type="button" class="icon-btn" title="Page details" [attr.aria-expanded]="rightOpen()" (click)="rightOpen.set(!rightOpen())"><app-icon name="more" /></button>
-                            <button type="button" class="icon-btn" data-testid="mind-map-toggle" title="Mind map beside the note" [class.active]="file.mind" (click)="toggleMind(pane.id, file.id)"><app-icon name="waypoints" /></button>
-                            <button type="button" class="icon-btn" title="Formatting toolbar" [class.active]="editorToolbar()" (click)="toggleToolbar()"><app-icon name="type" /></button>
-                          </div>
+                        @if (appPageFor(file.path)) { <span class="app-pill">App</span> }
+                        @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" /> }
+                        <button type="button" class="icon-btn" title="Favorite" [class.active]="bookmarks().includes(file.path)" [attr.aria-pressed]="bookmarks().includes(file.path)" (click)="toggleBookmarkPath(file.path)"><app-icon name="star" /></button>
+                        @if (vault.kind() === 'server') {
+                          <button type="button" class="icon-btn" title="Share" (click)="shareTick.update((n) => n + 1)"><app-icon name="arrow-up-right" /></button>
                         }
+                        <div class="note-actions">
+                          <button type="button" class="icon-btn" data-testid="mind-map-toggle" title="Mind map beside the note" [class.active]="file.mind" (click)="toggleMind(pane.id, file.id)"><app-icon name="waypoints" /></button>
+                          <button type="button" class="icon-btn" aria-label="Page actions" title="Page actions" [attr.aria-expanded]="pageMenu() === pane.id" (click)="pageMenu.set(pageMenu() === pane.id ? '' : pane.id)"><app-icon name="more" /></button>
+                          @if (pageMenu() === pane.id) {
+                            <div class="page-menu" role="menu">
+                              <button type="button" role="menuitem" (click)="rightOpen.set(true); pageMenu.set('')">Page details</button>
+                              <button type="button" role="menuitem" data-testid="ribbon-mind-map" (click)="openMind(file.path); pageMenu.set('')">Mind map</button>
+                              <button type="button" role="menuitem" (click)="zen.set(true); pageMenu.set('')">Focus mode</button>
+                              <button type="button" role="menuitem" (click)="toggleToolbar(); pageMenu.set('')">Formatting toolbar</button>
+                            </div>
+                          }
+                        </div>
                       </header>
-                  <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" />
                   @if (isDocumentPath(file.path)) {
                     <div class="pane-body" style="overflow:auto"><app-connected-document [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openFile($event.target)" /></div>
                   } @else if (isDatabasePath(file.path)) {
@@ -233,6 +292,14 @@ interface ToastNote {
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
                       <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
+                    </div>
+                  } @else if (appPageFor(file.path) && showAppHost(file)) {
+                    <div class="pane-body app-page-host" data-testid="app-page-host">
+                      @switch (appPageFor(file.path)?.kind) {
+                        @case ('fitness-pal') { <app-fitness-pal /> }
+                        @case ('diary') { <app-diary-app /> }
+                        @default { <app-composition [appPath]="appPageFor(file.path)?.compositionPath ?? ''" /> }
+                      }
                     </div>
                   } @else {
                     <div class="note-scroll" [class.with-mind]="!!file.mind && isMarkdownPath(file.path)">
@@ -381,7 +448,7 @@ interface ToastNote {
       </div>
     }
     @if (palette()) {
-      <app-palette [mode]="palette()!" [commands]="commands()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
+      <app-palette [mode]="palette()!" [commands]="commands()" [actions]="quickActions()" [recent]="recentFiles()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
     }
     @if (settingsOpen()) {
       <div class="palette-backdrop" (click)="settingsOpen.set(false)"></div>
@@ -389,7 +456,13 @@ interface ToastNote {
         <header class="side-head"><strong>Settings</strong></header>
         <div class="settings-body">
           <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
-          <button type="button" class="btn" (click)="theme.set(theme() === 'dark' ? 'light' : 'dark')">{{ theme() === 'dark' ? 'Use light theme' : 'Use dark theme' }}</button>
+          <label>Theme
+            <select [value]="theme()" (change)="theme.set($any($event.target).value)">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
           <app-style-editor />
           <div class="accent-row">
             @for (color of accents; track color) {
@@ -457,12 +530,17 @@ interface ToastNote {
 })
 export class WorkspaceComponent {
   private readonly composition=inject(AppCompositionService);
-  protected newExpenseApp(){void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message));}
-  protected newGymApp(){void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
-  protected newExploreApp(){void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
-  protected newComposableApp(){void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private installNotice(run: Promise<unknown>, label: string): void {
+    void run.then(() => this.inbox.recordNotice(`${label} installed.`, 'install')).catch(e=>this.vault.notice.set(e.message));
+  }
+  protected newExpenseApp(){this.installNotice(this.composition.install('expenses'), 'Expense tracker app');}
+  protected newGymApp(){this.installNotice(this.composition.install('gym'), 'Gym app');}
+  protected newExploreApp(){this.installNotice(this.composition.install('explore'), 'Explore World app');}
+  protected newComposableApp(){this.installNotice(this.composition.install(), 'Personal Hub app');}
+  private readonly fitnessPal = inject(FitnessPalService);
+  protected fitnessPalInstall(){this.installNotice(this.fitnessPal.install(), 'Fitness Pal app');}
   private readonly diaryApp=inject(DiaryAppService);
-  protected diaryAppInstall(){void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
+  protected diaryAppInstall(){this.installNotice(this.diaryApp.install(), 'Fitness Diary app');}
   protected readonly displayPageName = displayPageName;
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
@@ -485,7 +563,7 @@ export class WorkspaceComponent {
   protected readonly propertiesMode = signal<'inline' | 'hidden' | 'sidebar'>((localStorage.getItem('mindspace-properties-mode') as 'inline' | 'hidden' | 'sidebar') || 'inline');
   protected readonly editorToolbar = signal(localStorage.getItem('mindspace-editor-toolbar') === '1');
   protected readonly zen = signal(false);
-  protected readonly leftWidth = signal(Math.min(400, Math.max(220, readWidth('mindspace-left-width', 264))));
+  protected readonly leftWidth = signal(Math.min(400, Math.max(220, readWidth('mindspace-left-width', 240))));
   protected readonly rightWidth = signal(readWidth('mindspace-right-width', 280));
   protected readonly accent = signal(!localStorage.getItem('mindspace-accent') || localStorage.getItem('mindspace-accent') === '#7c6aef' ? '#2383e2' : localStorage.getItem('mindspace-accent')!);
   protected readonly accents = ['#2383e2', '#7c6aef', '#3b82f6', '#0f766e', '#d97706', '#e11d48'];
@@ -497,9 +575,20 @@ export class WorkspaceComponent {
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
-  protected readonly theme = signal<'light' | 'dark'>(localStorage.getItem('mindspace-theme') === 'dark' ? 'dark' : 'light');
+  protected readonly theme = signal<ThemeChoice>(readThemeChoice());
+  protected readonly resolvedTheme = computed(() => resolveTheme(this.theme(), this.platform.systemDark()));
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly palette = signal<'switcher' | 'search' | 'commands' | null>(null);
+  protected readonly board = signal<'home' | 'inbox' | 'trash' | null>(null);
+  protected readonly pageMenu = signal('');
+  protected readonly shareTick = signal(0);
+  protected readonly vaultMenuTick = signal(0);
+  protected readonly trashed = signal<{ path: string; originalPath: string; revision: number; publicId?: string }[]>([]);
+  protected readonly trashError = signal('');
+  protected readonly reminders = inject(RemindersService);
+  protected readonly inbox = inject(InboxService);
+  protected readonly platform = inject(PlatformService);
+  private readonly trashApi = new VaultApi(this.auth);
   protected readonly isImagePath = isImagePath;
   protected readonly isDocumentPath = isDocumentPath;
   protected readonly isDatabasePath = isDatabasePath;
@@ -524,6 +613,25 @@ export class WorkspaceComponent {
     if (!path || !isMarkdownPath(path)) return null;
     return countNote(this.vault.text(path));
   });
+
+  protected readonly inboxSnapshot = signal<{ mentions: InboxMention[]; notices: InboxNotice[] } | null>(null);
+  protected readonly allMentions = computed(() => findMentions(this.vault.texts(), this.vault.filePaths()));
+  protected readonly unseenMentions = computed(() => unseen(this.allMentions(), this.inbox.seenIds()));
+  protected readonly inboxCount = computed(() => this.reminders.due().length + this.unseenMentions().length + this.inbox.unseenNotices().length);
+  protected readonly installedApps = computed(() => {
+    this.vault.texts();
+    return listShellApps(this.vault.texts());
+  });
+  protected readonly quickActions = computed<PaletteCommand[]>(() => [
+    { id: 'new-page', title: 'New page', run: () => void this.newNote() },
+    ...this.installedApps().map((app) => ({
+      id: `open-${app.id}`,
+      title: `Open ${app.title}`,
+      run: () => this.openInstalled(app)
+    })),
+    { id: 'switch-vault', title: 'Switch vault', run: () => this.vaultMenuTick.update((n) => n + 1) },
+    { id: 'toggle-dark', title: 'Toggle dark mode', run: () => this.theme.set(this.resolvedTheme() === 'dark' ? 'light' : 'dark') }
+  ]);
 
   protected readonly searchHits = computed(() => {
     const docs = [...this.vault.texts().entries()]
@@ -596,11 +704,12 @@ export class WorkspaceComponent {
     { id: 'bookmark', title: 'Bookmark: Bookmark current file', run: () => this.toggleBookmark() },
     { id: 'daily', title: "Daily notes: Open today's daily note", run: () => void this.dailyNote() },
     { id: 'template', title: 'Templates: Insert template', run: () => this.insertTemplate() },
-    {id:'expense-app',title:'App: Create an expense tracker',run:()=>void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message))},
-    {id:'gym-app',title:'App: Create a gym app from shared components',run:()=>void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message))},
-    {id:'explore-app',title:'App: Create an Explore World app',run:()=>void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message))},
-    {id:'composable-app',title:'App: Create a composable personal hub',run:()=>void this.composition.install().catch(e=>this.vault.notice.set(e.message))},
-    { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message)) },
+    {id:'expense-app',title:'App: Create an expense tracker',run:()=>this.installNotice(this.composition.install('expenses'), 'Expense tracker app')},
+    {id:'gym-app',title:'App: Create a gym app from shared components',run:()=>this.installNotice(this.composition.install('gym'), 'Gym app')},
+    {id:'explore-app',title:'App: Create an Explore World app',run:()=>this.installNotice(this.composition.install('explore'), 'Explore World app')},
+    {id:'composable-app',title:'App: Create a composable personal hub',run:()=>this.installNotice(this.composition.install(), 'Personal Hub app')},
+    { id: 'fitness-pal-app', title: 'App: Create Fitness Pal app', run: () => this.installNotice(this.fitnessPal.install(), 'Fitness Pal app') },
+    { id: 'fitness-app', title: 'App: Create a fitness diary (Today and Diary)', run: () => this.installNotice(this.diaryApp.install(), 'Fitness Diary app') },
     { id: 'connected-document', title: 'Page: Create a connected React document', run: () => void this.newConnectedDocument() },
     {id:'react-component',title:'React: Create a reusable component',run:()=>void this.newReactComponent()},
     { id: 'database', title: 'Database: Create a database', run: () => void this.newDatabase() },
@@ -628,10 +737,12 @@ export class WorkspaceComponent {
       void this.followRoute(params.get('vault'), params.get('file') ?? '', query.get('heading') ?? undefined);
     });
     effect(() => {
-      const theme = this.theme();
-      document.documentElement.dataset['theme'] = theme;
-      document.documentElement.style.colorScheme = theme;
-      localStorage.setItem('mindspace-theme', theme);
+      const choice = this.theme();
+      const resolved = resolveTheme(choice, this.platform.systemDark());
+      document.documentElement.dataset['theme'] = resolved;
+      document.documentElement.style.colorScheme = resolved;
+      storeThemeChoice(choice);
+      void this.platform.setStatusBarTheme(resolved);
     });
     effect(() => {
       const accent = this.accent();
@@ -645,6 +756,7 @@ export class WorkspaceComponent {
         this.vault.notice.set('');
         const key = rememberedNotice(message);
         if (key && localStorage.getItem(key) === 'off') return;
+        this.inbox.recordNotice(message, 'notice');
         this.pushToast(message, Boolean(key), key ?? undefined);
       });
     });
@@ -653,12 +765,15 @@ export class WorkspaceComponent {
       if (!message) return;
       untracked(() => {
         this.vault.error.set('');
+        this.inbox.recordNotice(message, 'error');
         this.pushToast(message, false);
       });
     });
     effect(() => {
       const name = this.vault.name();
       if (!name) return;
+      this.inbox.bind(name);
+      this.inboxSnapshot.set(null);
       try {
         this.bookmarks.set(JSON.parse(localStorage.getItem(`mindspace-bookmarks:${name}`) ?? '[]') as string[]);
       } catch {
@@ -801,6 +916,11 @@ export class WorkspaceComponent {
     } else if (key === 'o' && !event.shiftKey) {
       event.preventDefault();
       this.palette.set('switcher');
+    } else if (key === 'k' && !event.shiftKey) {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"], .ProseMirror')) return;
+      event.preventDefault();
+      this.palette.set('search');
     } else if (key === 'p' && !event.shiftKey) {
       event.preventDefault();
       this.palette.set('commands');
@@ -871,13 +991,93 @@ export class WorkspaceComponent {
     this.leftWidth.set(event.key==='Home'?220:event.key==='End'?400:Math.min(400,Math.max(220,this.leftWidth()+(event.key==='ArrowRight'?16:-16))));
     localStorage.setItem('mindspace-left-width',String(this.leftWidth()));
   }
-  protected ribbon(tab: 'files' | 'search' | 'bookmarks'): void {
-    if (this.leftOpen() && this.leftTab() === tab) this.leftOpen.set(false);
-    else {
-      this.leftOpen.set(true);
-      this.leftTab.set(tab);
+  protected showBoard(board: 'home' | 'inbox' | 'trash'): void {
+    if (board === 'inbox' && !(this.board() === 'inbox' && this.inboxSnapshot())) {
+      const mentions = this.unseenMentions();
+      const notices = this.inbox.unseenNotices();
+      this.inboxSnapshot.set({ mentions, notices });
+      this.inbox.markSeen([...mentions.map((m) => m.id), ...notices.map((n) => n.id)]);
+    } else if (board !== 'inbox') {
+      this.inboxSnapshot.set(null);
     }
-    this.palette.set(null);
+    this.board.set(board);
+    this.pageMenu.set('');
+    if (board === 'trash') void this.loadTrash();
+  }
+
+  protected openInstalled(app: ShellApp): void {
+    if (!app.path) return;
+    // Apps installed before app pages (N6) get their page created on first
+    // open, so a sidebar entry always lands on a real page.
+    if (
+      !this.vault.filePaths().includes(app.path) &&
+      this.vault.writable() &&
+      this.vault.kind() === 'server'
+    ) {
+      void this.composition.commands
+        .activate()
+        .then(() =>
+          this.composition.commands.run([
+            { kind: 'create', path: app.path, text: appPageSource(app.id) },
+          ]),
+        )
+        .then(() => this.openFile(app.path))
+        .catch((e) => this.vault.error.set((e as Error).message));
+      return;
+    }
+    this.openFile(app.path);
+  }
+
+  protected appPageFor(path: string) {
+    this.vault.texts();
+    try {
+      return resolveAppPageForPath(path, {
+        get: (p) => this.vault.text(p),
+        writable: this.vault.writable(),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  protected showAppHost(tab: FileTab): boolean {
+    return tab.mode === 'read' || this.route.snapshot.queryParamMap.get('builder') === '1';
+  }
+
+  private async loadTrash(): Promise<void> {
+    if (this.vault.kind() !== 'server' || !this.vault.name()) {
+      this.trashed.set([]);
+      return;
+    }
+    this.trashError.set('');
+    try {
+      this.trashed.set(await this.trashApi.trash(this.vault.name()));
+    } catch (error) {
+      this.trashError.set((error as Error).message);
+    }
+  }
+
+  protected async restoreTrashed(item: { originalPath: string; revision: number; publicId?: string }): Promise<void> {
+    const suffix = (item.publicId ?? `file${item.revision}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+    try {
+      await this.trashApi.submitCommand(this.vault.name(), `restore-${suffix}-${Date.now()}`, [
+        { kind: 'restore', path: item.originalPath, expectedRevision: item.revision },
+      ]);
+      await this.loadTrash();
+    } catch (error) {
+      this.trashError.set((error as Error).message);
+    }
+  }
+
+  protected ribbon(tab: 'files' | 'search' | 'bookmarks'): void {
+    this.leftOpen.set(true);
+    this.leftTab.set(tab);
+    if (tab === 'search') this.palette.set('search');
+    else if (tab === 'bookmarks') this.showBoard('home');
+    else {
+      this.board.set(null);
+      this.palette.set(null);
+    }
   }
 
   protected readonly openAccountVault = async (): Promise<void> => {
@@ -941,7 +1141,6 @@ export class WorkspaceComponent {
     }
     if (request !== this.routeRequest || !this.vault.ready()) return;
     if (this.vault.name() !== name && !(this.auth.account() && name === 'Mindspace' && this.vault.name().startsWith('personal-'))) return;
-    if (!file && this.vault.text('Mindspace.app.json') && this.route.snapshot.queryParamMap.get('builder') !== '1') return;
     this.initializeWorkspace();
     if (file) {
       if (this.vault.filePaths().includes(file)) {
@@ -988,6 +1187,8 @@ export class WorkspaceComponent {
 
   protected openFile(path: string, heading?: string, newTab = false, publish = true): void {
     if (!path) return;
+    this.board.set(null);
+    this.pageMenu.set('');
     this.closeMindNote();
     this.closeHoverPreview();
     this.closeBreadcrumb();
@@ -1443,8 +1644,16 @@ export class WorkspaceComponent {
     this.palette.set(null);
   }
 
+  protected toggleBookmarkPath(path: string): void {
+    this.bookmarkPath(path);
+  }
+
   private toggleBookmark(): void {
     const path = this.activePath();
+    if (path) this.bookmarkPath(path);
+  }
+
+  private bookmarkPath(path: string): void {
     const name = this.vault.name();
     if (!path || !name) return;
     const next = this.bookmarks().includes(path) ? this.bookmarks().filter((item) => item !== path) : [...this.bookmarks(), path];

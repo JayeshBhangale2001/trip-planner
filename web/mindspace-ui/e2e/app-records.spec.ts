@@ -33,7 +33,7 @@ for (const mobile of [false, true]) {
       .screenshot({ path: `../../docs/screenshots/app-records-table-${size}.png` });
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     await expect(page.locator('[data-app-node="total"]')).toContainText('105');
-    await page.getByRole('banner').scrollIntoViewIfNeeded();
+    await page.locator('app-composition header').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `../../docs/screenshots/app-records-overview-${size}.png` });
     await page.getByLabel('Currency', { exact: true }).selectOption('USD');
     await expect(page.locator('[data-app-node="total"]')).toContainText('0');
@@ -160,8 +160,13 @@ for (const mobile of [false, true]) {
   });
   test(`expense template installs empty native data ${size}`, async ({ page }) => {
     const s = await setup(page, mobile, false, false, 'expenses');
-    if (mobile) await page.getByTestId('nav-new').click();
-    await page.getByRole('button', { name: 'Create expense tracker', exact: true }).click();
+    if (mobile) {
+      await page.getByTestId('nav-new').click();
+      await page.getByRole('button', { name: 'Create expense tracker', exact: true }).click();
+    } else {
+      await page.keyboard.press('Control+p');
+      await page.getByRole('button', { name: 'App: Create an expense tracker', exact: true }).click();
+    }
     await expect(page.getByRole('heading', { name: 'Your money, clearly.' })).toBeVisible();
     expect(JSON.parse(s.files.get(database)!).rows).toEqual([]);
     expect(JSON.parse(s.files.get('Mindspace.app.json')!).version).toBe(2);

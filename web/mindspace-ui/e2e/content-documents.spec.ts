@@ -84,7 +84,10 @@ for (const mobile of [false, true])
     if (mobile) {
       await page.getByRole('button', { name: 'Page actions', exact: true }).click();
       await page.getByRole('button', { name: 'Mind map', exact: true }).click();
-    } else await page.getByTestId('ribbon-mind-map').click();
+    } else {
+      await page.getByRole('button', { name: 'Page actions', exact: true }).click();
+      await page.getByTestId('ribbon-mind-map').click();
+    }
     const node = page.getByTestId('mind-map').locator('[data-text*="Sets: 3"] .mind-node-card');
     await expect(node).toBeVisible();
     await node.click();
