@@ -73,8 +73,50 @@ public sealed class DocumentTools(VaultService vaults)
     public async Task<object> OriginalSource(string path,string? vault=null,CancellationToken cancellationToken=default){var file=await vaults.ReadAsync(vault,Path(path),cancellationToken);var d=DataEngine.Run("documentValidate",new{source=file.Text??""});if(!d.TryGetProperty("provenance",out var provenance))throw new McpException("This page has no original source snapshot.");return new {file.Path,file.Revision,provenance};}
 
     [McpServerTool(Name="export_document_bundle",ReadOnly=true,Idempotent=true,Destructive=false,UseStructuredContent=true)]
-    [Description("Export portable Markdown and safe standalone HTML plus lossless native JSON and a manifest listing interactive placeholders, properties and attachment references. Rich marks, lists and tables are retained; actions never execute. Attachments are referenced, not embedded: use full vault export for their bytes. Original promoted source remains in native provenance.")]
-    public async Task<object> ExportBundle(string path,string? vault=null,CancellationToken cancellationToken=default){var file=await vaults.ReadAsync(vault,Path(path),cancellationToken);var d=DataEngine.Run("documentValidate",new{source=file.Text??""});return new{file.Path,file.Revision,bundle=DataEngine.Run("documentBundle",new{source=file.Text??"",databases=await Bindings(d,vault,cancellationToken)})};}
+    [Description("Export portable Markdown and safe standalone HTML plus lossless native JSON and a manifest listing interactive placeholders, properties, attachment references and resolved component manifests/source for the versions each block uses. Rich marks, lists and tables are retained; actions never execute and portable text never runs components. Attachments are referenced, not embedded: use full vault export for their bytes. Original promoted source remains in native provenance.")]
+    public async Task<object> ExportBundle(string path,string? vault=null,CancellationToken cancellationToken=default){var file=await vaults.ReadAsync(vault,Path(path),cancellationToken);var d=DataEngine.Run("documentValidate",new{source=file.Text??""});return new{file.Path,file.Revision,bundle=DataEngine.Run("documentBundle",new{source=file.Text??"",databases=await Bindings(d,vault,cancellationToken),files=await ComponentFiles(d,vault,cancellationToken)})};}
+
+    // Vault files the portable component collection needs: every definition in
+    // the library (bounded like ComponentLibraryService.List) plus the exact
+    // instance files referenced by live blocks (bounded like Bindings). A
+    // missing instance file is skipped so the export records a per-block
+    // notice instead of failing; definitions over the bound refuse the export.
+    private async Task<Dictionary<string, string>> ComponentFiles(JsonElement document, string? vault, CancellationToken ct)
+    {
+        var result = new Dictionary<string, string>();
+        var instancePaths = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(JsonElement el)
+        {
+            if (el.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in el.EnumerateObject())
+                {
+                    if (prop.Name == "instancePath" && prop.Value.ValueKind == JsonValueKind.String) instancePaths.Add(prop.Value.GetString()!);
+                    else Walk(prop.Value);
+                }
+            }
+            else if (el.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in el.EnumerateArray()) Walk(item);
+            }
+        }
+        if (document.TryGetProperty("blocks", out var blocks)) Walk(blocks);
+        var tree = await vaults.TreeAsync(vault, ct);
+        var definitions = tree.Where(f => f.Kind == "file" && f.Path.EndsWith(".component.json", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (definitions.Count > 100 || definitions.Sum(f => f.Size) > 4_000_000) throw new McpException("Component library exceeds 100 definitions or 4 MB.");
+        foreach (var def in definitions) result[def.Path] = (await vaults.ReadAsync(vault, def.Path, ct)).Text ?? "";
+        var size = 0;
+        foreach (var instancePath in instancePaths.OrderBy(p => p, StringComparer.Ordinal))
+        {
+            if (result.ContainsKey(instancePath)) continue;
+            string text;
+            try { text = (await vaults.ReadAsync(vault, instancePath, ct)).Text ?? ""; }
+            catch (VaultException) { continue; }
+            size += text.Length; if (size > 4_000_000) throw new McpException("Referenced component instance files exceed 4 MB.");
+            result[instancePath] = text;
+        }
+        return result;
+    }
 
     private async Task<Dictionary<string, string>> Bindings(JsonElement document, string? vault, CancellationToken ct)
     {

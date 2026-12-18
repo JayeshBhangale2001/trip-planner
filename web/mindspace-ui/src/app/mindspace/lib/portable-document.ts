@@ -1,11 +1,39 @@
 import type { ConnectedDocument, DocumentBlock, RichNode } from './connected-document';
+import {
+  componentManifest,
+  componentRegistry,
+  parseComponentFile,
+  type ComponentManifest,
+} from './component-library';
 import { formula, formulaClockNow, formatFormula, type FormulaValue } from './formula';
+export interface PortableComponent {
+  blockId: string;
+  kind: 'inline' | 'library';
+  id: string;
+  name?: string;
+  version: number;
+  source: string;
+  fallback?: string;
+  manifest: ComponentManifest | null;
+  instancePath?: string;
+  definitionPath?: string;
+  pinnedVersion?: number;
+}
+/**
+ * One component block resolved as export data. The portable Markdown/HTML
+ * still contains only an inert placeholder (it never executes component
+ * code); this entry carries the manifest and the source for the version the
+ * block actually uses, so an import can rebuild the component without the
+ * vault. A block whose component cannot be resolved gets a `component`
+ * notice instead of an entry — no source is invented.
+ */
 export interface PortableManifest {
   version: 1;
   title: string;
   properties: Record<string, FormulaValue>;
   notices: { id: string; type: string; message: string }[];
   assets: string[];
+  components: PortableComponent[];
   nativeFile: string;
   sourceRecovery: boolean;
 }
@@ -13,6 +41,7 @@ export interface PortableManifest {
 export function portableDocument(
   d: ConnectedDocument,
   resolve: (name: string) => FormulaValue,
+  files?: Record<string, string>,
 ): { markdown: string; html: string; nativeJson: string; manifest: PortableManifest } {
   const manifest: PortableManifest = {
     version: 1,
@@ -20,12 +49,189 @@ export function portableDocument(
     properties: d.properties,
     notices: [],
     assets: [],
+    components: [],
     nativeFile: 'page.mindpage.json',
     sourceRecovery: !!d.provenance,
   };
   const notice = (id: string, type: string, message: string) => {
     if (!manifest.notices.some((n) => n.id === id && n.type === type && n.message === message))
       manifest.notices.push({ id, type, message });
+  };
+  // Resolve every live component block (trash is not exported as blocks) to
+  // manifest + source data. Instance blocks take precedence over inline
+  // components, matching the mount host. Unresolvable blocks get a notice
+  // and no entry; nothing is invented.
+  let registryCache: ReturnType<typeof componentRegistry> | null = null;
+  let registryError: string | null = null;
+  let registryTried = false;
+  const registry = (): ReturnType<typeof componentRegistry> | null => {
+    if (registryTried) return registryCache;
+    registryTried = true;
+    if (!files) return null;
+    try {
+      registryCache = componentRegistry(files);
+    } catch (e) {
+      registryError = (e as Error).message;
+    }
+    return registryCache;
+  };
+  const collectComponents = (list: DocumentBlock[], depth = 0): void => {
+    if (depth > 50) {
+      notice(d.id, 'component', 'Component nesting limit exceeded during export.');
+      return;
+    }
+    for (const b of list) {
+      if (b.instancePath) {
+        if (!files) {
+          notice(
+            b.id,
+            'component',
+            'Library component instance "' +
+              b.instancePath +
+              '" was not included because vault files were not supplied to this export; its source remains in the vault.',
+          );
+        } else {
+          const raw = files[b.instancePath];
+          if (raw === undefined) {
+            notice(
+              b.id,
+              'component',
+              'Library component instance "' +
+                b.instancePath +
+                '" is missing from the supplied vault files; no source was invented for the export.',
+            );
+          } else {
+            let instance: ReturnType<typeof parseComponentFile> | null = null;
+            try {
+              instance = parseComponentFile(raw);
+              if (instance.kind !== 'mindspace-component-instance')
+                throw Error('Expected a component instance file.');
+            } catch (e) {
+              notice(
+                b.id,
+                'component',
+                'Library component instance "' +
+                  b.instancePath +
+                  '" is invalid: ' +
+                  (e as Error).message,
+              );
+              instance = null;
+            }
+            if (instance && instance.kind === 'mindspace-component-instance') {
+              const reg = registry();
+              if (registryError) {
+                notice(
+                  b.id,
+                  'component',
+                  'Component library could not be read for this export: ' + registryError,
+                );
+              } else if (!reg || !reg.definitions[instance.definition]) {
+                notice(
+                  b.id,
+                  'component',
+                  'Definition "' +
+                    instance.definition +
+                    '" for library instance "' +
+                    b.instancePath +
+                    '" is missing or malformed in the supplied vault files; no source was invented for the export.',
+                );
+              } else {
+                const found = reg.definitions[instance.definition]!,
+                  def = found.definition,
+                  pinned = instance.componentVersion ?? b.componentVersion,
+                  selected = pinned ?? def.version,
+                  source =
+                    selected === def.version
+                      ? def.source
+                      : def.previous.find((v) => v.version === selected)?.source;
+                if (source === undefined) {
+                  notice(
+                    b.id,
+                    'component',
+                    'Pinned version ' +
+                      selected +
+                      ' of component "' +
+                      def.id +
+                      '" is not retained in its definition; no source was invented for the export.',
+                  );
+                } else {
+                  try {
+                    manifest.components.push({
+                      blockId: b.id,
+                      kind: 'library',
+                      id: def.id,
+                      name: def.name,
+                      version: selected,
+                      source,
+                      fallback: def.fallback,
+                      manifest: componentManifest(def),
+                      instancePath: b.instancePath,
+                      definitionPath: found.path,
+                      ...(pinned !== undefined ? { pinnedVersion: pinned } : {}),
+                    });
+                  } catch (e) {
+                    notice(
+                      b.id,
+                      'component',
+                      'Component definition "' + def.id + '" is invalid: ' + (e as Error).message,
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else if (b.component) {
+        const def = d.components.find((c) => c.id === b.component);
+        if (!def) {
+          notice(
+            b.id,
+            'component',
+            'Inline component "' +
+              b.component +
+              '" is not defined in this document; no source was invented for the export.',
+          );
+        } else {
+          const selected = b.componentVersion ?? def.version,
+            source =
+              selected === def.version
+                ? def.source
+                : def.previous?.find((v) => v.version === selected)?.source;
+          if (source === undefined) {
+            notice(
+              b.id,
+              'component',
+              'Pinned version ' +
+                selected +
+                ' of inline component "' +
+                def.id +
+                '" is not retained in this document; no source was invented for the export.',
+            );
+          } else {
+            manifest.components.push({
+              blockId: b.id,
+              kind: 'inline',
+              id: def.id,
+              name: def.name,
+              version: selected,
+              source,
+              fallback: def.fallback,
+              manifest: null,
+              ...(b.componentVersion !== undefined
+                ? { pinnedVersion: b.componentVersion }
+                : {}),
+            });
+          }
+        }
+      } else if (b.type === 'component') {
+        notice(
+          b.id,
+          'component',
+          'Component block has no component or library instance reference; no source was invented for the export.',
+        );
+      }
+      if (b.children) collectComponents(b.children, depth + 1);
+    }
   };
   const escape = (v: string) =>
     v
@@ -358,16 +564,28 @@ export function portableDocument(
               b.type,
               'Interactive block retained in native JSON; portable output contains a placeholder.',
             );
-            const label = '[' + b.type + ': ' + (b.text || b.binding || b.property || b.id) + ']';
+            const label =
+              '[' +
+              b.type +
+              ': ' +
+              (b.text || b.component || b.instancePath || b.binding || b.property || b.id) +
+              ']';
             out =
               mode === 'html'
                 ? '<aside>' + escape(label) + '</aside>'
-                : '[' + b.type + ': ' + mdEscape(b.text || b.binding || b.property || b.id) + ']';
+                : '[' +
+                  b.type +
+                  ': ' +
+                  mdEscape(
+                    b.text || b.component || b.instancePath || b.binding || b.property || b.id,
+                  ) +
+                  ']';
         }
         return out + (child ? (mode === 'html' ? '' : '\n\n') + child : '');
       })
       .join(mode === 'html' ? '\n' : '\n\n');
   }
+  collectComponents(d.blocks);
   const markdown = '# ' + mdEscape(d.title) + '\n\n' + blocks(d.blocks, 'md') + '\n',
     body = blocks(d.blocks, 'html'),
     html =
