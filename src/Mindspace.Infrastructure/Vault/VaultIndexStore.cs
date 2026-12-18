@@ -54,6 +54,61 @@ public sealed class VaultIndexStore(string directory)
         PublishCore(vaultId);
     }
 
+    /// <summary>Apply one file's projection to the published index in a single transaction.
+    /// expectedIndexedRevision is the revision currently indexed for this file, or 0 when the
+    /// file is not indexed yet. A stale expected revision, an older source revision, or changed
+    /// content at the same revision writes nothing. Re-applying the indexed revision and hash
+    /// (a lost-response retry) is a no-op; a path-only change at the same revision is a move.</summary>
+    public long UpdateFile(string vaultId, IndexedFile file, IndexProjection projection, long expectedIndexedRevision)
+    {
+        using var gate = Lock(vaultId);
+        if (string.IsNullOrWhiteSpace(file.PublicId)) throw new InvalidOperationException("An incremental index update needs the file public id.");
+        using var db = OpenPublished(vaultId, out var indexRevision);
+        var stored = StoredRow(db, vaultId, file.PublicId);
+        if (stored is null)
+        {
+            if (expectedIndexedRevision != 0) throw Conflict(file.PublicId, expectedIndexedRevision, 0);
+        }
+        else
+        {
+            if (expectedIndexedRevision != stored.Value.Revision) throw Conflict(file.PublicId, expectedIndexedRevision, stored.Value.Revision);
+            if (file.Revision < stored.Value.Revision) throw new InvalidOperationException($"Refusing a stale index update for {file.Path}: source revision {file.Revision} is older than indexed revision {stored.Value.Revision}.");
+            if (file.Revision == stored.Value.Revision)
+            {
+                if (!string.Equals(file.Hash, stored.Value.Hash, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Refusing an index update for {file.Path}: source revision {file.Revision} has different content than the indexed revision.");
+                if (string.Equals(file.Path, stored.Value.Path, StringComparison.Ordinal)) return indexRevision;
+            }
+        }
+        using var tx = db.BeginTransaction();
+        DeleteFileRows(db, vaultId, file.PublicId, stored?.Path);
+        InsertFileRow(db, vaultId, file);
+        InsertChildren(db, vaultId, file, projection);
+        var next = BumpMeta(db, vaultId, indexRevision);
+        tx.Commit();
+        return next;
+    }
+
+    /// <summary>Remove one file's entry from the published index with the same expected-revision
+    /// check as UpdateFile. Removing a file that is not indexed (expected 0) is a no-op.</summary>
+    public long RemoveFile(string vaultId, string publicId, long expectedIndexedRevision)
+    {
+        using var gate = Lock(vaultId);
+        using var db = OpenPublished(vaultId, out var indexRevision);
+        var stored = StoredRow(db, vaultId, publicId);
+        if (stored is null)
+        {
+            if (expectedIndexedRevision != 0) throw Conflict(publicId, expectedIndexedRevision, 0);
+            return indexRevision;
+        }
+        if (expectedIndexedRevision != stored.Value.Revision) throw Conflict(publicId, expectedIndexedRevision, stored.Value.Revision);
+        using var tx = db.BeginTransaction();
+        DeleteFileRows(db, vaultId, publicId, stored.Value.Path);
+        var next = BumpMeta(db, vaultId, indexRevision);
+        tx.Commit();
+        return next;
+    }
+
     private void StageCore(string vaultId, IReadOnlyList<(IndexedFile File, IndexProjection Projection)> files)
     {
         System.IO.Directory.CreateDirectory(Directory);
@@ -247,19 +302,97 @@ public sealed class VaultIndexStore(string directory)
         meta.ExecuteNonQuery();
         foreach (var (file, projection) in files)
         {
-            using var insert = db.CreateCommand();
-            insert.CommandText = "INSERT INTO files (vault_id, public_id, path, revision, source_hash, kind, is_folder) VALUES ($vault, $id, $path, $revision, $hash, $kind, $folder)";
-            insert.Parameters.AddWithValue("$vault", vaultId);
-            insert.Parameters.AddWithValue("$id", file.PublicId);
-            insert.Parameters.AddWithValue("$path", file.Path);
-            insert.Parameters.AddWithValue("$revision", file.Revision);
-            insert.Parameters.AddWithValue("$hash", file.Hash);
-            insert.Parameters.AddWithValue("$kind", file.Kind);
-            insert.Parameters.AddWithValue("$folder", file.Folder ? 1 : 0);
-            insert.ExecuteNonQuery();
+            InsertFileRow(db, vaultId, file);
             InsertChildren(db, vaultId, file, projection);
         }
     }
+
+    private static void InsertFileRow(SqliteConnection db, string vaultId, IndexedFile file)
+    {
+        using var insert = db.CreateCommand();
+        insert.CommandText = "INSERT INTO files (vault_id, public_id, path, revision, source_hash, kind, is_folder) VALUES ($vault, $id, $path, $revision, $hash, $kind, $folder)";
+        insert.Parameters.AddWithValue("$vault", vaultId);
+        insert.Parameters.AddWithValue("$id", file.PublicId);
+        insert.Parameters.AddWithValue("$path", file.Path);
+        insert.Parameters.AddWithValue("$revision", file.Revision);
+        insert.Parameters.AddWithValue("$hash", file.Hash);
+        insert.Parameters.AddWithValue("$kind", file.Kind);
+        insert.Parameters.AddWithValue("$folder", file.Folder ? 1 : 0);
+        insert.ExecuteNonQuery();
+    }
+
+    private static (string Path, long Revision, string Hash)? StoredRow(SqliteConnection db, string vaultId, string publicId)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT path, revision, source_hash FROM files WHERE vault_id = $vault AND public_id = $id";
+        cmd.Parameters.AddWithValue("$vault", vaultId);
+        cmd.Parameters.AddWithValue("$id", publicId);
+        using var reader = cmd.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), reader.GetInt64(1), reader.GetString(2)) : null;
+    }
+
+    private static void DeleteFileRows(SqliteConnection db, string vaultId, string publicId, string? sourcePath)
+    {
+        void Delete(string sql, string name, string value)
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.Parameters.AddWithValue("$vault", vaultId);
+            cmd.Parameters.AddWithValue(name, value);
+            cmd.ExecuteNonQuery();
+        }
+        Delete("DELETE FROM blocks WHERE vault_id = $vault AND public_id = $id", "$id", publicId);
+        Delete("DELETE FROM fields WHERE vault_id = $vault AND public_id = $id", "$id", publicId);
+        Delete("DELETE FROM rows WHERE vault_id = $vault AND public_id = $id", "$id", publicId);
+        Delete("DELETE FROM links WHERE vault_id = $vault AND from_public_id = $id", "$id", publicId);
+        Delete("DELETE FROM files WHERE vault_id = $vault AND public_id = $id", "$id", publicId);
+        if (sourcePath is not null)
+        {
+            Delete("DELETE FROM dependencies WHERE vault_id = $vault AND source_path = $path", "$path", sourcePath);
+            Delete("DELETE FROM errors WHERE vault_id = $vault AND path = $path", "$path", sourcePath);
+        }
+    }
+
+    private static long BumpMeta(SqliteConnection db, string vaultId, long currentRevision)
+    {
+        var next = currentRevision + 1;
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE meta SET index_revision = $revision, built_at = $at WHERE vault_id = $vault";
+        cmd.Parameters.AddWithValue("$vault", vaultId);
+        cmd.Parameters.AddWithValue("$revision", next);
+        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+        cmd.ExecuteNonQuery();
+        return next;
+    }
+
+    private SqliteConnection OpenPublished(string vaultId, out long indexRevision)
+    {
+        var path = Published(vaultId);
+        if (!File.Exists(path)) throw new InvalidOperationException("The index has not been published. Rebuild the index before updating a single file.");
+        var db = Open(path);
+        try
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT index_revision FROM meta WHERE vault_id = $vault";
+            cmd.Parameters.AddWithValue("$vault", vaultId);
+            var value = cmd.ExecuteScalar();
+            if (value is not long revision)
+            {
+                db.Dispose();
+                throw new InvalidOperationException("The index has no published revision. Rebuild the index before updating a single file.");
+            }
+            indexRevision = revision;
+            return db;
+        }
+        catch (SqliteException e)
+        {
+            db.Dispose();
+            throw new InvalidOperationException("The vault index is corrupt. Recover the index before updating a single file.", e);
+        }
+    }
+
+    private static InvalidOperationException Conflict(string publicId, long expected, long actual) =>
+        new($"Index update conflict for {publicId}: expected indexed revision {expected}, but the index has revision {actual}. Retry against the current indexed revision.");
 
     private static void InsertChildren(SqliteConnection db, string vaultId, IndexedFile file, IndexProjection projection)
     {

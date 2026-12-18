@@ -33,6 +33,55 @@ public sealed class VaultIndexService(VaultService vaults, VaultIndexStore index
         return await Rebuild(opened.Name, ct);
     }
 
+    public async Task<object> RefreshFile(string? vault, string reference, long? expectedIndexedRevision, CancellationToken ct)
+    {
+        var opened = await vaults.OpenAsync(vault, ct);
+        var vaultId = opened.Id.ToString("N");
+        var status = index.Status(vaultId);
+        if (status.State != "ready") return new { status = status.State, detail = status.Detail ?? "Rebuild the index before refreshing a file.", refreshed = false };
+        var sources = await vaults.IdentitySourcesAsync(opened.Name, ct);
+        var (fileRef, _) = ReferenceAdapter.Split(reference);
+        var match = ReferenceAdapter.IsPublicId(fileRef)
+            ? sources.FirstOrDefault(source => source.PublicId == fileRef)
+            : sources.FirstOrDefault(source => source.Path == fileRef);
+        if (match is null || match.PublicId.Length == 0)
+            throw new VaultException("No file in this vault has that identity. Nothing was indexed; stored content was not changed.");
+        var expected = expectedIndexedRevision ?? index.Find(vaultId, match.PublicId).Revision;
+        var (file, projection) = Project(match);
+        long newIndexRevision;
+        try { newIndexRevision = index.UpdateFile(vaultId, file, projection, expected); }
+        catch (InvalidOperationException e) { throw new VaultException(e.Message); }
+        var after = await vaults.IdentitySourcesAsync(opened.Name, ct);
+        var current = after.FirstOrDefault(source => source.PublicId == match.PublicId);
+        if (current is null || current.Path != match.Path || current.Revision != match.Revision || current.Text != match.Text)
+            throw new InvalidOperationException("The source file changed while its index entry was refreshed; refresh it again.");
+        return new { status = "ready", refreshed = true, publicId = match.PublicId, path = match.Path, revision = match.Revision, indexRevision = newIndexRevision };
+    }
+
+    public async Task<object> RemoveFile(string? vault, string reference, long? expectedIndexedRevision, CancellationToken ct)
+    {
+        var opened = await vaults.OpenAsync(vault, ct);
+        var vaultId = opened.Id.ToString("N");
+        var status = index.Status(vaultId);
+        if (status.State != "ready") return new { status = status.State, detail = status.Detail ?? "Rebuild the index before removing a file entry.", removed = false };
+        var sources = await vaults.IdentitySourcesAsync(opened.Name, ct);
+        var (fileRef, _) = ReferenceAdapter.Split(reference);
+        var source = ReferenceAdapter.IsPublicId(fileRef)
+            ? sources.FirstOrDefault(item => item.PublicId == fileRef)
+            : sources.FirstOrDefault(item => item.Path == fileRef);
+        var publicId = source?.PublicId;
+        if (string.IsNullOrEmpty(publicId) && ReferenceAdapter.IsPublicId(fileRef)) publicId = fileRef;
+        if (string.IsNullOrEmpty(publicId)) publicId = index.Find(vaultId, fileRef).PublicId;
+        if (string.IsNullOrEmpty(publicId))
+            throw new VaultException("No file in this vault or its index has that identity. Nothing was removed; stored content was not changed.");
+        var found = index.Find(vaultId, publicId);
+        var expected = expectedIndexedRevision ?? found.Revision;
+        long newIndexRevision;
+        try { newIndexRevision = index.RemoveFile(vaultId, publicId, expected); }
+        catch (InvalidOperationException e) { throw new VaultException(e.Message); }
+        return new { status = "ready", removed = found.PublicId is not null, publicId, indexRevision = newIndexRevision };
+    }
+
     public async Task<object> Resolve(string? vault, string reference, CancellationToken ct)
     {
         var sources = await vaults.IdentitySourcesAsync(vault, ct);
