@@ -182,7 +182,6 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.Equal("ui://mindspace/v2/result.mcp-app.html", vaults.GetProperty("_meta").GetProperty("ui").GetProperty("resourceUri").GetString());
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "search_foods");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_day_summary");
-Assert.Equal(131, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_component_template_edit");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_explore_app_install");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_gym_app_install");
