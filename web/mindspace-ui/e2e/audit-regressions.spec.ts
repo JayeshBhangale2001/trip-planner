@@ -209,7 +209,8 @@ for (const mobile of [false, true]) {
 }
 test('account settings reconnect without an unrelated server token', async ({ page }) => {
   await setup(page, true);
-  await page.getByTestId('nav-settings').click();
+  await page.getByTestId('open-drawer').click();
+  await page.getByTestId('drawer-settings').click();
   await expect(page.locator('#settings-token')).toHaveValue('');
   await page.getByRole('button', { name: 'Save and reconnect', exact: true }).click();
   await expect(page.getByTestId('mobile-settings').getByRole('alert')).toHaveCount(0);

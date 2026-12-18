@@ -1,4 +1,5 @@
 import {AppCompositionService} from './app-composition.service';
+import { FitnessPalService } from '../fitness/fitness-pal.service';
 import {DiaryAppService} from './diary-app.service';
 import { ComponentLibraryService } from './component-library.service';
 import { ConnectedDocumentComponent } from './connected-document.component';
@@ -17,6 +18,14 @@ import { RemindersComponent } from './reminders.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { listShellApps, type ShellApp } from './lib/shell-apps';
+import { FitnessPalComponent } from '../fitness/fitness-pal.component';
+import { DiaryAppComponent } from './diary-app.component';
+import { AppCompositionComponent } from './app-composition.component';
+import { resolveAppPageForPath } from './lib/app-pages';
+import { RemindersService } from './reminders.service';
+import { InboxService } from './inbox.service';
+import { findMentions, unseen, type InboxMention, type InboxNotice } from './lib/inbox';
 import { CanvasViewComponent } from './canvas-view.component';
 import { EditorComponent } from './editor.component';
 import { GraphViewComponent, type GraphOpenRequest } from './graph-view.component';
@@ -35,11 +44,13 @@ import { type MindActivation } from './lib/mindmap';
 import { searchDocuments } from './lib/search';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
+import { PlatformService } from './platform.service';
+import { parseThemeChoice, resolveTheme, type ResolvedTheme, type ThemeChoice } from './lib/theme';
 import { DEFAULT_VAULT } from './vault-api';
 import { ServerConfigService } from './server-config.service';
 import { VaultService } from './vault.service';
 
-type Screen = 'setup' | 'home' | 'search' | 'page' | 'graph' | 'mind' | 'settings';
+type Screen = 'setup' | 'home' | 'search' | 'inbox' | 'page' | 'graph' | 'mind' | 'settings';
 
 interface TreeRow {
   node: TreeNode;
@@ -48,7 +59,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -63,9 +74,23 @@ interface TreeRow {
       <div class="mobile-app" [attr.data-screen]="screen()" data-testid="mobile-app">
         <header class="mobile-top">
           <button type="button" class="icon-hit" data-testid="open-drawer" aria-label="Pages" (click)="drawer.set(true)"><app-icon name="menu" /></button>
-          <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">{{ vault.displayName() }}</button>
           @if (screen() === 'page') {
+            <button type="button" class="icon-hit page-back" data-testid="page-back" aria-label="Back" (click)="goBack()"><app-icon name="chevron-left" /></button>
+            <span class="page-crumb" data-testid="page-crumb">{{ parentBreadcrumb() }}</span>
+            <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" data-testid="page-top-star" (click)="toggleBookmark()"><app-icon name="star" /></button>
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
+          } @else {
+            <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">
+              <span class="vault-avatar" aria-hidden="true">{{ vaultInitial() }}</span>
+              <span class="vault-name">{{ vault.displayName() }}</span>
+              <app-icon name="chevron-down" />
+            </button>
+            @if (screen() === 'home') {
+              <button type="button" class="icon-hit inbox-top-btn" aria-label="Inbox" data-testid="home-inbox-btn" (click)="go('inbox')">
+                <app-icon name="mail" />
+                @if (inboxCount()) { <span class="nav-badge">{{ inboxCount() }}</span> }
+              </button>
+            }
           }
           @if (vault.kind() === 'server') {
             <app-reminders /><app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
@@ -79,32 +104,160 @@ interface TreeRow {
           @if (screen() === 'home') {
             <section class="home" data-testid="mobile-home">
               <h1>Home</h1>
-              <button type="button" class="search-launch" data-testid="home-search" (click)="go('search')">Search notes</button>
-              <h2>Favourites</h2>
-              <div data-testid="favourite-list">
-                @for (path of bookmarks(); track path) {
-                  <button type="button" class="row" (click)="openPath(path)"><span class="row-title">{{ label(path) }}</span><small>{{ path }}</small></button>
+              <h2>Recents</h2>
+              <div class="recent-scroller" data-testid="recent-list">
+                @for (path of homePages(); track path) {
+                  <button type="button" class="recent-card" data-testid="recent-card" (click)="openPath(path)">
+                    <span class="recent-thumb" [style.background]="coverPaintFor(metaOf(path).cover)">
+                      @if (coverUrlFor(metaOf(path).cover); as src) { <img [src]="src" alt="" /> }
+                    </span>
+                    <span class="recent-meta">
+                      <span class="recent-emoji" aria-hidden="true">{{ metaOf(path).icon || '📄' }}</span>
+                      <span class="recent-title">{{ label(path) }}</span>
+                    </span>
+                  </button>
                 } @empty {
-                  <p class="quiet">No favourites yet. Open a page and tap the star.</p>
+                  <p class="quiet">No recent pages yet.</p>
                 }
               </div>
-              <h2>{{ recents().length ? 'Recent' : 'Pages' }}</h2>
-              <div data-testid="recent-list">
-                @for (path of homePages(); track path) {
-                  <button type="button" class="row" (click)="openPath(path)"><span class="row-title">{{ label(path) }}</span><small>{{ path }}</small></button>
+              <h2>Favorites</h2>
+              <div class="home-list" data-testid="favourite-list">
+                @for (path of bookmarks(); track path) {
+                  <button type="button" class="row home-row" (click)="openPath(path)">
+                    <span class="home-row-head">
+                      <span class="home-emoji" aria-hidden="true">{{ metaOf(path).icon || '📄' }}</span>
+                      <span class="row-title">{{ label(path) }}</span>
+                    </span>
+                    <small>{{ path }}</small>
+                  </button>
                 } @empty {
+                  <p class="quiet">No favorites yet. Open a page and tap the star.</p>
+                }
+              </div>
+              <h2>Pages</h2>
+              <div class="home-tree" data-testid="home-tree">
+                @for (section of homeSections().folders; track section.folder.path) {
+                  <div class="home-section" [attr.data-section]="section.folder.path">
+                    <button type="button" class="home-section-toggle" (click)="toggleHomeSection(section.folder.path)">
+                      <app-icon [name]="isHomeSectionOpen(section.folder.path) ? 'chevron-down' : 'chevron-right'" />
+                      <span>{{ section.folder.name }}</span>
+                    </button>
+                    @if (isHomeSectionOpen(section.folder.path)) {
+                      <div class="home-section-children">
+                        @for (child of section.items; track child.node.path) {
+                          <button type="button" class="row home-child-row" [style.padding-left.px]="16 + child.depth * 14" (click)="child.node.kind === 'folder' ? toggleHomeSection(child.node.path) : openPath(child.node.path)">
+                            <span class="home-row-head">
+                              <span class="home-emoji" aria-hidden="true">{{ child.node.kind === 'folder' ? (isHomeSectionOpen(child.node.path) ? '▾' : '▸') : (metaOf(child.node.path).icon || '📄') }}</span>
+                              <span class="row-title">{{ child.node.kind === 'folder' ? child.node.name : displayPageName(child.node.name) }}</span>
+                            </span>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+                @if (homeSections().rootFiles.length) {
+                  <div class="home-section" data-section="">
+                    @for (node of homeSections().rootFiles; track node.path) {
+                      <button type="button" class="row home-row" (click)="openPath(node.path)">
+                        <span class="home-row-head">
+                          <span class="home-emoji" aria-hidden="true">{{ metaOf(node.path).icon || '📄' }}</span>
+                          <span class="row-title">{{ label(node.path) }}</span>
+                        </span>
+                      </button>
+                    }
+                  </div>
+                }
+                @if (homeSections().folders.length === 0 && homeSections().rootFiles.length === 0) {
                   <p class="quiet">This vault has no notes yet.</p>
                 }
               </div>
+              @if (installedApps().length) {
+                <h2>Apps</h2>
+                <div class="home-list" data-testid="home-apps">
+                  @for (app of installedApps(); track app.id) {
+                    <button type="button" class="row home-row" (click)="openInstalledApp(app)">
+                      <span class="home-row-head">
+                        <span class="home-emoji" aria-hidden="true">{{ app.emoji }}</span>
+                        <span class="row-title">{{ app.title }}</span>
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            </section>
+          } @else if (screen() === 'inbox') {
+            <section class="inbox-screen" data-testid="mobile-inbox">
+              <h1>Inbox</h1>
+              @for (item of dueReminders(); track item.reminder.id) {
+                <button type="button" class="row" (click)="openPath(item.reminder.path)">
+                  <span class="row-title">{{ item.reminder.title }}</span>
+                  <small>{{ item.reminder.path }}</small>
+                </button>
+              }
+              @for (mention of inboxSnapshot()?.mentions ?? unseenMentions(); track mention.id) {
+                <button type="button" class="row" data-testid="inbox-mention" (click)="openPath(mention.sourcePath, false, mention.heading)">
+                  <span class="row-title">{{ label(mention.targetPath) }} mentioned</span>
+                  <small>{{ mention.sourcePath }} → {{ mention.targetPath }}</small>
+                </button>
+              }
+              @for (notice of inboxSnapshot()?.notices ?? inbox.unseenNotices(); track notice.id) {
+                <div class="row" data-testid="inbox-notice">
+                  <span class="row-title">{{ notice.text }}</span>
+                  <small>App notice</small>
+                </div>
+              }
+              @if (!dueReminders().length && !(inboxSnapshot()?.mentions ?? unseenMentions()).length && !(inboxSnapshot()?.notices ?? inbox.unseenNotices()).length) {
+                <p class="quiet">You're all caught up. Due reminders, mentions, and app notices appear here.</p>
+              }
             </section>
           } @else if (screen() === 'search') {
             <section class="search-screen" data-testid="mobile-search">
-              <h1>Search</h1>
-              <input data-testid="mobile-search-input" placeholder="Search notes" [value]="query()" (input)="query.set($any($event.target).value)" />
-              @for (hit of hits(); track hit.path + hit.line) {
-                <button type="button" class="row" (click)="openPath(hit.path)"><span class="row-title">{{ label(hit.path) }}</span><small>{{ hit.snippet || hit.path }}</small></button>
-              } @empty {
-                <p class="quiet">{{ query() ? 'No matches.' : 'Type to search this vault.' }}</p>
+              <div class="search-top">
+                <div class="search-box">
+                  <app-icon name="search" />
+                  <input data-testid="mobile-search-input" placeholder="Search notes" [value]="query()" (input)="query.set($any($event.target).value)" (keydown.enter)="commitSearchQuery()" />
+                </div>
+                <button type="button" class="search-cancel" (click)="cancelSearch()">Cancel</button>
+              </div>
+              <div class="search-chips" role="tablist" aria-label="Search filters" data-testid="search-chips">
+                <button type="button" role="tab" class="search-chip" [class.active]="searchFilter() === 'all'" [attr.aria-selected]="searchFilter() === 'all'" (click)="searchFilter.set('all')">All</button>
+                <button type="button" role="tab" class="search-chip" [class.active]="searchFilter() === 'pages'" [attr.aria-selected]="searchFilter() === 'pages'" (click)="searchFilter.set('pages')">Pages</button>
+                <button type="button" role="tab" class="search-chip" [class.active]="searchFilter() === 'apps'" [attr.aria-selected]="searchFilter() === 'apps'" (click)="searchFilter.set('apps')">Apps</button>
+                @for (folder of searchFolders(); track folder) {
+                  <button type="button" role="tab" class="search-chip" [class.active]="searchFilter() === folder" [attr.aria-selected]="searchFilter() === folder" (click)="searchFilter.set(folder)">{{ folder }}</button>
+                }
+              </div>
+              @if (searchFilter() === 'apps') {
+                <h2>Apps</h2>
+                @for (app of filteredAppHits(); track app.id) {
+                  <button type="button" class="row home-row" (click)="openInstalledApp(app)">
+                    <span class="home-row-head"><span class="home-emoji" aria-hidden="true">{{ app.emoji }}</span><span class="row-title">{{ app.title }}</span></span>
+                    <small>Apps</small>
+                  </button>
+                } @empty {
+                  <p class="quiet">No matching apps.</p>
+                }
+              } @else {
+                <h2>Best matches</h2>
+                @for (hit of filteredHits(); track hit.path + hit.line) {
+                  <button type="button" class="row home-row" (click)="openSearchHit(hit.path)">
+                    <span class="home-row-head"><span class="home-emoji" aria-hidden="true">{{ metaOf(hit.path).icon || '📄' }}</span><span class="row-title">{{ label(hit.path) }}</span></span>
+                    <small>{{ hitFolder(hit.path) || hit.snippet || hit.path }}</small>
+                  </button>
+                } @empty {
+                  <p class="quiet">{{ query() ? 'No matches.' : 'Type to search this vault.' }}</p>
+                }
+              }
+              @if (recentSearches().length) {
+                <h2>Recent searches</h2>
+                <div class="recent-searches" data-testid="recent-searches">
+                  @for (term of recentSearches(); track term) {
+                    <button type="button" class="row home-row" (click)="query.set(term)">
+                      <span class="home-row-head"><app-icon name="clock" /><span class="row-title">{{ term }}</span></span>
+                    </button>
+                  }
+                </div>
               }
             </section>
           } @else if (screen() === 'settings') {
@@ -112,8 +265,9 @@ interface TreeRow {
               <h1>Settings</h1>
               <h2>Appearance</h2>
               <div class="theme-row">
-                <button type="button" [class.active]="theme() === 'dark'" (click)="setTheme('dark')">Dark</button>
-                <button type="button" [class.active]="theme() === 'light'" (click)="setTheme('light')">Light</button>
+                <button type="button" [class.active]="themeChoice() === 'system'" (click)="setTheme('system')">System</button>
+                <button type="button" [class.active]="themeChoice() === 'dark'" (click)="setTheme('dark')">Dark</button>
+                <button type="button" [class.active]="themeChoice() === 'light'" (click)="setTheme('light')">Light</button>
               </div>
               <app-style-editor />
               <h2>Server</h2>
@@ -142,8 +296,18 @@ interface TreeRow {
             </section>
           } @else if (path(); as current) {
             <app-reminders [path]="current" />
-            <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
-            @if (isDocumentPath(current)) {
+            @if (!appPageFor(current)) {
+              <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
+            }
+            @if (appPageFor(current) && !editing()) {
+              <section class="page app-page-host" data-testid="app-page-host">
+                @switch (appPageFor(current)?.kind) {
+                  @case ('fitness-pal') { <app-fitness-pal /> }
+                  @case ('diary') { <app-diary-app /> }
+                  @default { <app-composition [appPath]="appPageFor(current)?.compositionPath ?? ''" /> }
+                }
+              </section>
+            } @else if (isDocumentPath(current)) {
               <section class="page connected-mobile-page"><app-connected-document [path]="current" [readonly]="!editing()" (openLink)="followLink($event)" /></section>
             } @else if (isDatabasePath(current)) {
               <section class="page" data-testid="mobile-database"><app-database-view [readonly]="!editing()" [path]="current" (openLink)="followLink($event)" /></section>
@@ -153,9 +317,6 @@ interface TreeRow {
               </section>
             } @else {
               <article class="page" data-testid="mobile-editor">
-                @if (isMarkdownPath(current)) {
-                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
-                }
                 @if (meta().cover || meta().icon) {
                   <div class="cover" [style.background]="coverPaint()">
                     @if (coverUrl(); as src) { <img [src]="src" alt="" /> }
@@ -166,6 +327,9 @@ interface TreeRow {
                   <input class="page-title" data-testid="page-title" aria-label="Title" [readonly]="!editing() || !vault.writable()" [value]="label(current)" (change)="renameTitle($event)" />
                   <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" (click)="toggleBookmark()"><app-icon name="star" /></button>
                 </div>
+                @if (isMarkdownPath(current)) {
+                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
+                }
                 <div class="meta-actions">
                   <button type="button" [disabled]="!editing() || !vault.writable()" (click)="iconSheet.set(true)">{{ meta().icon ? 'Icon' : 'Add icon' }}</button>
                   <button type="button" [disabled]="!editing() || !vault.writable()" (click)="coverSheet.set(true)">{{ meta().cover ? 'Cover' : 'Add cover' }}</button>
@@ -192,20 +356,68 @@ interface TreeRow {
           }
         </div>
 
-        <nav class="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
-          <button type="button" data-testid="nav-home" [class.active]="screen() === 'home'" (click)="go('home')"><app-icon name="home" /><span>Home</span></button>
-          <button type="button" data-testid="nav-search" [class.active]="screen() === 'search'" (click)="go('search')"><app-icon name="search" /><span>Search</span></button>
-          <button type="button" data-testid="nav-new" (click)="newSheet.set(true)"><app-icon name="plus" /><span>New</span></button>
-          <button type="button" data-testid="nav-settings" [class.active]="screen() === 'settings'" (click)="go('settings')"><app-icon name="settings" /><span>Settings</span></button>
-        </nav>
-        @if ((screen() !== 'page' || !editing()) && !isCanvasPath(path())) {
-          <button type="button" class="fab" data-testid="fab-new" aria-label="New page" (click)="newSheet.set(true)">+</button>
+        @if (showKeyboardToolbar()) {
+          <div class="format-bar" role="toolbar" aria-label="Formatting" data-testid="keyboard-toolbar">
+            <button type="button" data-testid="kb-add" aria-label="Insert block" (click)="openSlash()">+</button>
+            <button type="button" data-testid="kb-heading" aria-label="Heading" (click)="format('h2')">Aa</button>
+            <button type="button" data-testid="kb-bold" aria-label="Bold" (click)="format('bold')">B</button>
+            <button type="button" data-testid="kb-italic" aria-label="Italic" (click)="format('italic')"><em>I</em></button>
+            <button type="button" data-testid="kb-list" aria-label="Bullet list" (click)="format('list')"><app-icon name="list" /></button>
+            <button type="button" data-testid="kb-task" aria-label="To-do list" (click)="format('task')"><app-icon name="task" /></button>
+            <button type="button" data-testid="kb-mention" aria-label="Mention or link" (click)="format('link')">&#64;</button>
+            <button type="button" data-testid="kb-undo" aria-label="Undo" (click)="undoEdit()"><app-icon name="undo" /></button>
+            <button type="button" data-testid="kb-hide" aria-label="Hide keyboard" (click)="hideKeyboard()"><app-icon name="chevron-down" /></button>
+          </div>
+        } @else if (!hideBottomNav()) {
+          <nav class="bottom-nav" data-testid="bottom-nav" aria-label="Primary">
+            <button type="button" data-testid="nav-home" [class.active]="screen() === 'home'" (click)="go('home')"><app-icon name="home" /><span>Home</span></button>
+            <button type="button" data-testid="nav-search" [class.active]="screen() === 'search'" (click)="go('search')"><app-icon name="search" /><span>Search</span></button>
+            <button type="button" data-testid="nav-inbox" [class.active]="screen() === 'inbox'" (click)="go('inbox')">
+              <span class="nav-icon-wrap">
+                <app-icon name="mail" />
+                @if (inboxCount()) { <span class="nav-badge">{{ inboxCount() }}</span> }
+              </span>
+              <span>Inbox</span>
+            </button>
+            <button type="button" class="nav-new-btn" data-testid="nav-new" (click)="newSheet.set(true)">
+              <span class="nav-new-pill" aria-hidden="true"><app-icon name="add" /></span>
+              <span>New</span>
+            </button>
+          </nav>
         }
 
         @if (drawer()) {
           <div class="sheet-backdrop" (click)="drawer.set(false)">
             <aside class="drawer" data-testid="page-drawer" (click)="$event.stopPropagation()">
-              <header><strong>Pages</strong><button type="button" class="icon-hit" aria-label="Close pages" (click)="drawer.set(false)"><app-icon name="x" /></button></header>
+              <header class="drawer-head">
+                <button type="button" class="vault-chip" (click)="drawer.set(false); vaultSheet.set(true)">
+                  <span class="vault-avatar" aria-hidden="true">{{ vaultInitial() }}</span>
+                  <span class="drawer-vault-meta">
+                    <span class="vault-name">{{ vault.displayName() }}</span>
+                    <small>{{ vault.name() === 'Mindspace' ? 'Personal vault' : vault.name() }}</small>
+                  </span>
+                  <app-icon name="chevron-down" />
+                </button>
+                <button type="button" class="icon-hit" aria-label="Close pages" (click)="drawer.set(false)"><app-icon name="x" /></button>
+              </header>
+              <button type="button" class="drawer-search-btn" data-testid="drawer-search" (click)="drawer.set(false); go('search')">
+                <app-icon name="search" /><span>Search</span>
+              </button>
+              <div class="drawer-nav">
+                <button type="button" class="tree-item drawer-nav-row" (click)="drawer.set(false); go('home')"><app-icon name="home" /><span>Home</span></button>
+                <button type="button" class="tree-item drawer-nav-row" (click)="drawer.set(false); go('inbox')">
+                  <app-icon name="mail" /><span>Inbox</span>@if (inboxCount()) { <span class="drawer-badge">{{ inboxCount() }}</span> }
+                </button>
+              </div>
+              @if (bookmarks().length) {
+                <div class="drawer-section-label">Favorites</div>
+                @for (path of bookmarks(); track path) {
+                  <button type="button" class="tree-item drawer-nav-row" (click)="openPath(path)">
+                    <span class="home-emoji" aria-hidden="true">{{ metaOf(path).icon || '📄' }}</span><span>{{ label(path) }}</span>
+                  </button>
+                }
+              }
+              <div class="drawer-section-label">Pages</div>
               @for (row of rows(); track row.node.path) {
                 <button
                   type="button"
@@ -225,6 +437,24 @@ interface TreeRow {
               } @empty {
                 <p class="quiet">No pages yet.</p>
               }
+              @if (installedApps().length) {
+                <div class="drawer-section-label">Apps</div>
+                @for (app of installedApps(); track app.id) {
+                  <button type="button" class="tree-item drawer-nav-row" (click)="drawer.set(false); openInstalledApp(app)">
+                    <span class="home-emoji" aria-hidden="true">{{ app.emoji }}</span><span>{{ app.title }}</span>
+                  </button>
+                }
+              }
+              <div class="drawer-footer">
+                <button type="button" class="tree-item" data-testid="drawer-settings" (click)="drawer.set(false); go('settings')">
+                  <app-icon name="settings" />
+                  <span>Settings</span>
+                </button>
+                <button type="button" class="tree-item drawer-compose" data-testid="drawer-compose" (click)="drawer.set(false); newSheet.set(true)">
+                  <app-icon name="pencil" />
+                  <span>New page</span>
+                </button>
+              </div>
             </aside>
           </div>
         }
@@ -236,7 +466,7 @@ interface TreeRow {
               <input name="name" placeholder="Page name" required data-testid="new-page-name" />
               <button type="submit" class="primary">Create</button>
               <button type="button" (click)="newConnectedDocument()">New connected page</button>
-              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button><button type="button" (click)="diaryAppInstall()">Create fitness diary app</button><button type="button" (click)="newGymApp()">Create gym app</button><button type="button" (click)="newExploreApp()">Create Explore World app</button><button type="button" (click)="newComposableApp()">Create composable app</button><button type="button" (click)="newExpenseApp()">Create expense tracker</button>
+              <button type="button" (click)="newDatabase()">New database</button><button type="button" (click)="newReactComponent()">New React component</button><button type="button" (click)="fitnessPalInstall()">Create Fitness Pal app</button><button type="button" (click)="diaryAppInstall()">Create fitness diary app</button><button type="button" (click)="newGymApp()">Create gym app</button><button type="button" (click)="newExploreApp()">Create Explore World app</button><button type="button" (click)="newComposableApp()">Create composable app</button><button type="button" (click)="newExpenseApp()">Create expense tracker</button>
               <button type="button" (click)="newDrawing()">New drawing</button>
             </form>
           </div>
@@ -371,16 +601,25 @@ interface TreeRow {
 })
 export class MobileShellComponent implements OnInit, OnDestroy {
   private readonly composition=inject(AppCompositionService);
-  protected newExpenseApp(){this.newSheet.set(false);void this.composition.install('expenses').catch(e=>this.vault.notice.set(e.message));}
-  protected newGymApp(){this.newSheet.set(false);void this.composition.install('gym').catch(e=>this.vault.notice.set(e.message));}
-  protected newExploreApp(){this.newSheet.set(false);void this.composition.install('explore').catch(e=>this.vault.notice.set(e.message));}
-  protected newComposableApp(){this.newSheet.set(false);void this.composition.install().catch(e=>this.vault.notice.set(e.message));}
+  private installNotice(run: Promise<unknown>, label: string): void {
+    this.newSheet.set(false);
+    void run.then(() => this.inbox.recordNotice(`${label} installed.`, 'install')).catch(e=>this.vault.notice.set(e.message));
+  }
+  protected newExpenseApp(){this.installNotice(this.composition.install('expenses'), 'Expense tracker app');}
+  protected newGymApp(){this.installNotice(this.composition.install('gym'), 'Gym app');}
+  protected newExploreApp(){this.installNotice(this.composition.install('explore'), 'Explore World app');}
+  protected newComposableApp(){this.installNotice(this.composition.install(), 'Personal Hub app');}
+  private readonly fitnessPal = inject(FitnessPalService);
+  protected fitnessPalInstall(){this.installNotice(this.fitnessPal.install(), 'Fitness Pal app');}
   private readonly diaryApp=inject(DiaryAppService);
-  protected diaryAppInstall(){this.newSheet.set(false);void this.diaryApp.install().catch(e=>this.vault.notice.set(e.message));}
+  protected diaryAppInstall(){this.installNotice(this.diaryApp.install(), 'Fitness Diary app');}
   protected readonly vault = inject(VaultService);
   private readonly componentLibrary=inject(ComponentLibraryService);
+  private readonly reminders = inject(RemindersService);
+  protected readonly inbox = inject(InboxService);
   protected readonly auth = inject(AuthService);
   protected readonly config = inject(ServerConfigService);
+  protected readonly platform = inject(PlatformService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly database = viewChild(DatabaseViewComponent);
@@ -393,7 +632,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly sourceMode = signal(false);
   protected readonly drawer = signal(false);
   protected readonly expanded = signal<Set<string>>(new Set());
+  protected readonly homeCollapsed = signal<Set<string>>(new Set());
   protected readonly query = signal('');
+  protected readonly searchFilter = signal<string>('all');
+  protected readonly recentSearches = signal<string[]>([]);
   protected readonly formError = signal('');
   protected readonly bookmarks = signal<string[]>([]);
   protected readonly recents = signal<string[]>([]);
@@ -443,7 +685,64 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected readonly notePaths = computed(() => this.vault.filePaths().filter((path) => isMarkdownPath(path) && !path.split('/').some((part) => part.startsWith('.'))));
   protected readonly homePages = computed(() => (this.recents().length ? this.recents() : this.notePaths().filter((path) => !path.startsWith('Templates/')).slice(0, 12)));
+  protected readonly dueReminders = this.reminders.due;
+  protected readonly inboxSnapshot = signal<{ mentions: InboxMention[]; notices: InboxNotice[] } | null>(null);
+  protected readonly allMentions = computed(() => findMentions(this.vault.texts(), this.vault.filePaths()));
+  protected readonly unseenMentions = computed(() => unseen(this.allMentions(), this.inbox.seenIds()));
+  protected readonly inboxCount = computed(() => this.dueReminders().length + this.unseenMentions().length + this.inbox.unseenNotices().length);
+  protected readonly installedApps = computed(() => {
+    this.vault.texts();
+    return listShellApps(this.vault.texts());
+  });
+  protected readonly vaultInitial = computed(() => (this.vault.displayName() || 'M').trim().slice(0, 1).toUpperCase() || 'M');
+  protected readonly homeSections = computed(() => {
+    const hidden = (path: string) => path.startsWith('.') || path.split('/').some((part) => part.startsWith('.')) || path.startsWith('Templates/');
+    const tree = buildTree(this.vault.files().filter((file) => !hidden(file.path)));
+    const folders: { folder: TreeNode; items: TreeRow[] }[] = [];
+    const rootFiles: TreeNode[] = [];
+    const collapsed = this.homeCollapsed();
+    const walkChildren = (nodes: TreeNode[], depth: number, out: TreeRow[]) => {
+      for (const node of nodes) {
+        out.push({ node, depth });
+        if (node.kind === 'folder' && !collapsed.has(node.path)) {
+          walkChildren(node.children, depth + 1, out);
+        }
+      }
+    };
+    for (const node of tree) {
+      if (node.kind === 'folder') {
+        const items: TreeRow[] = [];
+        walkChildren(node.children, 0, items);
+        folders.push({ folder: node, items });
+      } else {
+        rootFiles.push(node);
+      }
+    }
+    return { folders, rootFiles };
+  });
   protected readonly hits = computed(() => searchDocuments(this.notePaths().concat(this.vault.filePaths().filter((path) => isCanvasPath(path))).map((path) => ({ path, text: this.vault.text(path) })), this.query()));
+  protected readonly searchFolders = computed(() => this.homeSections().folders.map((s) => s.folder.name));
+  protected readonly filteredHits = computed(() => {
+    const filter = this.searchFilter();
+    const list = this.hits();
+    if (filter === 'all' || filter === 'pages') return list;
+    return list.filter((hit) => hit.path.startsWith(`${filter}/`));
+  });
+  protected readonly filteredAppHits = computed(() => {
+    const q = this.query().trim().toLowerCase();
+    return this.installedApps().filter((app) => !q || app.title.toLowerCase().includes(q));
+  });
+  protected readonly parentBreadcrumb = computed(() => {
+    const dir = dirname(this.path());
+    return dir ? dir.split('/').pop() || dir : this.vault.displayName() || 'Pages';
+  });
+  protected readonly showKeyboardToolbar = computed(() =>
+    this.screen() === 'page' && this.editing() && !this.sourceMode() && isMarkdownPath(this.path()),
+  );
+  /** On an app page the app's own tab bar is the only bottom bar (N6). */
+  protected readonly hideBottomNav = computed(
+    () => this.screen() === 'page' && this.appPageFor(this.path()) !== null,
+  );
   protected readonly folders = computed(() => {
     const set = new Set<string>(['']);
     for (const file of this.vault.files()) {
@@ -464,10 +763,23 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => {
+      const message = this.vault.notice();
+      if (!message) return;
+      untracked(() => this.inbox.recordNotice(message, 'notice'));
+    });
+    effect(() => {
+      const message = this.vault.error();
+      if (!message) return;
+      untracked(() => this.inbox.recordNotice(message, 'error'));
+    });
+    effect(() => {
       const name = this.vault.name();
       untracked(() => {
+        this.inbox.bind(name);
+        this.inboxSnapshot.set(null);
         this.bookmarks.set(readList(storageKeys.BOOKMARKS + name));
         this.recents.set(readList(`mindspace-recent:${name}`));
+        this.recentSearches.set(readList(`mindspace-recent-searches:${name}`));
       });
     });
   }
@@ -510,30 +822,81 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     this.closeTransient(false);
   }
 
-  protected theme(): 'light' | 'dark' {
+  protected themeChoice(): ThemeChoice {
     this.themeTick();
-    return document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark';
+    return parseThemeChoice(localStorage.getItem(storageKeys.THEME));
   }
 
-  protected setTheme(theme: 'light' | 'dark'): void {
-    document.documentElement.dataset['theme'] = theme;
-    localStorage.setItem(storageKeys.THEME, theme);
+  protected theme(): ResolvedTheme {
+    this.themeTick();
+    return resolveTheme(this.themeChoice(), this.platform.systemDark());
+  }
+
+  protected setTheme(choice: ThemeChoice): void {
+    const resolved = resolveTheme(choice, this.platform.systemDark());
+    document.documentElement.dataset['theme'] = resolved;
+    document.documentElement.style.colorScheme = resolved;
+    localStorage.setItem(storageKeys.THEME, choice);
     this.themeTick.update((tick) => tick + 1);
+    void this.platform.setStatusBarTheme(resolved);
   }
 
   protected label(path: string): string {
     return displayPageName(path) || path;
   }
 
+  protected readonly displayPageName = displayPageName;
+
+  protected metaOf(path: string): { icon: string; cover: string } {
+    if (!isMarkdownPath(path)) return { icon: '', cover: '' };
+    const data = parseFrontmatter(this.vault.text(path)).data;
+    return { icon: textOf(data['icon']), cover: textOf(data['cover']) };
+  }
+
   protected coverPaint(): string {
-    const cover = this.meta().cover;
+    return this.coverPaintFor(this.meta().cover);
+  }
+
+  protected coverPaintFor(cover: string): string {
     return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(cover) ? cover : 'var(--accent-soft)';
   }
 
   protected coverUrl(): string | null {
-    const cover = this.meta().cover;
+    return this.coverUrlFor(this.meta().cover);
+  }
+
+  protected coverUrlFor(cover: string): string | null {
     if (!cover || cover.startsWith('#')) return null;
     return this.vault.urls()[cover] ?? null;
+  }
+
+  protected isHomeSectionOpen(path: string): boolean {
+    return !this.homeCollapsed().has(path);
+  }
+
+  protected toggleHomeSection(path: string): void {
+    this.homeCollapsed.update((set) => {
+      const next = new Set(set);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  protected openInstalledApp(app: ShellApp): void {
+    if (app.path) this.openPath(app.path);
+  }
+
+  protected appPageFor(path: string) {
+    this.vault.texts();
+    try {
+      return resolveAppPageForPath(path, {
+        get: (p) => this.vault.text(p),
+        writable: this.vault.writable(),
+      });
+    } catch {
+      return null;
+    }
   }
 
 
@@ -608,8 +971,16 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     await this.router.navigate(['/']);
   }
 
-  protected go(view: 'home' | 'search' | 'settings' | 'graph' | 'mind'): void {
+  protected go(view: 'home' | 'search' | 'inbox' | 'settings' | 'graph' | 'mind'): void {
     this.editing.set(false);
+    if (view === 'inbox' && !(this.screen() === 'inbox' && this.inboxSnapshot())) {
+      const mentions = this.unseenMentions();
+      const notices = this.inbox.unseenNotices();
+      this.inboxSnapshot.set({ mentions, notices });
+      this.inbox.markSeen([...mentions.map((m) => m.id), ...notices.map((n) => n.id)]);
+    } else if (view !== 'inbox') {
+      this.inboxSnapshot.set(null);
+    }
     if (view === 'home') {
       const name = this.vault.name();
       void this.router.navigate(name ? ['/v', name] : ['/']);
@@ -672,6 +1043,58 @@ export class MobileShellComponent implements OnInit, OnDestroy {
 
   protected format(kind: 'bold' | 'italic' | 'link' | 'h2' | 'list' | 'task' | 'quote' | 'code'): void {
     this.editor()?.format(kind);
+  }
+
+  protected undoEdit(): void {
+    this.editor()?.undo();
+  }
+
+  protected openSlash(): void {
+    this.editor()?.openSlash();
+  }
+
+  protected async hideKeyboard(): Promise<void> {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (isNativeApp()) {
+      const { Keyboard } = await import('@capacitor/keyboard');
+      await Keyboard.hide().catch(() => {});
+    }
+  }
+
+  protected goBack(): void {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    this.go('home');
+  }
+
+  protected hitFolder(path: string): string {
+    return dirname(path) || '';
+  }
+
+  protected cancelSearch(): void {
+    this.query.set('');
+    this.searchFilter.set('all');
+    this.go('home');
+  }
+
+  protected commitSearchQuery(): void {
+    this.rememberSearch(this.query());
+  }
+
+  protected openSearchHit(path: string): void {
+    this.rememberSearch(this.query());
+    this.openPath(path);
+  }
+
+  private rememberSearch(term: string): void {
+    const clean = term.trim();
+    const name = this.vault.name();
+    if (!clean || !name) return;
+    const next = [clean, ...this.recentSearches().filter((t) => t !== clean)].slice(0, 8);
+    this.recentSearches.set(next);
+    localStorage.setItem(`mindspace-recent-searches:${name}`, JSON.stringify(next));
   }
 
   protected async createPage(event: Event, parent = ''): Promise<void> {
@@ -878,7 +1301,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     if (view !== this.screen()) this.mapPreview.set(null);
     this.focusHeading.set(this.route.snapshot.queryParamMap.get('heading') ?? undefined);
     this.path.set(file);
-    if (view === 'search' || view === 'settings' || view === 'graph') this.screen.set(view);
+    if (view === 'search' || view === 'inbox' || view === 'settings' || view === 'graph') this.screen.set(view);
     else if (view === 'mind') this.screen.set('mind');
     else if (file) this.screen.set('page');
     else this.screen.set('home');

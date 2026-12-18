@@ -49,6 +49,10 @@ export function commandIcon(id: string): string {
         find: 'search',
         export: 'download',
         print: 'printer',
+        'fitness-dashboard': 'heart',
+        'trip-itinerary': 'map',
+        'graph-view': 'network',
+        'canvas-page': 'workflow',
       } as Record<string, string>
     )[id] ?? 'file-text'
   );

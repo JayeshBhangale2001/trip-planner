@@ -4,7 +4,7 @@ async function demo(page: Page, mobile: boolean) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 900 });
   await page.goto('/');
   await page.getByTestId(mobile ? 'try-welcome' : 'open-demo').click();
-  await expect(page.locator(mobile ? '[data-testid="mobile-home"]' : '.ribbon')).toBeVisible();
+  await expect(page.locator(mobile ? '[data-testid="mobile-home"]' : '[data-testid="workspace-nav"]')).toBeVisible();
 }
 async function canvas(page: Page, mobile: boolean) {
   if (mobile) {

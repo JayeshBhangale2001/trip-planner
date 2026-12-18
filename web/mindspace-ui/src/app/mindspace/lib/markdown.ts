@@ -330,6 +330,13 @@ function embedHtml(link: Omit<WikiLink, 'index' | 'length'>, ctx: RenderContext)
   }
   if (isComponentInstancePath(resolved)) return `<div class="component-embed" data-ms-component="${escapeHtml(resolved)}">${anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx)}</div>`;
   if (isDatabasePath(resolved)) return `<div class="database-embed" data-ms-database="${escapeHtml(resolved)}" data-ms-database-view="${escapeHtml(link.heading?.startsWith('view:') ? link.heading.slice(5) : '')}">${anchorHtml({ ...link, embed: false, display: link.display || stem(resolved) }, ctx)}</div>`;
+  const embeddedSource = ctx.lookup?.(resolved)?.text;
+  if (embeddedSource != null) {
+    const appId = parseFrontmatter(embeddedSource).data['mindspace-app'];
+    if (typeof appId === 'string' && appId.trim()) {
+      return `<div class="app-page-embed" data-app-page="${escapeHtml(appId.trim())}"><span class="app-page-embed-title">${escapeHtml(link.display || stem(resolved))}</span>${anchorHtml({ ...link, embed: false, display: 'Open' }, ctx)}</div>`;
+    }
+  }
   if (isImagePath(resolved) || isImageTarget(link.target)) {
     const url = ctx.lookup?.(resolved)?.url;
     if (!url) return missingMedia(basename(resolved), resolved);

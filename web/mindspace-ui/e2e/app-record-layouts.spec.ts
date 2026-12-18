@@ -141,7 +141,7 @@ for (const mobile of [false, true]) {
     await expect(detail.getByRole('heading', { name: 'At a glance', exact: true })).toBeVisible();
     await expect(detail.locator('[data-record-field="total"]')).toContainText('22');
     await expect(detail.locator('[data-record-field="notes"] strong')).toHaveText('Felt better');
-    await page.getByRole('banner').scrollIntoViewIfNeeded();
+    await page.locator('app-composition header').scrollIntoViewIfNeeded();
     await page.screenshot({
       path: `../../docs/screenshots/app-record-layout-detail-${device}.png`,
     });

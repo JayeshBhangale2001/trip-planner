@@ -1,5 +1,7 @@
 import { Component, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { canvasPlainText, parseCanvas } from './lib/canvas';
+import { previewText } from './lib/palette-preview';
+import { basename, stem } from './lib/paths';
 import { fuzzyMatch, searchDocuments } from './lib/search';
 import { VaultService } from './vault.service';
 
@@ -14,27 +16,48 @@ export interface PaletteCommand {
   selector: 'app-palette',
   template: `
     <div class="palette-backdrop" (click)="closed.emit()"></div>
-    <div class="palette" role="dialog" aria-label="{{ title() }}">
+    <div class="palette" [class.with-preview]="mode() === 'search'" role="dialog" aria-label="{{ title() }}">
       <input #query data-testid="search-input" [placeholder]="title()" [value]="text()" (input)="text.set($any($event.target).value); cursor.set(0)" (keydown)="onKey($event)" />
-      <ul>
-        @for (row of rows(); track row.id; let index = $index) {
-          <li [class.active]="index === cursor()">
-            <button type="button" (click)="choose(index)" (mousemove)="cursor.set(index)">
-              <span>{{ row.title }}</span>
-              @if (row.detail) { <small>{{ row.detail }}</small> }
-              @if (row.shortcut) { <kbd>{{ row.shortcut }}</kbd> }
-            </button>
-          </li>
-        } @empty {
-          <li class="quiet">Nothing matches.</li>
+      <div class="palette-body">
+        <ul>
+          @for (row of rows(); track row.id; let index = $index) {
+            @if (row.group && (index === 0 || rows()[index - 1].group !== row.group)) {
+              <li class="palette-group"><h3>{{ row.group }}</h3></li>
+            }
+            <li [class.active]="index === cursor()">
+              <button type="button" (click)="choose(index)" (mousemove)="cursor.set(index)">
+                <span>{{ row.title }}</span>
+                @if (row.detail) { <small>{{ row.detail }}</small> }
+                @if (row.shortcut) { <kbd>{{ row.shortcut }}</kbd> }
+              </button>
+            </li>
+          } @empty {
+            <li class="quiet">Nothing matches.</li>
+          }
+        </ul>
+        @if (mode() === 'search') {
+          <aside class="palette-preview" data-testid="palette-preview">
+            @if (preview(); as page) {
+              <strong>{{ page.title }}</strong>
+              <small>{{ page.path }}</small>
+              <pre>{{ page.body || 'This page has no text yet.' }}</pre>
+            } @else {
+              <p class="quiet">Select a page to preview it.</p>
+            }
+          </aside>
         }
-      </ul>
+      </div>
+      @if (mode() === 'search') {
+        <footer class="palette-foot"><kbd>Ctrl</kbd> <kbd>↵</kbd></footer>
+      }
     </div>
   `
 })
 export class PaletteComponent {
   readonly mode = input.required<'switcher' | 'search' | 'commands'>();
   readonly commands = input<PaletteCommand[]>([]);
+  readonly actions = input<PaletteCommand[]>([]);
+  readonly recent = input<string[]>([]);
   readonly closed = output<void>();
   readonly openPath = output<string>();
 
@@ -56,7 +79,10 @@ export class PaletteComponent {
         title: command.title,
         detail: '',
         shortcut: command.shortcut,
-        score: fuzzyScoreSafe(query, command.title)
+        score: fuzzyScoreSafe(query, command.title),
+        group: '',
+        kind: 'command' as const,
+        path: ''
       }));
       return items.filter((item) => !query.trim() || item.score > 0).sort((a, b) => b.score - a.score);
     }
@@ -66,20 +92,58 @@ export class PaletteComponent {
         title: hit.label,
         detail: hit.path,
         shortcut: '',
-        score: hit.score
+        score: hit.score,
+        group: '',
+        kind: 'match' as const,
+        path: hit.path
       }));
     }
-    const docs = [...this.vault.texts().entries()]
-      .filter(([path]) => path.endsWith('.md') || path.endsWith('.canvas'))
-      .map(([path, text]) => ({ path, text: path.endsWith('.canvas') ? safeCanvasText(text) : text }));
-    return searchDocuments(docs, query).map((hit) => ({
-      id: `${hit.path}:${hit.line}`,
-      title: hit.path,
-      detail: hit.snippet,
-      shortcut: '',
-      score: hit.score,
-      path: hit.path
-    }));
+    const needle = query.trim().toLowerCase();
+    const matches = needle
+      ? searchDocuments(docsOf(this.vault), query).slice(0, 8).map((hit) => ({
+          id: `${hit.path}:${hit.line}`,
+          title: stem(hit.path),
+          detail: hit.snippet,
+          shortcut: '',
+          score: hit.score,
+          group: 'Best matches',
+          kind: 'match' as const,
+          path: hit.path
+        }))
+      : this.recent()
+          .filter((path) => this.vault.filePaths().includes(path))
+          .slice(0, 8)
+          .map((path) => ({
+            id: path,
+            title: stem(path),
+            detail: path,
+            shortcut: '',
+            score: 1,
+            group: 'Best matches',
+            kind: 'match' as const,
+            path
+          }));
+    const actions = this.actions()
+      .filter((action) => !needle || action.title.toLowerCase().includes(needle))
+      .map((action) => ({
+        id: action.id,
+        title: action.title,
+        detail: '',
+        shortcut: action.shortcut ?? '',
+        score: 1,
+        group: 'Actions',
+        kind: 'action' as const,
+        path: ''
+      }));
+    return [...matches, ...actions];
+  });
+
+  protected readonly preview = computed(() => {
+    const row = this.rows()[this.cursor()];
+    if (!row || row.kind !== 'match' || !row.path) return null;
+    const raw = this.vault.text(row.path) ?? '';
+    const plain = row.path.endsWith('.canvas') ? safeCanvasText(raw) : raw;
+    return { title: stem(row.path) || basename(row.path), path: row.path, body: previewText(plain) };
   });
 
   constructor() {
@@ -116,8 +180,9 @@ export class PaletteComponent {
   protected choose(index: number): void {
     const row = this.rows()[index];
     if (!row) return;
-    if (this.mode() === 'commands') {
-      this.commands().find((command) => command.id === row.id)?.run();
+    if (this.mode() === 'commands' || row.kind === 'action') {
+      const source = row.kind === 'action' ? this.actions() : this.commands();
+      source.find((command) => command.id === row.id)?.run();
       this.closed.emit();
       return;
     }
@@ -125,6 +190,12 @@ export class PaletteComponent {
     this.openPath.emit(path);
     this.closed.emit();
   }
+}
+
+function docsOf(vault: VaultService) {
+  return [...vault.texts().entries()]
+    .filter(([path]) => path.endsWith('.md') || path.endsWith('.canvas'))
+    .map(([path, text]) => ({ path, text: path.endsWith('.canvas') ? safeCanvasText(text) : text }));
 }
 
 function fuzzyScoreSafe(query: string, text: string): number {

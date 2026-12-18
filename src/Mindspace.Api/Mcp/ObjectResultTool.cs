@@ -36,6 +36,10 @@ public sealed class ObjectResultTool : DelegatingMcpServerTool
         {
             result.StructuredContent = JsonSerializer.SerializeToElement(new { result = result.StructuredContent }, McpJson.Serializer);
         }
+        if (result.IsError != true)
+        {
+            result.Content = [new TextContentBlock { Text = WidgetText.Summarize(descriptor.Name, result.StructuredContent) }];
+        }
         return result;
     }
 }

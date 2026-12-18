@@ -1,6 +1,6 @@
 # Mindspace implementation master plan
 
-Single source of truth for implementation progress. Updated 26 November 2026. PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
+Single source of truth for implementation progress. Updated 26 November 2026. The Notion-style shell plan (N1–N7, not started in that document's PR) is [NOTION-UI.md](NOTION-UI.md). PR #26 merged as `4916679d13345954d85f521d46096d44bf4426a1`; its core release is the baseline, not full Coda/Notion parity. This plan supersedes the delivery/status tables in INTERACTIVE-DOCUMENTS.md; that document remains design background. Collaboration is not requested. Existing vaults and formats stay supported.
 
 ## Product direction — additive low-code component platform
 
@@ -265,6 +265,12 @@ The owner approved an application experience rather than another static gym dash
 
 F1 local validation passed: 527 frontend tests, 137 backend tests, production build, diagram converter and all 118 production-browser scenarios (including 12 new desktop/360×800 diary flows). Android CI is recorded on the PR for its final head. It does not claim durable offline form drafts, indexed large-history queries, workouts, charts, water logging or an external food catalog.
 
+## Fitness Pal — status (10 Dec 2026)
+
+The owner wants a MyFitnessPal-style Android app, with ChatGPT logging food through MCP. That plan is [FITNESS-PAL.md](FITNESS-PAL.md). It replaces F2–F5 and the composed Gym app (#61) as the fitness product. Those screens stay in the repo until a later, reversible hide. The Explore app (#62) is not the fitness product and is not deleted by this plan.
+
+FP1–FP5 landed in PR #67 (`ce2c89f`), MCP App inline cards in PR #68 (`620c3f4`), and the follow-up Fitness Pal review fixes PR addresses USDA header authentication, duplicate serving labels, snackbar Undo, shared Mindspace theming, Diary equation operators, and `360x800` clearance. Remaining open milestones: N4–N7 in [NOTION-UI.md](NOTION-UI.md), and moving off the free Render Postgres (`mindspace-db`) before 13 Dec 2026.
+
 ## Generic application platform — active direction
 
 The owner requested a saved plan and implementation of apps composed from small reusable components, with inheritance and per-instance JSX customization. `docs/plans/APPLICATION-PLATFORM.md` is the ordered plan and delivery ledger. AP1 starts with stored compositions and a generic renderer/builder; AP2 expands typed record/forms/actions, AP3 definition authoring, AP4 real app compositions and AP5 hardening. Preserve v1 Gym and its data until an explicit validated conversion is available. App recipes are transitional, not the target architecture.
@@ -281,4 +287,16 @@ The three slices after rows are merged. Each main workflow passed checks and the
 - PR #58 (`362c3c9`) — read-only publication previews. Workflow [46351416867](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46351416867). Local evidence: 794 frontend tests, 189 backend tests, and desktop/360×800 preview scenarios.
 - PR #59 (`fa951c2`) — multiple apps per vault, with switching, write-limited apps, and a read-only embed. Workflow [46353149605](https://github.com/JayeshBhangale2001/trip-planner/actions/runs/46353149605).
 
-Real application builds (AP4) are in progress. The first slice is the Gym food and target composition: shared components, the existing food and goal schemas, and no rewrite of `Mindspace.app.json` or existing logs. An Explore World composition is a separate installable app: it references notes such as `Places/Leh.md` and does not rewrite them. Workout sessions, measurements, charts, the study workspace, trip and task templates, and AP5 hardening remain after it. Full executable JSX stays gated on capability isolation.
+Real application builds (AP4) delivered the Gym food composition (#61, `214dd0b`) and the Explore World composition (#62, `119ca02`). The owner paused further composition work on 6 Dec 2026. The next product plan is [FITNESS-PAL.md](FITNESS-PAL.md): a dedicated diary app, not another composed Gym screen. Study templates and AP5 hardening stay parked. Full executable JSX stays gated on capability isolation.
+
+## Notion-style shell (10 Dec 2026)
+
+Jayesh approved a Notion-like navigation pass for the web app and the Android APK. The plan, mockups, and milestone acceptance criteria are in [NOTION-UI.md](NOTION-UI.md). N1 through N7 are one PR each, after that plan. They restyle the Angular shell and the existing Tiptap editor. They do not merge PR #63, do not change MCP tool code, and do not rewrite vault files. Record each milestone here when it merges.
+
+- **N1** (PR #70, `007a502`) — Notion-style web sidebar sections, 45 px top bar, Home/Inbox/Trash boards, Apps list, and page actions overflow menu.
+- **N2** (PR #72, `3deac35`) — Notion page header spacing (`40 px` web / `32 px` phone), grouped slash menu (`Basic blocks`, `Mindspace`, `Media`, `Advanced`), and selection toolbar.
+- **N3** (PR #73, `9a29232`) — `Ctrl+K` / `Ctrl+P` two-pane command palette with live note preview and workspace actions.
+- **N4** (PR #75, `1e8a8e6`) — Mobile Home (`Recents` scroller cards, `Favorites`, top-level folder grouped `Pages` tree, `Apps`), `Inbox` view with count badge, 4-item bottom bar (`Home / Search / Inbox / New`), drawer `Settings` entry, and removal of bottom-bar Settings + floating FAB.
+- **N5** (`feat/notion-n5`) — Mobile page top bar (`Back` + parent crumb + star + `"..."`), upgraded drawer (vault switcher, search, Home, Inbox, Favorites, tree, Apps, Settings, Compose), Search screen with filter chips & recent searches, and Visual-mode keyboard formatting toolbar (`hidden in Read/Source`).
+- **N6** (PR #80, `7b4f567`) — Mini apps hosted on their own pages inside the workspace/mobile shell (`Apps/Fitness Pal.md`, `Apps/Fitness Diary.md`, `Apps/Gym.md`, `Apps/Explore World.md`, `Apps/Personal Hub.md`, `Apps/Expenses.md`); first open of a pre-N6 app entry creates its page; slash commands insert app-page embeds.
+- **N7** (PR #79, `7129570`, theme; inbox remainder in this PR) — System/light/dark theme with the dark token pass and status-bar colour. The inbox badge now counts due reminders + unseen mentions (cross-page wikilinks/block references computed client-side from vault text) + unseen app notices (successful installs and vault notices/errors recorded locally per vault); opening the inbox snapshots and marks them seen. Empty states for favorites, inbox, trash, vault and search were already in place from N1/N4/N5.
