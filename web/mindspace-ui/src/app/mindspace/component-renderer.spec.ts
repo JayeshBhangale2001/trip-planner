@@ -35,6 +35,21 @@ it('renders List and ListItem as a semantic list with declared values', () => {
   expect(html).toContain('First item');
   expect(html).toContain('Trip');
 });
+it('renders an ordered List as a numbered list', () => {
+  const html = renderToStaticMarkup(
+    ComponentRenderer({
+      source:
+        '<List ordered="true"><ListItem>One</ListItem><ListItem>Two</ListItem></List>',
+      resolve: () => null,
+      assets: {},
+    }),
+  );
+  expect(html).toContain('<ol');
+  expect(html).not.toContain('<ul');
+  expect(html.match(/<li[ >]/g)).toHaveLength(2);
+  expect(html).toContain('One');
+  expect(html).toContain('Two');
+});
 it('drops executable image URLs while keeping an accessible fallback', () => {
   const html = renderToStaticMarkup(
     ComponentRenderer({

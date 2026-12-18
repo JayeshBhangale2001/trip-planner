@@ -116,7 +116,7 @@ The containment probe loads a fixed script in an iframe with `sandbox="allow-scr
 
 Foundation slice: the typed bridge message protocol (`component-bridge.ts`) validates source-checked frames, session and kind, page/table/row capability references, action idempotency keys, bounded queries, vault-path asset references and JSON payloads with forbidden keys rejected. This is validation only — no server execution is wired — so the first M7 item below remains open and author JSX stays closed.
 
-Incremental catalog slice: `List` and `ListItem` extend the restricted catalog to 19 tags and render as `<ul>`/`<li>` in the trusted React renderer (frontend catalog, renderer, synced MCP engine and backend catalog test updated together). This stays inside the restricted declarative parser — no arbitrary JSX, event handlers or scripts — so the M7 items below remain open.
+Incremental catalog slice: `List` and `ListItem` extend the restricted catalog to 19 tags and render as `<ul>`/`<li>` in the trusted React renderer, with `ordered="true"` on List rendering `<ol>` (frontend catalog, renderer, synced MCP engine and backend catalog test updated together). This stays inside the restricted declarative parser — no arbitrary JSX, event handlers or scripts — so the M7 items below remain open.
 
 - [ ] Typed contextual read/query/subscription/action APIs bind to approved page/table/row IDs and server-validated capabilities. Assets are references, not repeatedly embedded bytes.
 - [ ] Expand JSX incrementally beyond the restricted parser only after containment is demonstrated. Bundle allowlisted dependencies; no arbitrary runtime package fetching or credentials in code. Keep a native declarative path for ordinary authors.
