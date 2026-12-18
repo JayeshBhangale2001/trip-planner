@@ -97,6 +97,15 @@ for (const mobile of [false, true]) {
     await builder(page);
     await promote(page);
     const draft = page.getByLabel('Definition JSON', { exact: true });
+    await expect
+      .poll(async () => {
+        try {
+          return typeof JSON.parse(await draft.inputValue())?.definition === 'object';
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
     const def = JSON.parse(await draft.inputValue());
     def.definition.props.label = 'Retained draft';
     await draft.fill(JSON.stringify(def));

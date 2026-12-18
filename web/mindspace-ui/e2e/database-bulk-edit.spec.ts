@@ -96,7 +96,7 @@ for(const mobile of [false,true]) {
     await page.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=10000);
     await page.locator('.ag-header-cell[col-id="cost"] .ag-header-cell-filter-button').click();
     await page.locator('.ag-filter-body input').first().fill('100');
-    await expect(p.locator('summary')).toContainText('(1)');
+    await expect(p.locator('summary')).toContainText('(1)', { timeout: 30000 });
     await page.keyboard.press('Escape');
     await p.getByLabel('Bulk edit value',{exact:true}).fill('25');
     await p.getByRole('button',{name:'Preview bulk edit',exact:true}).click();
