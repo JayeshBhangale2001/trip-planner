@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Mindspace.Api.Mcp;
 using Mindspace.Infrastructure.Vault;
 
@@ -14,10 +16,18 @@ public sealed class ComponentBridgeTests
         int version = 1,
         string sessionId = "session-123",
         string id = "req-1",
-        string? query = null)
+        string? query = null,
+        string? actionId = null,
+        string? idempotencyKey = null,
+        IReadOnlyList<string>? assetRefs = null,
+        JsonElement? payload = null)
         => new(type, version, sessionId, id, kind,
             new ComponentBridgeCapabilityRequest(pageId, tableId, rowId),
-            Query: query);
+            ActionId: actionId,
+            IdempotencyKey: idempotencyKey,
+            Query: query,
+            AssetRefs: assetRefs,
+            Payload: payload);
 
     [Fact]
     public async Task Page_read_resolves_note_path_and_echoes_the_envelope()
@@ -143,4 +153,126 @@ public sealed class ComponentBridgeTests
         await Assert.ThrowsAsync<VaultException>(() => service.ReadAsync(Request(pageId: "Files/pic.png")));
         await Assert.ThrowsAsync<VaultException>(() => service.ReadAsync(Request(pageId: "Notes/Missing")));
     }
+
+    private static string DocumentJson() => """{"version":1,"kind":"mindspace-document","id":"page","title":"Workout","properties":{"Count":1},"blocks":[{"id":"total","type":"formula","property":"Total","expression":"prop(\"Count\") * 2"}],"bindings":{},"actions":[{"id":"log","label":"Log set","operations":[{"kind":"set-property","property":"Count","expression":"prop(\"Count\") + 1"}]}],"components":[]}""";
+
+    [Fact]
+    public async Task Page_action_executes_stored_action_and_replays_by_idempotency_key()
+    {
+        await using var t = await TestVault.Open();
+        await new DocumentTools(t.Vault).Write("Workout.mindpage.json", DocumentJson());
+        var service = new ComponentBridgeService(t.Vault);
+
+        var result = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1"));
+
+        Assert.Equal("req-1", result.Id);
+        Assert.Equal("session-123", result.SessionId);
+        Assert.Equal("action", result.Kind);
+        Assert.Equal("Workout.mindpage.json", result.Path);
+        Assert.Equal("log", result.ActionId);
+        Assert.Equal("action-1", result.IdempotencyKey);
+        Assert.False(result.Replayed);
+        var after = await t.Vault.ReadAsync(null, "Workout.mindpage.json", default);
+        Assert.Equal(2, JsonNode.Parse(after.Text!)!["properties"]!["Count"]!.GetValue<int>());
+        Assert.Equal(after.Revision, result.Revision);
+
+        var replay = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", id: "req-2"));
+
+        Assert.True(replay.Replayed);
+        Assert.Equal(after.Revision, replay.Revision);
+        Assert.Equal(2, JsonNode.Parse((await t.Vault.ReadAsync(null, "Workout.mindpage.json", default)).Text!)!["properties"]!["Count"]!.GetValue<int>());
+
+        var again = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-2", id: "req-3"));
+        Assert.False(again.Replayed);
+        Assert.Equal(3, JsonNode.Parse((await t.Vault.ReadAsync(null, "Workout.mindpage.json", default)).Text!)!["properties"]!["Count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Trash_action_is_rejected_without_page_confirmation_and_leaves_the_page_unchanged()
+    {
+        await using var t = await TestVault.Open();
+        var d = JsonNode.Parse(DocumentJson())!;
+        d["actions"]!.AsArray().Add(JsonNode.Parse("""{"id":"trash","label":"Trash","operations":[{"kind":"trash-block","id":"total"}]}"""));
+        await new DocumentTools(t.Vault).Write("Workout.mindpage.json", d.ToJsonString());
+        var before = await t.Vault.ReadAsync(null, "Workout.mindpage.json", default);
+        var service = new ComponentBridgeService(t.Vault);
+
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "trash", idempotencyKey: "trash-1")));
+
+        var after = await t.Vault.ReadAsync(null, "Workout.mindpage.json", default);
+        Assert.Equal(before.Revision, after.Revision);
+        Assert.Equal(before.Text, after.Text);
+        Assert.Single(JsonNode.Parse(after.Text!)!["blocks"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Actions_are_bound_to_the_capability_page()
+    {
+        await using var t = await TestVault.Open();
+        var tools = new DocumentTools(t.Vault);
+        await tools.Write("Workout.mindpage.json", DocumentJson());
+        var other = JsonNode.Parse(DocumentJson())!;
+        other["id"] = "other";
+        other["title"] = "Other";
+        other["actions"] = new JsonArray();
+        await tools.Write("Other.mindpage.json", other.ToJsonString());
+        await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "hello", null, null, true, default);
+        var service = new ComponentBridgeService(t.Vault);
+
+        // The log action exists on Workout, not on Other.
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Other.mindpage.json", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "nope", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", tableId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Notes/Welcome", actionId: "log", idempotencyKey: "action-1")));
+        Assert.Equal(1, JsonNode.Parse((await t.Vault.ReadAsync(null, "Workout.mindpage.json", default)).Text!)!["properties"]!["Count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Action_envelope_guards_reject_incomplete_or_unsafe_requests()
+    {
+        await using var t = await TestVault.Open();
+        await new DocumentTools(t.Vault).Write("Workout.mindpage.json", DocumentJson());
+        var service = new ComponentBridgeService(t.Vault);
+
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", query: "anything")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", rowId: "row-1", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", assetRefs: ["Attachments/a.jpg"])));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", payload: JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["token"] = "secret" }))));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", payload: JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["nested"] = new Dictionary<string, object> { ["localStorage"] = new Dictionary<string, string>() } }))));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1", payload: JsonSerializer.SerializeToElement(new[] { 1, 2 }))));
+        await Assert.ThrowsAsync<VaultException>(() => service.ActionAsync(Request(kind: "read", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-1")));
+        Assert.Equal(1, JsonNode.Parse((await t.Vault.ReadAsync(null, "Workout.mindpage.json", default)).Text!)!["properties"]!["Count"]!.GetValue<int>());
+
+        var ok = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "log", idempotencyKey: "action-ok", payload: JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["note"] = "hello" })));
+        Assert.False(ok.Replayed);
+        Assert.Equal(2, JsonNode.Parse((await t.Vault.ReadAsync(null, "Workout.mindpage.json", default)).Text!)!["properties"]!["Count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Action_on_a_bound_database_target_executes_and_replays_without_duplicating_rows()
+    {
+        await using var t = await TestVault.Open();
+        var dbTools = new DatabaseTools(t.Vault);
+        await dbTools.Create("Sets.database.json", "Sets");
+        var db = await t.Vault.ReadAsync(null, "Sets.database.json", default);
+        var title = JsonNode.Parse(db.Text!)!["properties"]![0]!["id"]!.GetValue<string>();
+        var d = JsonNode.Parse(DocumentJson())!;
+        d["bindings"]!["sets"] = "Sets.database.json";
+        d["actions"]!.AsArray().Add(JsonSerializer.SerializeToNode(new { id = "add", label = "Add", target = "Sets.database.json", operations = new[] { new { kind = "create-row", values = new Dictionary<string, string> { { title, "Bench press" } } } } }));
+        await new DocumentTools(t.Vault).Write("Workout.mindpage.json", d.ToJsonString());
+        var service = new ComponentBridgeService(t.Vault);
+
+        var result = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "add", idempotencyKey: "add-1"));
+
+        Assert.Equal("Sets.database.json", result.Path);
+        Assert.False(result.Replayed);
+        Assert.Single(JsonNode.Parse((await t.Vault.ReadAsync(null, "Sets.database.json", default)).Text!)!["rows"]!.AsArray());
+
+        var replay = await service.ActionAsync(Request(kind: "action", pageId: "Workout.mindpage.json", actionId: "add", idempotencyKey: "add-1", id: "req-2"));
+        Assert.True(replay.Replayed);
+        Assert.Single(JsonNode.Parse((await t.Vault.ReadAsync(null, "Sets.database.json", default)).Text!)!["rows"]!.AsArray());
+    }
 }
+
