@@ -329,6 +329,76 @@
               }
               <button type="button" (click)="addSort()" [disabled]="blocked()">+ Sort</button>
             </fieldset>
+            <fieldset data-section="formats">
+              <legend>Conditional formatting</legend>
+              <small>The last matching rule sets the tone; bold combines.</small>
+              @for (r of current.formatRules ?? []; track r.id; let i = $index) {
+                <div class="rule">
+                  <select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Formatting property"
+                    [ngModel]="r.property"
+                    (change)="formatRule(i, 'property', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (p of database.properties; track p.id) {
+                      <option [value]="p.id">{{ p.name }}</option>
+                    }</select
+                  ><select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Formatting scope"
+                    [ngModel]="r.scope"
+                    (change)="formatRule(i, 'scope', $event)"
+                    [disabled]="blocked()"
+                  >
+                    <option value="cell">Cell</option>
+                    <option value="row">Whole row</option></select
+                  ><select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Formatting operator"
+                    [ngModel]="r.operator"
+                    (change)="formatRule(i, 'operator', $event)"
+                    [disabled]="blocked()"
+                  >
+                    <option value="contains">Contains</option>
+                    <option value="equals">Equals</option>
+                    <option value="not-equals">Does not equal</option>
+                    <option value="gt">Greater / after</option>
+                    <option value="lt">Less / before</option>
+                    <option value="empty">Is empty</option>
+                    <option value="not-empty">Is not empty</option></select
+                  ><input
+                    aria-label="Formatting value"
+                    [value]="r.value"
+                    (change)="formatRule(i, 'value', $event)"
+                    [disabled]="blocked()"
+                  /><select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Formatting tone"
+                    [ngModel]="r.tone"
+                    (change)="formatRule(i, 'tone', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (tone of formatTones; track tone) {
+                      <option [value]="tone">{{ tone }}</option>
+                    }</select
+                  ><label
+                    ><input
+                      type="checkbox"
+                      aria-label="Formatting bold"
+                      [checked]="!!r.bold"
+                      (change)="formatRuleBold(i, $event)"
+                      [disabled]="blocked()"
+                    />Bold</label
+                  ><button type="button" (click)="removeFormatRule(i)" [disabled]="blocked()">
+                    Remove formatting rule
+                  </button>
+                </div>
+              }
+              <button type="button" (click)="addFormatRule()" [disabled]="blocked()">
+                + Formatting rule
+              </button>
+            </fieldset>
             <fieldset>
               <legend>Record templates</legend>
               @for (t of database.templates; track t.id) {
@@ -370,7 +440,7 @@
           </div>
           <app-database-bulk-edit [path]="path()" [database]="database" [ids]="bulkIds()" [readonly]="readonly()" [blocked]="saving() || retry()" (busyChange)="bulkBusy.set($event)" />
           @if (gridEngine() === 'community') {
-            <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
+            <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [cellFormats]="cellFormats()" [rowFormats]="rowFormats()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)">
             <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
@@ -390,7 +460,7 @@
               </thead>
               <tbody>
                 @for (row of rows(); track row.id) {
-                  <tr [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)">
+                  <tr [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)" [attr.data-format-tone-row]="rowFormat(row)?.tone ?? null" [style.background]="rowFormatVar(row)" [style.font-weight]="rowFormatWeight(row)">
                     <td>
                       <input type="checkbox" class="row-select" style="width:36px;height:36px" [checked]="marked().includes(row.id)" [attr.aria-label]="'Select record ' + title(row)" (change)="setMarked(row.id, $any($event.target).checked)" />
                       <button
@@ -402,7 +472,7 @@
                       </button>
                     </td>
                     @for (p of properties(); track p.id) {
-                      <td [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
+                      <td [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
                         @if (p.type === 'multi-select' || p.type === 'relation') {
                           <button
                             type="button"

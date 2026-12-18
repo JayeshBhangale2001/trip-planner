@@ -28,6 +28,9 @@ import {
   calculated,
   csvExport,
   databaseEvaluator,
+  FORMAT_TONES,
+  formatRulesForCell,
+  formatRulesForRow,
   isDatabasePath,
   newDatabase,
   newRow,
@@ -36,13 +39,16 @@ import {
   parseCsv,
   parseDatabase,
   PROPERTY_TYPES,
+  resolveFormat,
   serializeDatabase,
   uid,
   VIEW_TYPES,
   visibleRows,
   type Database,
   type DbFilter,
+  type DbFormatRule,
   type DbProperty,
+  type DbResolvedFormat,
   type DbRow,
   type DbView,
   type DbTableLayout,
@@ -133,6 +139,7 @@ export class DatabaseViewComponent {
   protected readonly month = signal(new Date().toISOString().slice(0, 7));
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
+  protected readonly formatTones = FORMAT_TONES;
   protected readonly propertyIcon = propertyIcon;
   protected readonly viewIcon = viewIcon;
   protected readonly statusTone = statusTone;
@@ -343,6 +350,28 @@ export class DatabaseViewComponent {
   protected cell(row: DbRow, property: string) {
     const db = this.db();
     return db ? this.evaluator()(this.path(), db, row, property) : { value: null };
+  }
+  protected cellFormat(row: DbRow, propertyId: string): DbResolvedFormat | null {
+    const view = this.view();
+    return view ? resolveFormat(formatRulesForCell(view, propertyId, this.cell(row, propertyId))) : null;
+  }
+  protected rowFormat(row: DbRow): DbResolvedFormat | null {
+    const view = this.view();
+    return view ? resolveFormat(formatRulesForRow(view, (id) => this.cell(row, id))) : null;
+  }
+  protected cellFormatVar(row: DbRow, propertyId: string): string | null {
+    const f = this.cellFormat(row, propertyId);
+    return f ? `var(--tag-${f.tone})` : null;
+  }
+  protected rowFormatVar(row: DbRow): string | null {
+    const f = this.rowFormat(row);
+    return f ? `var(--tag-${f.tone})` : null;
+  }
+  protected cellFormatWeight(row: DbRow, propertyId: string): string | null {
+    return this.cellFormat(row, propertyId)?.bold ? '700' : null;
+  }
+  protected rowFormatWeight(row: DbRow): string | null {
+    return this.rowFormat(row)?.bold ? '700' : null;
   }
   protected cover(row: DbRow): string {
     for (const p of this.db()?.properties ?? []) {
@@ -627,6 +656,26 @@ export class DatabaseViewComponent {
   }
   protected readonly gridEngine = computed(() => this.layout().engine ?? (this.rows().length > 500 ? 'community' : 'table'));
   protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
+  protected readonly cellFormats = computed(() => {
+    const out: Record<string, Record<string, DbResolvedFormat>> = {};
+    for (const row of this.rows()) {
+      const cells: Record<string, DbResolvedFormat> = {};
+      for (const p of this.properties()) {
+        const f = this.cellFormat(row, p.id);
+        if (f) cells[p.id] = f;
+      }
+      if (Object.keys(cells).length) out[row.id] = cells;
+    }
+    return out;
+  });
+  protected readonly rowFormats = computed(() => {
+    const out: Record<string, DbResolvedFormat> = {};
+    for (const row of this.rows()) {
+      const f = this.rowFormat(row);
+      if (f) out[row.id] = f;
+    }
+    return out;
+  });
   protected gridCell(event:{row:string;property:string;value:string}):void { const row=this.db()?.rows.find(r=>r.id===event.row),property=this.db()?.properties.find(p=>p.id===event.property);if(!row||!property)return;void this.change(db=>{db.rows.find(r=>r.id===row.id)!.values[property.id]=parseCell(property,event.value);}); }
   protected columnWidth(p: DbProperty): number { return this.layout().widths?.[p.id] ?? (p.type === 'title' ? 260 : 180); }
   private revealColumn(id: string): void {
@@ -741,6 +790,35 @@ export class DatabaseViewComponent {
     this.editView(
       'sorts',
       this.view()!.sorts.filter((_, i) => i !== index),
+    );
+  }
+  protected addFormatRule(): void {
+    const first = this.db()?.properties[0];
+    if (!first) return;
+    const rule: DbFormatRule = {
+      id: uid(),
+      property: first.id,
+      scope: 'cell',
+      operator: 'contains',
+      value: '',
+      tone: 'blue',
+    };
+    this.editView('formatRules', [...(this.view()?.formatRules ?? []), rule]);
+  }
+  protected formatRule(index: number, key: string, event: Event): void {
+    const rules = structuredClone(this.view()!.formatRules ?? []);
+    Object.assign(rules[index]!, { [key]: this.text(event) });
+    this.editView('formatRules', rules);
+  }
+  protected formatRuleBold(index: number, event: Event): void {
+    const rules = structuredClone(this.view()!.formatRules ?? []);
+    rules[index]!.bold = this.checked(event);
+    this.editView('formatRules', rules);
+  }
+  protected removeFormatRule(index: number): void {
+    this.editView(
+      'formatRules',
+      (this.view()!.formatRules ?? []).filter((_, i) => i !== index),
     );
   }
   protected hide(p: DbProperty, event: Event): void {

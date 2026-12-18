@@ -144,6 +144,8 @@ Portable component export slice: `portableDocument` now resolves every live comp
 
 ## M8 — database/grid depth
 
+Conditional formatting slice: a view can save bounded conditional-formatting rules (`DbView.formatRules`, at most 50 per view) for one cell or the whole row. Rules reuse the shared filter operators through `cellMatches`, so error cells never match and numeric/date comparisons behave exactly as in saved filters. Tones are limited to the existing gray/blue/green/red theme tokens — no custom CSS, colours or scripts are stored. When several rules match, the last matching tone wins and bold is kept when any matching rule asks for it; a cell rule wins over a row rule for that cell. The document table paints `data-format-tone`/`data-format-tone-row` attributes and the Community grid receives resolved cell/row formats through `cellStyle`/`getRowStyle`, so both engines stay views over the same validated view definition. This slice does not complete the item below: configurable summaries, custom grouping/subtotals and redo remain outstanding, so that checkbox stays open.
+
 - [ ] Persist advanced layouts and local/shared view state explicitly; typed multiline editors, required/validation rules, reusable templates, linked detail panels and accessible keyboard navigation.
 - [ ] Conditional cell/row formatting, summaries, saved compound filters, multi-sort, custom grouping/aggregation, bulk edits and undo/redo use shared query/action engines.
 - [ ] Validated CSV exchange and supported clipboard behaviour; document the exact licence boundary for pivoting, Excel features, server-side row models and integrated charts. Implement custom product alternatives only with measured correctness/performance.
