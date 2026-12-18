@@ -171,7 +171,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(144, tools.Length);
+        Assert.Equal(146, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_food");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_exercise");
         var food = tools.Single(t => t.GetProperty("name").GetString() == "log_food");
@@ -183,6 +183,8 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "search_foods");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "get_day_summary");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_component_template_edit");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "refresh_vault_index_file");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "remove_vault_index_file");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_explore_app_install");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "prepare_gym_app_install");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "list_vault_apps");

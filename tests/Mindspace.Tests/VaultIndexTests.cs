@@ -138,6 +138,90 @@ public sealed class VaultIndexTests
     }
 
     [Fact]
+    public async Task Incremental_refresh_updates_one_file_and_rejects_a_stale_revision()
+    {
+        await using var t = await TestVault.Open();
+        var store = new VaultIndexStore(Path.Combine(Path.GetTempPath(), "mindspace-index-tests", Guid.NewGuid().ToString("N")));
+        var service = new VaultIndexService(t.Vault, store);
+        var a = await t.Vault.WriteTextAsync(null, "A.md", "[[B.md]]", null, null, true, default);
+        var aRevision = a.Revision;
+        await t.Vault.WriteTextAsync(null, "C.md", "[[A.md]]", null, null, true, default);
+        await service.Rebuild(null, default);
+        var vaultId = (await t.Vault.OpenAsync(null, default)).Id.ToString("N");
+        Assert.Equal(1, store.Status(vaultId).IndexRevision);
+        Assert.Equal(2, store.Status(vaultId).Files);
+        var edited = await t.Vault.WriteTextAsync(null, "A.md", "plain now", null, aRevision, false, default);
+        await Assert.ThrowsAsync<VaultException>(() => service.RefreshFile(null, "A.md", 999, default));
+        Assert.Equal(1, store.Status(vaultId).IndexRevision);
+        Assert.Equal(aRevision, store.Find(vaultId, a.PublicId!).Revision);
+        var refreshed = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RefreshFile(null, "A.md", aRevision, default)))!;
+        Assert.Equal("ready", refreshed["status"]!.GetValue<string>());
+        Assert.True(refreshed["refreshed"]!.GetValue<bool>());
+        Assert.Equal(2, refreshed["indexRevision"]!.GetValue<long>());
+        Assert.Equal(edited.Revision, store.Find(vaultId, a.PublicId!).Revision);
+        Assert.Equal(2, store.Status(vaultId).Files);
+        Assert.Empty(store.Issues(vaultId, 20));
+        var retried = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RefreshFile(null, "A.md", null, default)))!;
+        Assert.Equal(2, retried["indexRevision"]!.GetValue<long>());
+        await t.Vault.MoveAsync(null, "A.md", "Moved/A.md", default);
+        var moved = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RefreshFile(null, a.PublicId!, null, default)))!;
+        Assert.Equal("Moved/A.md", moved["path"]!.GetValue<string>());
+        Assert.Equal("Moved/A.md", store.Find(vaultId, a.PublicId!).Path);
+        Assert.Null(store.Find(vaultId, "A.md").PublicId);
+        Assert.Equal("plain now", (await t.Vault.ReadAsync(null, "Moved/A.md", default)).Text);
+    }
+
+    [Fact]
+    public async Task Incremental_refresh_adds_a_new_file_but_needs_a_published_index()
+    {
+        await using var t = await TestVault.Open();
+        var store = new VaultIndexStore(Path.Combine(Path.GetTempPath(), "mindspace-index-tests", Guid.NewGuid().ToString("N")));
+        var service = new VaultIndexService(t.Vault, store);
+        await t.Vault.WriteTextAsync(null, "A.md", "alpha", null, null, true, default);
+        var missing = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RefreshFile(null, "A.md", null, default)))!;
+        Assert.Equal("missing", missing["status"]!.GetValue<string>());
+        Assert.False(missing["refreshed"]!.GetValue<bool>());
+        await service.Rebuild(null, default);
+        var vaultId = (await t.Vault.OpenAsync(null, default)).Id.ToString("N");
+        var b = await t.Vault.WriteTextAsync(null, "B.md", "[[A.md]]", null, null, true, default);
+        var added = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RefreshFile(null, "B.md", 0, default)))!;
+        Assert.True(added["refreshed"]!.GetValue<bool>());
+        Assert.Equal(2, store.Status(vaultId).Files);
+        Assert.Equal(b.Revision, store.Find(vaultId, b.PublicId!).Revision);
+        Assert.Empty(store.Issues(vaultId, 20));
+        var d = await t.Vault.WriteTextAsync(null, "D.md", "delta", null, null, true, default);
+        await Assert.ThrowsAsync<VaultException>(() => service.RefreshFile(null, "D.md", 5, default));
+        Assert.Equal(2, store.Status(vaultId).Files);
+        Assert.Null(store.Find(vaultId, d.PublicId!).PublicId);
+    }
+
+    [Fact]
+    public async Task Incremental_remove_deletes_one_entry_and_is_idempotent()
+    {
+        await using var t = await TestVault.Open();
+        var store = new VaultIndexStore(Path.Combine(Path.GetTempPath(), "mindspace-index-tests", Guid.NewGuid().ToString("N")));
+        var service = new VaultIndexService(t.Vault, store);
+        var a = await t.Vault.WriteTextAsync(null, "A.md", "alpha", null, null, true, default);
+        var aRevision = a.Revision;
+        await t.Vault.WriteTextAsync(null, "C.md", "[[A.md]]", null, null, true, default);
+        await service.Rebuild(null, default);
+        var vaultId = (await t.Vault.OpenAsync(null, default)).Id.ToString("N");
+        await Assert.ThrowsAsync<VaultException>(() => service.RemoveFile(null, a.PublicId!, 999, default));
+        Assert.Equal(2, store.Status(vaultId).Files);
+        await t.Vault.DeleteAsync(null, "A.md", default);
+        var removed = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RemoveFile(null, a.PublicId!, aRevision, default)))!;
+        Assert.True(removed["removed"]!.GetValue<bool>());
+        Assert.Equal(2, removed["indexRevision"]!.GetValue<long>());
+        Assert.Equal(1, store.Status(vaultId).Files);
+        Assert.Null(store.Find(vaultId, a.PublicId!).PublicId);
+        Assert.Contains(store.Issues(vaultId, 20), issue => issue.Contains("A.md", StringComparison.Ordinal));
+        var again = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(await service.RemoveFile(null, a.PublicId!, null, default)))!;
+        Assert.False(again["removed"]!.GetValue<bool>());
+        Assert.Equal(2, again["indexRevision"]!.GetValue<long>());
+        Assert.Equal("[[A.md]]", (await t.Vault.ReadAsync(null, "C.md", default)).Text);
+    }
+
+    [Fact]
     public void Synthetic_indexes_record_10k_and_100k_baselines()
     {
         var root = Path.Combine(Path.GetTempPath(), "mindspace-index-tests", Guid.NewGuid().ToString("N"));

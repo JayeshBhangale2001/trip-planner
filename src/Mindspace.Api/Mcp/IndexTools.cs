@@ -23,6 +23,14 @@ public sealed class IndexTools(VaultIndexService index)
     [Description("Explicitly rebuild this vault's SQLite projection from source files. The published index is replaced only after the new projection is staged. Source file text and revisions are not rewritten.")]
     public Task<object> Rebuild(string? vault = null, CancellationToken cancellationToken = default) => index.Rebuild(vault, cancellationToken);
 
+    [McpServerTool(Name = "refresh_vault_index_file", Destructive = false, UseStructuredContent = true)]
+    [Description("Incrementally update one file's entry in the published vault index (a public id or legacy path) instead of a full rebuild. Pass expectedIndexedRevision, the revision currently indexed for that file (0 when not indexed yet), to refuse stale updates; leave it unset to use the indexed revision found now. Source files are never rewritten, and a missing or corrupt index is reported instead of being created.")]
+    public Task<object> RefreshFile(string reference, long? expectedIndexedRevision = null, string? vault = null, CancellationToken cancellationToken = default) => index.RefreshFile(vault, reference, expectedIndexedRevision, cancellationToken);
+
+    [McpServerTool(Name = "remove_vault_index_file", Destructive = false, UseStructuredContent = true)]
+    [Description("Remove one deleted file's entry from the published vault index, with the same expectedIndexedRevision check as refresh_vault_index_file. Removing an entry that is not indexed is a no-op. Source files are never rewritten.")]
+    public Task<object> RemoveFile(string reference, long? expectedIndexedRevision = null, string? vault = null, CancellationToken cancellationToken = default) => index.RemoveFile(vault, reference, expectedIndexedRevision, cancellationToken);
+
     [McpServerTool(Name = "recover_vault_index", Destructive = false, UseStructuredContent = true)]
     [Description("Quarantine a corrupt index and rebuild it from source files. This does not restore or rewrite vault content.")]
     public Task<object> Recover(string? vault = null, CancellationToken cancellationToken = default) => index.Recover(vault, cancellationToken);
