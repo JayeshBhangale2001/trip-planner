@@ -27,6 +27,9 @@ export interface DbProperty {
   name: string;
   type: PropertyType;
   contentFormat?: 'markdown';
+  required?: boolean;
+  editor?: 'singleline' | 'multiline';
+  maxLength?: number;
   options?: string[];
   formula?: string;
   database?: string;
@@ -237,6 +240,23 @@ export function parseDatabase(source: string): Database {
     )
   )
     throw Error('Invalid property definition.');
+  if (
+    db.properties.some(
+      (p) =>
+        (p.required !== undefined &&
+          (typeof p.required !== 'boolean' ||
+            ['formula', 'rollup', 'created', 'updated', 'id', 'document', 'button'].includes(p.type))) ||
+        (p.editor !== undefined &&
+          (p.type !== 'text' || !['singleline', 'multiline'].includes(p.editor))) ||
+        (p.maxLength !== undefined &&
+          (!['text', 'title'].includes(p.type) ||
+            typeof p.maxLength !== 'number' ||
+            !Number.isInteger(p.maxLength) ||
+            p.maxLength < 1 ||
+            p.maxLength > 10000)),
+    )
+  )
+    throw Error('Invalid property validation rules.');
   if(db.properties.some(p=>p.action!==undefined&&(!p.action||typeof p.action.page!=='string'||!p.action.page.endsWith('.mindpage.json')||!safeVaultPath(p.action.page)||typeof p.action.id!=='string'||!p.action.id||p.action.label!==undefined&&typeof p.action.label!=='string')))throw Error('Invalid button configuration.');
   if (db.properties.some((p, i) => db.properties.findIndex((t) => t.name === p.name) !== i))
     throw Error('Property names must be unique.');
@@ -657,26 +677,51 @@ export function visibleRows(
     return 0;
   });
 }
-export function parseCell(p: DbProperty, text: string): FormulaValue {
-  if (p.type === 'number') {
-    if (!text.trim()) return null;
-    const n = Number(text);
-    if (!Number.isFinite(n)) throw Error('Enter a valid number');
-    return n;
+export function validateCellValue(p: DbProperty, value: FormulaValue): void {
+  if (['formula', 'rollup', 'created', 'updated', 'id'].includes(p.type)) return;
+  if (p.type === 'checkbox') {
+    if (p.required && value !== true) throw Error(p.name + ' is required');
+    return;
   }
-  if (p.type === 'checkbox') return /^(true|yes|1)$/i.test(text);
-  if (
+  const empty =
+    value === null ||
+    value === undefined ||
+    (typeof value === 'string' && !value.trim()) ||
+    (Array.isArray(value) && !value.length);
+  if (p.required && empty) throw Error(p.name + ' is required');
+  if (p.maxLength !== undefined && typeof value === 'string' && value.length > p.maxLength)
+    throw Error(p.name + ' must be at most ' + p.maxLength + ' characters');
+}
+export function validateDatabaseRow(db: Database, row: DbRow): void {
+  for (const p of db.properties) {
+    if (calculated(p)) continue;
+    validateCellValue(p.type === 'title' ? { ...p, required: true } : p, row.values[p.id] ?? null);
+  }
+}
+export function parseCell(p: DbProperty, text: string): FormulaValue {
+  let value: FormulaValue;
+  if (p.type === 'number') {
+    if (!text.trim()) value = null;
+    else {
+      const n = Number(text);
+      if (!Number.isFinite(n)) throw Error('Enter a valid number');
+      value = n;
+    }
+  } else if (p.type === 'checkbox') value = /^(true|yes|1)$/i.test(text);
+  else if (
     p.type === 'date' &&
     text &&
     (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(text) || !Number.isFinite(Date.parse(text)))
   )
     throw Error('Use an ISO date (YYYY-MM-DD)');
-  if (['multi-select', 'files', 'relation'].includes(p.type))
-    return text
+  else if (['multi-select', 'files', 'relation'].includes(p.type))
+    value = text
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-  return text;
+  else value = text;
+  validateCellValue(p, value);
+  return value;
 }
 export function csvExport(
   db: Database,

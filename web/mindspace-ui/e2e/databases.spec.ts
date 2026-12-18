@@ -432,3 +432,33 @@ test('failed database drafts block switching; discarding releases the workspace'
   await expect(page.getByTestId('vault-switcher')).toContainText('Personal');
   expect(f.writes.filter((w) => w.vault === 'Personal')).toHaveLength(0);
 });
+test('required max-length multiline text editor validates cell edits', async ({ page }) => {
+  const f = await setup(page, false);
+  f.db.properties.push({
+    id: 'notes',
+    name: 'Notes',
+    type: 'text',
+    required: true,
+    editor: 'multiline',
+    maxLength: 20,
+  });
+  f.db.rows[0]!.values['notes'] = 'hello\nworld';
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(f.db));
+  await openDb(page, false);
+  const notes = page.getByLabel('Notes', { exact: true });
+  await expect(notes).toHaveAttribute('rows', '3');
+  await expect(notes).toHaveValue('hello\nworld');
+  const storedNotes = () =>
+    JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!).rows[0].values.notes;
+  await notes.fill('x'.repeat(21));
+  await notes.press('Tab');
+  await expect(page.locator('[role="alert"]', { hasText: 'at most 20 characters' })).toBeVisible();
+  expect(storedNotes()).toBe('hello\nworld');
+  await notes.fill('');
+  await notes.press('Tab');
+  await expect(page.locator('[role="alert"]', { hasText: 'Notes is required' })).toBeVisible();
+  expect(storedNotes()).toBe('hello\nworld');
+  await notes.fill('ok\nfine');
+  await notes.press('Tab');
+  await expect.poll(storedNotes).toBe('ok\nfine');
+});
