@@ -6693,9 +6693,12 @@ exports.lastWorkingVersion = lastWorkingVersion;
 exports.pinComponentInstance = pinComponentInstance;
 exports.unpinComponentInstance = unpinComponentInstance;
 exports.repairComponentInstance = repairComponentInstance;
+exports.componentManifest = componentManifest;
+exports.parseComponentManifest = parseComponentManifest;
 exports.newComponentInstance = newComponentInstance;
 exports.resolveComponentInstance = resolveComponentInstance;
 exports.componentRegistry = componentRegistry;
+exports.componentManifests = componentManifests;
 const component_template_1 = require("./component-template");
 const database_1 = require("./database");
 const formula_1 = require("./formula");
@@ -6941,6 +6944,79 @@ function repairComponentInstance(i, d) {
         throw Error('No working component version is available for this instance.');
     return pinComponentInstance(i, d, working.version);
 }
+function componentManifest(d) {
+    const valid = parseComponentFile(JSON.stringify(d));
+    return {
+        schemaVersion: 1,
+        kind: 'mindspace-component-manifest',
+        id: valid.id,
+        name: valid.name,
+        runtime: valid.runtime,
+        version: valid.version,
+        disabled: valid.disabled,
+        fallback: valid.fallback,
+        properties: valid.properties.map((prop) => ({ ...prop })),
+        versions: [valid.version, ...valid.previous.map((v) => v.version)],
+        lastWorkingVersion: lastWorkingVersion(valid)?.version ?? null,
+        sourceLength: valid.source.length,
+    };
+}
+function parseComponentManifest(source) {
+    if (typeof source !== 'string' || source.length > 750000)
+        throw Error('Component manifest exceeds 750,000 characters.');
+    let v;
+    try {
+        v = JSON.parse(source);
+    }
+    catch {
+        throw Error('Invalid component manifest JSON.');
+    }
+    if (!record(v) ||
+        v['schemaVersion'] !== 1 ||
+        v['kind'] !== 'mindspace-component-manifest' ||
+        !key(v['id']) ||
+        typeof v['name'] !== 'string' ||
+        !v['name'].trim() ||
+        v['name'].length > 200 ||
+        v['runtime'] !== 'declarative-react-1' ||
+        !Number.isInteger(v['version']) ||
+        Number(v['version']) < 1 ||
+        typeof v['disabled'] !== 'boolean' ||
+        typeof v['fallback'] !== 'string' ||
+        v['fallback'].length > 10000 ||
+        !Number.isInteger(v['sourceLength']) ||
+        Number(v['sourceLength']) < 0 ||
+        Number(v['sourceLength']) > 750000 ||
+        !(v['lastWorkingVersion'] === null ||
+            (Number.isInteger(v['lastWorkingVersion']) && Number(v['lastWorkingVersion']) >= 1)))
+        throw Error('Invalid component manifest.');
+    if (!Array.isArray(v['properties']) || v['properties'].length > 50)
+        throw Error('Invalid component manifest.');
+    const names = new Set();
+    for (const prop of v['properties']) {
+        if (!record(prop) ||
+            !key(prop['name']) ||
+            names.has(String(prop['name'])) ||
+            !['text', 'number', 'checkbox'].includes(String(prop['type'])) ||
+            !value(prop['default']) ||
+            typeof prop['default'] !==
+                { text: 'string', number: 'number', checkbox: 'boolean' }[String(prop['type'])])
+            throw Error('Invalid component manifest properties.');
+        names.add(String(prop['name']));
+    }
+    const versions = Array.isArray(v['versions']) ? v['versions'] : [];
+    if (!Array.isArray(v['versions']) ||
+        versions.length < 1 ||
+        versions.length > 6 ||
+        versions.some((n) => !Number.isInteger(n) || Number(n) < 1) ||
+        Number(versions[0]) !== Number(v['version']) ||
+        versions.some((n, idx) => idx > 0 && Number(n) >= Number(versions[idx - 1])))
+        throw Error('Invalid component manifest versions.');
+    if (v['lastWorkingVersion'] !== null &&
+        !versions.includes(Number(v['lastWorkingVersion'])))
+        throw Error('Invalid component manifest versions.');
+    return v;
+}
 function newComponentInstance(id, definition) {
     return parseComponentFile(JSON.stringify({
         schemaVersion: 1,
@@ -7006,6 +7082,13 @@ function componentRegistry(files) {
             errors.push({ path, message: e.message });
         }
     return { definitions, errors };
+}
+function componentManifests(files) {
+    const registry = componentRegistry(files);
+    const manifests = Object.values(registry.definitions)
+        .map(({ path, definition }) => ({ ...componentManifest(definition), path }))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { manifests, errors: registry.errors };
 }
 
 },
