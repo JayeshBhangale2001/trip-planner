@@ -8,6 +8,7 @@ The canonical file remains version-1 `.database.json`. AG Grid Community 35 is a
 | Wrapping | Wrapped headers and content, automatic heights, multiline text editing; per-row height overrides/reset. |
 | Ordering/pinning/hiding | Stable column IDs; shared saved layouts in Edit, personal device layouts in Read. |
 | Sorting/filtering | Existing shared view engine, compound AND/OR, multiple sorts. Community header menus also support local interactive sorting/filtering; those transient header filters are not saved as database view rules. |
+| Conditional formatting | Saved per view (cell or whole-row rules, shared operators, bounded gray/blue/green/red tones, optional bold; last matching tone wins) in both the document table and the Community grid. Cell rules win over row rules for that cell. |
 | Views | Table, board, list, gallery, calendar, timeline, chart and form. |
 | Calculations | Existing bounded formulas, relations and rollups; document/row/table contexts. No arbitrary JavaScript evaluation. |
 | Rich content | Document columns open native pages in record details. Button columns call declared actions. Complex cells use previews instead of mounting every editor in a large grid. |

@@ -7877,7 +7877,7 @@ exports.formulaClockNow = formulaClockNow;
 "./database":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.calculated = exports.isDatabasePath = exports.uid = exports.VIEW_TYPES = exports.PROPERTY_TYPES = void 0;
+exports.calculated = exports.isDatabasePath = exports.uid = exports.FORMAT_TONES = exports.VIEW_TYPES = exports.PROPERTY_TYPES = void 0;
 exports.newView = newView;
 exports.newDatabase = newDatabase;
 exports.parseDatabase = parseDatabase;
@@ -7885,6 +7885,10 @@ exports.safeVaultPath = safeVaultPath;
 exports.serializeDatabase = serializeDatabase;
 exports.newRow = newRow;
 exports.databaseEvaluator = databaseEvaluator;
+exports.cellMatches = cellMatches;
+exports.formatRulesForCell = formatRulesForCell;
+exports.formatRulesForRow = formatRulesForRow;
+exports.resolveFormat = resolveFormat;
 exports.visibleRows = visibleRows;
 exports.parseCell = parseCell;
 exports.csvExport = csvExport;
@@ -7921,6 +7925,7 @@ exports.VIEW_TYPES = [
     'chart',
     'form',
 ];
+exports.FORMAT_TONES = ['gray', 'blue', 'green', 'red'];
 const uid = () => crypto.randomUUID();
 exports.uid = uid;
 const isDatabasePath = (path) => path.toLowerCase().endsWith('.database.json');
@@ -8042,6 +8047,22 @@ function parseDatabase(source) {
         (v.hidden !== undefined &&
             (!Array.isArray(v.hidden) || v.hidden.some((x) => typeof x !== 'string')))))
         throw Error('Invalid saved view.');
+    if (db.views.some((v) => v.formatRules !== undefined &&
+        (!Array.isArray(v.formatRules) ||
+            v.formatRules.length > 50 ||
+            v.formatRules.some((r) => !r ||
+                typeof r !== 'object' ||
+                typeof r.id !== 'string' ||
+                !r.id ||
+                typeof r.property !== 'string' ||
+                !r.property ||
+                !['cell', 'row'].includes(r.scope) ||
+                !operators.includes(r.operator) ||
+                typeof r.value !== 'string' ||
+                !exports.FORMAT_TONES.includes(r.tone) ||
+                (r.bold !== undefined && typeof r.bold !== 'boolean')) ||
+            new Set(v.formatRules.map((r) => r?.id)).size !== v.formatRules.length)))
+        throw Error('Invalid conditional formatting rules.');
     if (db.templates.some((t) => typeof t.name !== 'string' ||
         typeof t.body !== 'string' ||
         !t.values ||
@@ -8162,33 +8183,45 @@ function databaseEvaluator(lookup, now = (0, formula_1.formulaClockNow)()) {
     };
     return cell;
 }
+function cellMatches(cell, operator, value) {
+    if (cell.error)
+        return false;
+    const s = (0, formula_1.formatFormula)(cell.value), v = value;
+    switch (operator) {
+        case 'contains':
+            return s.toLowerCase().includes(v.toLowerCase());
+        case 'equals':
+            return s === v;
+        case 'not-equals':
+            return s !== v;
+        case 'empty':
+            return cell.value === null || s === '';
+        case 'not-empty':
+            return cell.value !== null && s !== '';
+        case 'gt':
+            return typeof cell.value === 'number' ? cell.value > Number(v) : s > v;
+        case 'lt':
+            return typeof cell.value === 'number' ? cell.value < Number(v) : s < v;
+    }
+    return false;
+}
+function formatRulesForCell(view, propertyId, cell) {
+    return (view.formatRules ?? []).filter((r) => r.scope === 'cell' && r.property === propertyId && cellMatches(cell, r.operator, r.value));
+}
+function formatRulesForRow(view, cell) {
+    return (view.formatRules ?? []).filter((r) => r.scope === 'row' && cellMatches(cell(r.property), r.operator, r.value));
+}
+/** The last matching rule decides the tone; bold survives when any matching rule asks for it. */
+function resolveFormat(rules) {
+    const last = rules[rules.length - 1];
+    return last ? { tone: last.tone, bold: rules.some((r) => r.bold) } : null;
+}
 function visibleRows(db, view, cell) {
     const rows = db.rows.filter((row) => {
         if (view.search &&
             !db.properties.some((p) => (0, formula_1.formatFormula)(cell(row, p.id).value).toLowerCase().includes(view.search.toLowerCase())))
             return false;
-        const test = (f) => {
-            const c = cell(row, f.property);
-            if (c.error)
-                return false;
-            const s = (0, formula_1.formatFormula)(c.value), v = f.value;
-            switch (f.operator) {
-                case 'contains':
-                    return s.toLowerCase().includes(v.toLowerCase());
-                case 'equals':
-                    return s === v;
-                case 'not-equals':
-                    return s !== v;
-                case 'empty':
-                    return c.value === null || s === '';
-                case 'not-empty':
-                    return c.value !== null && s !== '';
-                case 'gt':
-                    return typeof c.value === 'number' ? c.value > Number(v) : s > v;
-                case 'lt':
-                    return typeof c.value === 'number' ? c.value < Number(v) : s < v;
-            }
-        };
+        const test = (f) => cellMatches(cell(row, f.property), f.operator, f.value);
         return (!view.filters.length ||
             (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test)));
     });

@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  cellMatches,
   csvExport,
   databaseEvaluator,
+  formatRulesForCell,
+  formatRulesForRow,
   newDatabase,
   newRow,
   newView,
@@ -9,8 +12,10 @@ import {
   parseCsv,
   parseDatabase,
   safeVaultPath,
+  resolveFormat,
   serializeDatabase,
   visibleRows,
+  type DbFormatRule,
 } from './database';
 function setup() {
   const db = newDatabase('Trips');
@@ -168,4 +173,67 @@ it('rejects malformed optional view fields before rendering', () => {
 describe('saved table layouts',()=>{
  it('preserves width, wrapping, heights, ordering and Community engine through shared validation',()=>{const d=newDatabase();d.views[0]!.layout={engine:'community',widths:{[d.properties[0]!.id]:340},wrap:true,rowHeights:{record:120},density:'tall',order:d.properties.map(p=>p.id),pinned:[d.properties[0]!.id]};expect(parseDatabase(serializeDatabase(d)).views[0]?.layout).toEqual(d.views[0]?.layout);});
  for(const layout of [{widths:{a:99}},{widths:{a:601}},{widths:{a:'120'}},{rowHeights:{r:-1}},{rowHeights:{r:1201}},{wrap:'yes'},{density:'huge'},{engine:'enterprise'},{order:['x','x']},{pinned:[2]}])it('rejects malformed layout '+JSON.stringify(layout),()=>{const d=newDatabase();d.views[0]!.layout=layout as never;expect(()=>parseDatabase(serializeDatabase(d))).toThrow(/layout/);});
+});
+
+describe('conditional formatting rules', () => {
+  const fmtRule = (patch: Record<string, unknown> = {}) =>
+    ({ id: 'r1', property: 'price', scope: 'cell', operator: 'gt', value: '10', tone: 'red', ...patch }) as DbFormatRule;
+  it('roundtrips saved cell and row rules through shared validation', () => {
+    const { db } = setup();
+    db.views[0]!.formatRules = [
+      fmtRule(),
+      fmtRule({ id: 'r2', scope: 'row', operator: 'equals', value: '3', tone: 'green', bold: true }),
+    ];
+    expect(parseDatabase(serializeDatabase(db)).views[0]?.formatRules).toEqual(
+      db.views[0]!.formatRules,
+    );
+  });
+  it('matches cell rules with shared operators and resolves last tone plus any bold', () => {
+    const { db, cell } = setup();
+    const view = db.views[0]!;
+    view.formatRules = [
+      fmtRule({ id: 'a', operator: 'contains', value: '1', tone: 'blue' }),
+      fmtRule({ id: 'b', operator: 'gt', value: '20', tone: 'green', bold: true }),
+      fmtRule({ id: 'c', operator: 'lt', value: '20', tone: 'red', bold: true }),
+    ];
+    const matched = formatRulesForCell(view, 'price', cell('price'));
+    expect(matched.map((r) => r.id)).toEqual(['a', 'c']);
+    expect(resolveFormat(matched)).toEqual({ tone: 'red', bold: true });
+    expect(formatRulesForCell(view, 'qty', cell('qty'))).toEqual([]);
+    expect(resolveFormat([])).toBeNull();
+  });
+  it('matches row rules from any property cell and never matches error cells', () => {
+    const { db, cell } = setup();
+    db.properties.push({ id: 'bad', name: 'Bad', type: 'formula', formula: 'prop("Missing")' });
+    const view = db.views[0]!;
+    view.formatRules = [
+      fmtRule({ id: 'row1', scope: 'row', property: 'qty', operator: 'equals', value: '3', tone: 'green' }),
+      fmtRule({ id: 'row2', scope: 'row', property: 'bad', operator: 'not-empty', value: '', tone: 'red' }),
+      fmtRule({ id: 'cellbad', property: 'bad', operator: 'not-empty', value: '', tone: 'red' }),
+    ];
+    expect(formatRulesForRow(view, cell).map((r) => r.id)).toEqual(['row1']);
+    expect(formatRulesForCell(view, 'bad', cell('bad'))).toEqual([]);
+    expect(cellMatches(cell('bad'), 'not-empty', '')).toBe(false);
+    expect(cellMatches({ value: null }, 'empty', '')).toBe(true);
+  });
+  it.each([
+    ['bad tone', { tone: 'orange' }],
+    ['bad scope', { scope: 'column' }],
+    ['bad operator', { operator: 'between' }],
+    ['empty id', { id: '' }],
+    ['empty property', { property: '' }],
+    ['non-string value', { value: 3 }],
+    ['non-boolean bold', { bold: 'yes' }],
+  ])('rejects a conditional formatting rule with %s', (_label, patch) => {
+    const { db } = setup();
+    db.views[0]!.formatRules = [fmtRule(patch)];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/conditional formatting/);
+  });
+  it('rejects duplicate rule ids and more than 50 rules', () => {
+    const { db } = setup();
+    db.views[0]!.formatRules = [fmtRule(), fmtRule()];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/conditional formatting/);
+    db.views[0]!.formatRules = Array.from({ length: 51 }, (_, i) => fmtRule({ id: 'r' + i }));
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/conditional formatting/);
+  });
 });

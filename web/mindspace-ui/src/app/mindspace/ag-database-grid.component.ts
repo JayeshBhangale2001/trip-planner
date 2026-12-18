@@ -10,7 +10,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import type { DbProperty, DbTableLayout } from './lib/database';
+import type { DbProperty, DbResolvedFormat, DbTableLayout } from './lib/database';
 import type { FormulaValue } from './lib/formula';
 import { calculated } from './lib/database';
 import { formatFormula } from './lib/formula';
@@ -34,6 +34,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
   readonly properties = input.required<DbProperty[]>();
   readonly rows = input.required<{ id: string; values: Record<string, FormulaValue> }[]>();
   readonly layout = input<DbTableLayout>({});
+  readonly cellFormats = input<Record<string, Record<string, DbResolvedFormat>>>({});
+  readonly rowFormats = input<Record<string, DbResolvedFormat>>({});
   readonly readonly = input(false);
   readonly cellChange = output<{ row: string; property: string; value: string }>();
   readonly layoutChange = output<Partial<DbTableLayout>>();
@@ -55,6 +57,8 @@ export class AgDatabaseGridComponent implements AfterViewInit {
       this.properties();
       this.rows();
       this.layout();
+      this.cellFormats();
+      this.rowFormats();
       this.readonly();
       untracked(() => {
         if (this.module) this.render();
@@ -74,7 +78,9 @@ export class AgDatabaseGridComponent implements AfterViewInit {
     this.api?.destroy();
     const generation = ++this.generation,
       m = this.module,
-      l = this.layout();
+      l = this.layout(),
+      cellFormats = this.cellFormats(),
+      rowFormats = this.rowFormats();
     this.api = m.createGrid(this.host().nativeElement, {
       onSelectionChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
       onFilterChanged: e => { if (!this.restoring && generation === this.generation) this.selectionChange.emit(this.visibleSelection(e.api)); },
@@ -131,6 +137,17 @@ export class AgDatabaseGridComponent implements AfterViewInit {
             ctx.data?.values[p.id],
           valueFormatter: (ctx: import('ag-grid-community').ValueFormatterParams) =>
             formatFormula(ctx.value ?? null),
+          cellStyle: (params: { data?: { id: string } }) => {
+            const f = params.data?.id
+              ? (cellFormats[params.data.id]?.[p.id] ?? rowFormats[params.data.id])
+              : undefined;
+            return f
+              ? {
+                  backgroundColor: `var(--tag-${f.tone})`,
+                  ...(f.bold ? { fontWeight: 700 } : {}),
+                }
+              : null;
+          },
           editable:
             !this.readonly() &&
             !calculated(p) &&
@@ -148,6 +165,10 @@ export class AgDatabaseGridComponent implements AfterViewInit {
           },
         })),
       ],
+      getRowStyle: (params: { data?: { id: string } }) => {
+        const f = params.data?.id ? rowFormats[params.data.id] : undefined;
+        return f ? { backgroundColor: `var(--tag-${f.tone})` } : undefined;
+      },
       rowHeight: l.density === 'compact' ? 32 : l.density === 'tall' ? 64 : 44,
       getRowHeight: (p) => (p.data ? l.rowHeights?.[p.data.id] : undefined),
       animateRows: false,

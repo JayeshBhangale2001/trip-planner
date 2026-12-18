@@ -47,6 +47,20 @@ export interface DbFilter {
   operator: 'contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
   value: string;
 }
+export type DbFormatTone = 'gray' | 'blue' | 'green' | 'red';
+export interface DbFormatRule {
+  id: string;
+  property: string;
+  scope: 'cell' | 'row';
+  operator: DbFilter['operator'];
+  value: string;
+  tone: DbFormatTone;
+  bold?: boolean;
+}
+export interface DbResolvedFormat {
+  tone: DbFormatTone;
+  bold: boolean;
+}
 export interface DbTableLayout {
   engine?: 'table' | 'community';
   widths?: Record<string, number>;
@@ -70,6 +84,7 @@ export interface DbView {
   chartValue?: string;
   hidden?: string[];
   search?: string;
+  formatRules?: DbFormatRule[];
 }
 export interface DbTemplate {
   id: string;
@@ -118,6 +133,7 @@ export const VIEW_TYPES: ViewType[] = [
   'chart',
   'form',
 ];
+export const FORMAT_TONES: DbFormatTone[] = ['gray', 'blue', 'green', 'red'];
 export const uid = () => crypto.randomUUID();
 export const isDatabasePath = (path: string) => path.toLowerCase().endsWith('.database.json');
 export function newView(type: ViewType = 'table'): DbView {
@@ -278,6 +294,30 @@ export function parseDatabase(source: string): Database {
   )
     throw Error('Invalid saved view.');
   if (
+    db.views.some(
+      (v) =>
+        v.formatRules !== undefined &&
+        (!Array.isArray(v.formatRules) ||
+          v.formatRules.length > 50 ||
+          v.formatRules.some(
+            (r) =>
+              !r ||
+              typeof r !== 'object' ||
+              typeof r.id !== 'string' ||
+              !r.id ||
+              typeof r.property !== 'string' ||
+              !r.property ||
+              !['cell', 'row'].includes(r.scope) ||
+              !operators.includes(r.operator) ||
+              typeof r.value !== 'string' ||
+              !FORMAT_TONES.includes(r.tone) ||
+              (r.bold !== undefined && typeof r.bold !== 'boolean'),
+          ) ||
+          new Set(v.formatRules.map((r) => r?.id)).size !== v.formatRules.length),
+    )
+  )
+    throw Error('Invalid conditional formatting rules.');
+  if (
     db.templates.some(
       (t) =>
         typeof t.name !== 'string' ||
@@ -396,6 +436,46 @@ export function databaseEvaluator(lookup: (path: string) => Database | null, now
   };
   return cell;
 }
+export function cellMatches(cell: Cell, operator: DbFilter['operator'], value: string): boolean {
+  if (cell.error) return false;
+  const s = formatFormula(cell.value),
+    v = value;
+  switch (operator) {
+    case 'contains':
+      return s.toLowerCase().includes(v.toLowerCase());
+    case 'equals':
+      return s === v;
+    case 'not-equals':
+      return s !== v;
+    case 'empty':
+      return cell.value === null || s === '';
+    case 'not-empty':
+      return cell.value !== null && s !== '';
+    case 'gt':
+      return typeof cell.value === 'number' ? cell.value > Number(v) : s > v;
+    case 'lt':
+      return typeof cell.value === 'number' ? cell.value < Number(v) : s < v;
+  }
+  return false;
+}
+export function formatRulesForCell(view: DbView, propertyId: string, cell: Cell): DbFormatRule[] {
+  return (view.formatRules ?? []).filter(
+    (r) => r.scope === 'cell' && r.property === propertyId && cellMatches(cell, r.operator, r.value),
+  );
+}
+export function formatRulesForRow(
+  view: DbView,
+  cell: (propertyId: string) => Cell,
+): DbFormatRule[] {
+  return (view.formatRules ?? []).filter(
+    (r) => r.scope === 'row' && cellMatches(cell(r.property), r.operator, r.value),
+  );
+}
+/** The last matching rule decides the tone; bold survives when any matching rule asks for it. */
+export function resolveFormat(rules: DbFormatRule[]): DbResolvedFormat | null {
+  const last = rules[rules.length - 1];
+  return last ? { tone: last.tone, bold: rules.some((r) => r.bold) } : null;
+}
 export function visibleRows(
   db: Database,
   view: DbView,
@@ -409,28 +489,7 @@ export function visibleRows(
       )
     )
       return false;
-    const test = (f: DbFilter) => {
-      const c = cell(row, f.property);
-      if (c.error) return false;
-      const s = formatFormula(c.value),
-        v = f.value;
-      switch (f.operator) {
-        case 'contains':
-          return s.toLowerCase().includes(v.toLowerCase());
-        case 'equals':
-          return s === v;
-        case 'not-equals':
-          return s !== v;
-        case 'empty':
-          return c.value === null || s === '';
-        case 'not-empty':
-          return c.value !== null && s !== '';
-        case 'gt':
-          return typeof c.value === 'number' ? c.value > Number(v) : s > v;
-        case 'lt':
-          return typeof c.value === 'number' ? c.value < Number(v) : s < v;
-      }
-    };
+    const test = (f: DbFilter) => cellMatches(cell(row, f.property), f.operator, f.value);
     return (
       !view.filters.length ||
       (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test))
