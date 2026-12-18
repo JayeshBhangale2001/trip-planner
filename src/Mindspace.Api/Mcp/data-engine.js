@@ -9758,8 +9758,8 @@ exports.COMPONENT_CATALOG = [
         tag: 'List',
         example: '<List><ListItem>First item</ListItem><ListItem>Second item</ListItem></List>',
         role: 'list',
-        props: [],
-        notes: 'Bulleted list of ListItem children. Use ListItem for each entry.',
+        props: [{ name: 'ordered', kind: 'text', required: false, choices: ['true', 'false'] }],
+        notes: 'Bulleted list of ListItem children by default; ordered="true" renders a numbered list. Use ListItem for each entry.',
     },
     {
         tag: 'ListItem',
@@ -9821,6 +9821,7 @@ function parseComponentTemplate(source, inspect) {
                             'label',
                             'variant',
                             'size',
+                            'ordered',
                         ].includes(a[1]))
                         throw Error('Invalid component syntax at ' + pos);
                     const name = a[1], value = a[3] ?? a[4] ?? '';

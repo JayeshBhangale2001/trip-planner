@@ -140,7 +140,7 @@ export function ComponentRenderer(p: {
         return h(Skeleton, { key: index });
       case 'List':
         return h(
-          'ul',
+          a['ordered'] === 'true' ? 'ol' : 'ul',
           {
             key: index,
             style: {
