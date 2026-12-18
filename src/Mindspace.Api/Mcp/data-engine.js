@@ -9612,6 +9612,8 @@ exports.COMPONENT_TAGS = [
     'CardContent',
     'Alert',
     'Skeleton',
+    'List',
+    'ListItem',
 ];
 /** Built-in catalog. Custom tags stay rejected by the restricted parser. */
 exports.COMPONENT_CATALOG = [
@@ -9751,6 +9753,20 @@ exports.COMPONENT_CATALOG = [
         role: 'presentation',
         props: [],
         notes: 'Decorative loading placeholder. Hidden from assistive technology.',
+    },
+    {
+        tag: 'List',
+        example: '<List><ListItem>First item</ListItem><ListItem>Second item</ListItem></List>',
+        role: 'list',
+        props: [],
+        notes: 'Bulleted list of ListItem children. Use ListItem for each entry.',
+    },
+    {
+        tag: 'ListItem',
+        example: '<ListItem>Item text</ListItem>',
+        role: 'listitem',
+        props: [],
+        notes: 'One entry inside a List. May contain text, values or other components.',
     },
 ];
 function parseComponentTemplate(source, inspect) {
