@@ -114,6 +114,8 @@ The built-in catalog lists Card, Heading, Text, Badge, Button, Image, Stack, Col
 
 The containment probe loads a fixed script in an iframe with `sandbox="allow-scripts"` and no `allow-same-origin`. A token in the parent `localStorage` is not visible inside the frame. Messages are accepted only from that frame. Removing the frame stops it.
 
+Foundation slice: the typed bridge message protocol (`component-bridge.ts`) validates source-checked frames, session and kind, page/table/row capability references, action idempotency keys, bounded queries, vault-path asset references and JSON payloads with forbidden keys rejected. This is validation only — no server execution is wired — so the first M7 item below remains open and author JSX stays closed.
+
 - [ ] Typed contextual read/query/subscription/action APIs bind to approved page/table/row IDs and server-validated capabilities. Assets are references, not repeatedly embedded bytes.
 - [ ] Expand JSX incrementally beyond the restricted parser only after containment is demonstrated. Bundle allowlisted dependencies; no arbitrary runtime package fetching or credentials in code. Keep a native declarative path for ordinary authors.
 - [ ] Registry supports manifests, prop schemas, versions, last-working versions, instance pins, disable/recovery, error boundaries, accessible sizing/focus and reusable templates. The same component can appear in pages, rich cells and dashboards.

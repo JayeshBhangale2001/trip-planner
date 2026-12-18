@@ -306,6 +306,13 @@ Canvas features:
 - The page accepts a message only when `event.source` is that frame. A matching message from another source is ignored.
 - Removing the frame is the stop control. The component SDK, custom JSX, and capability bridge stay closed.
 
+## Typed component bridge protocol (M7 foundation)
+
+- Bridge messages are accepted only from the expected frame source, mirroring the containment probe. Malformed messages are ignored by the accept helper; direct validation throws.
+- A request binds a session and kind (`read`/`query`/`subscribe`/`action`) to an approved page or table reference (vault path or stable public id), with an optional stable row id. Unknown keys anywhere in the envelope, capability or payload are rejected.
+- `action` requests require a stored action id and an idempotency key so a lost response can be retried safely; other kinds must not carry them. Queries are bounded text, never URLs. Asset references are vault paths only — never remote URLs or embedded bytes — and payloads must be bounded JSON-compatible data with forbidden keys (`token`, storage, network and DOM-shaped names) rejected.
+- Validation only: server-side execution of bridge requests is not wired, custom JSX stays closed, and the corresponding MASTER item remains unchecked until execution is wired and verified.
+
 ## Community grid selection (M8)
 
 - The grid adapter is AG Grid Community. Pivot, grouping, server-side row models, range fill and Excel export are not enabled and are not described as available.
