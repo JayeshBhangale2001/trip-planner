@@ -107,6 +107,7 @@ describe('generic app composition', () => {
         properties: [{ name: 'Old', type: 'number', default: 7 }],
       },
     ];
+    d.presentation = { sizing: 'compact', minHeight: 80, focusable: true, accessibleLabel: 'Metric card' };
     const sources = { ...files, 'Components/Metric.component.json': JSON.stringify(d) };
     const r = resolveAppNode(
       app,
@@ -117,6 +118,12 @@ describe('generic app composition', () => {
     );
     expect(r.props).toEqual({ Old: 7 });
     expect(r.source).toContain('Old');
+    expect(r.componentPresentation).toEqual({
+      sizing: 'compact',
+      minHeight: 80,
+      focusable: true,
+      accessibleLabel: 'Metric card',
+    });
     expect(() =>
       resolveAppNode(
         app,

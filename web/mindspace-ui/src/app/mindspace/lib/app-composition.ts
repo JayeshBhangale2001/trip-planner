@@ -8,7 +8,12 @@ import {
 } from './app-record-layout';
 import { fileRule } from './app-file-policy';
 import { parseDatabase, safeVaultPath, databaseEvaluator, type Database } from './database';
-import { componentRegistry, type ComponentRelease } from './component-library';
+import {
+  componentRegistry,
+  resolveComponentPresentation,
+  type ComponentRelease,
+  type ResolvedComponentPresentation,
+} from './component-library';
 import { parseComponentTemplate, type TemplateNode } from './component-template';
 import { inspectFormula } from './formula';
 import { normalizeAppTheme, normalizeNodeStyle, type AppTheme, type NodeStyle } from './app-styles';
@@ -839,6 +844,8 @@ export interface ResolvedAppNode {
   source?: string;
   slots: Record<string, AppNode[]>;
   recordLayout?: RecordLayout;
+  /** Resolved accessible presentation of a `library:` definition (not the `presentation` JSX string on a node). */
+  componentPresentation?: ResolvedComponentPresentation;
 }
 export function resolveAppNode(
   app: AppComposition,
@@ -863,6 +870,7 @@ export function resolveAppNode(
   let presentation =
     node.presentation ??
     [...chain].reverse().find((v) => v.presentation !== undefined)?.presentation;
+  let componentPresentation: ResolvedComponentPresentation | undefined;
   const release =
     node.release ?? [...chain].reverse().find((v) => v.release !== undefined)?.release;
   let presetLayout: RecordLayout | undefined;
@@ -898,6 +906,7 @@ export function resolveAppNode(
             throw Error('Pinned library version is unavailable.');
           })());
     if (d.disabled) throw Error('Library component is disabled.');
+    componentPresentation = resolveComponentPresentation(d);
     schema = Object.fromEntries(
       selected.properties.map((p) => [p.name, { type: p.type, default: p.default }]),
     );
@@ -1134,6 +1143,7 @@ export function resolveAppNode(
     source,
     slots: node.slots ?? {},
     ...(recordLayout ? { recordLayout } : {}),
+    ...(componentPresentation ? { componentPresentation } : {}),
   };
 }
 export function createAppResolver(
