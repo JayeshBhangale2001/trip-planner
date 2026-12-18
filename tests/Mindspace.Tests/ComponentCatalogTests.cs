@@ -19,8 +19,12 @@ public sealed class ComponentCatalogTests
         Assert.Contains("CardContent", json);
         Assert.Contains("\"tag\":\"List\"", json);
         Assert.Contains("\"tag\":\"ListItem\"", json);
+        Assert.Contains("\"tag\":\"Table\"", json);
+        Assert.Contains("\"tag\":\"TableRow\"", json);
+        Assert.Contains("\"tag\":\"TableCell\"", json);
+        Assert.Contains("\"tag\":\"TableHeaderCell\"", json);
         Assert.DoesNotContain("\"tag\":\"Script\"", json);
-        Assert.Equal(19, ComponentCatalogTools.Catalog.GetArrayLength());
+        Assert.Equal(23, ComponentCatalogTools.Catalog.GetArrayLength());
     }
 
     [Fact]

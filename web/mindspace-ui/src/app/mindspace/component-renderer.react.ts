@@ -155,6 +155,50 @@ export function ComponentRenderer(p: {
         );
       case 'ListItem':
         return h('li', { key: index, style: { overflowWrap: 'anywhere' } }, children);
+      case 'Table':
+        return h(
+          'table',
+          {
+            key: index,
+            style: {
+              width: '100%',
+              borderCollapse: 'collapse',
+              overflowWrap: 'anywhere',
+            },
+          },
+          children,
+        );
+      case 'TableRow':
+        return h('tr', { key: index }, children);
+      case 'TableCell':
+        return h(
+          'td',
+          {
+            key: index,
+            style: {
+              padding: '6px 8px',
+              borderBottom: '1px solid rgba(128, 128, 128, 0.35)',
+              overflowWrap: 'anywhere',
+            },
+          },
+          children,
+        );
+      case 'TableHeaderCell':
+        return h(
+          'th',
+          {
+            key: index,
+            scope: 'col',
+            style: {
+              padding: '6px 8px',
+              borderBottom: '1px solid rgba(128, 128, 128, 0.35)',
+              fontWeight: 600,
+              textAlign: 'left',
+              overflowWrap: 'anywhere',
+            },
+          },
+          children,
+        );
       case 'Card': {
         const structured = node.children?.some(
           (child) => child.tag === 'CardHeader' || child.tag === 'CardContent',

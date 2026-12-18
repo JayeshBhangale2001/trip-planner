@@ -9614,6 +9614,10 @@ exports.COMPONENT_TAGS = [
     'Skeleton',
     'List',
     'ListItem',
+    'Table',
+    'TableRow',
+    'TableCell',
+    'TableHeaderCell',
 ];
 /** Built-in catalog. Custom tags stay rejected by the restricted parser. */
 exports.COMPONENT_CATALOG = [
@@ -9767,6 +9771,34 @@ exports.COMPONENT_CATALOG = [
         role: 'listitem',
         props: [],
         notes: 'One entry inside a List. May contain text, values or other components.',
+    },
+    {
+        tag: 'Table',
+        example: '<Table><TableRow><TableHeaderCell>Name</TableHeaderCell></TableRow><TableRow><TableCell>Trip</TableCell></TableRow></Table>',
+        role: 'table',
+        props: [],
+        notes: 'Table of TableRow children. Use TableHeaderCell for header cells and TableCell for body cells.',
+    },
+    {
+        tag: 'TableRow',
+        example: '<TableRow><TableCell>Cell text</TableCell></TableRow>',
+        role: 'row',
+        props: [],
+        notes: 'One row inside a Table. May contain TableHeaderCell or TableCell children.',
+    },
+    {
+        tag: 'TableCell',
+        example: '<TableCell>Cell text</TableCell>',
+        role: 'cell',
+        props: [],
+        notes: 'One body cell inside a TableRow. May contain text, values or other components.',
+    },
+    {
+        tag: 'TableHeaderCell',
+        example: '<TableHeaderCell>Column name</TableHeaderCell>',
+        role: 'columnheader',
+        props: [],
+        notes: 'One header cell inside a TableRow. Rendered with column header scope.',
     },
 ];
 function parseComponentTemplate(source, inspect) {
