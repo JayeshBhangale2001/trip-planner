@@ -1,7 +1,9 @@
 # Mindspace. New web service mindspace-vault.
-# The database name matches the existing Postgres after it is renamed mindspace-db
-# in the Render dashboard. Syncing before that rename creates an empty database
-# instead of keeping the notes. databaseName and user are omitted: Render treats
+# The database name matches the current Postgres, mindspace-db-new, in the
+# Render dashboard. The earlier mindspace-db free instance expired/suspended
+# on 18 Dec 2026 and its hostname no longer resolves, so the blueprint must not
+# point back at it. Syncing before that database exists under this name would
+# create an empty database instead of keeping the notes. databaseName and user are omitted: Render treats
 # them as immutable, and the existing database already has them.
 # ADMIN_TOKEN is entered when the service is created. Use the same value as the
 # previous service. Nothing in this file is a hostname.
@@ -20,7 +22,7 @@ services:
         sync: false
       - key: DATABASE_URL
         fromDatabase:
-          name: mindspace-db
+          name: mindspace-db-new
           property: connectionString
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
@@ -35,6 +37,6 @@ services:
         value: "10000000"
 
 databases:
-  - name: mindspace-db
+  - name: mindspace-db-new
     region: singapore
     plan: free
