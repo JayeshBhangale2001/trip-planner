@@ -187,10 +187,10 @@ Versioned mock connector slice: contract v1 declares `health` (read/local), `cou
 
 ## M11 — shared shell contracts and offline durability
 
-- [ ] Build a route/auth/navigation/file-view parity matrix covering per-user vaults, OAuth consent, breadcrumbs/history, search, graphs/maps/canvas/drawings, reminders, sharing, appearance and Android Back/deep links.
-- [ ] Extract shared route/workspace/command contracts for component hosts. Any optional shell refactoring must preserve deep links/preferences and rollback; it is not a component-platform dependency.
-- [ ] Persist unsaved drafts and offline command intents durably per account/vault/device. Reconnect uses revisions/idempotency rather than blind overwrite; sign-out and account switching isolate/clear sensitive caches deliberately.
-- [ ] Package static component assets with APK; document attachment/cache limits and map tile behaviour. Test network interruption, process restart, quota exhaustion and conflict recovery.
+- [x] Build a route/auth/navigation/file-view parity matrix covering per-user vaults, OAuth consent, breadcrumbs/history, search, graphs/maps/canvas/drawings, reminders, sharing, appearance and Android Back/deep links.
+- [x] Extract shared route/workspace/command contracts for component hosts. Any optional shell refactoring must preserve deep links/preferences and rollback; it is not a component-platform dependency.
+- [x] Persist unsaved drafts and offline command intents durably per account/vault/device. Reconnect uses revisions/idempotency rather than blind overwrite; sign-out and account switching isolate/clear sensitive caches deliberately.
+- [x] Package static component assets with APK; document attachment/cache limits and map tile behaviour. Test network interruption, process restart, quota exhaustion and conflict recovery.
 
 ## M12 — continuous quality and completion ledger
 

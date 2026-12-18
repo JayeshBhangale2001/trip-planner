@@ -12,6 +12,10 @@ import { basename, dirname, encodeVaultPath, extname, isImagePath, isTextPath, m
 import { forgetVault, listRecentVaults, migrateVaultDb, rememberVault, type RecentVault } from './vault-db';
 import { storageKeys } from './lib/storage';
 import { classifyRemoteChange } from './lib/remote-sync';
+import {
+  classifyDraftRestore, clearDraftsForAccount, draftAccountKey, getDraft, loadDrafts,
+  newIdempotencyKey, removeDraft, saveDraft, type DraftStorage
+} from './lib/draft-store';
 import { batchesOf, filePayload, type ConflictMode, type LocalFile } from './lib/upload';
 import { DEFAULT_VAULT, type VaultSummary } from './vault-api';
 
@@ -57,6 +61,8 @@ export class VaultService {
   private readonly dirtyGen = new Map<string, number>();
   private readonly attachmentPaths = new Set<string>();
   private readonly pendingText = new Map<string, string>();
+  /** Draft isolation bucket for this device; set from the server session on openServer. */
+  private draftAccount = 'server-token';
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private polling = false;
 
@@ -231,6 +237,7 @@ export class VaultService {
   discardDraft(path: string): void {
     if (this.conflict()?.path === path) this.reloadConflict();
     this.pendingText.delete(path);
+    this.removeStoredDraft(path);
     this.dirtyGen.set(path, 0);
     this.dirtyTick.update(n => n + 1);
     this.saveState.set(this.writable() ? 'saved' : 'readonly');
@@ -301,6 +308,7 @@ export class VaultService {
     }
     const generation = this.dirtyGen.get(path) ?? 0;
     this.pendingText.set(path, text);
+    if (driver instanceof ServerDriver) this.persistDraft(path, text, driver);
     this.saveState.set('saving');
     let succeeded = false;
     try {
@@ -325,7 +333,10 @@ export class VaultService {
       this.saveState.set('error');
       this.error.set(messageOf(err, 'Could not save.'));
     } finally {
-      if (succeeded && this.pendingText.get(path) === text) this.pendingText.delete(path);
+      if (succeeded && this.pendingText.get(path) === text) {
+        this.pendingText.delete(path);
+        this.removeStoredDraft(path);
+      }
     }
   }
 
@@ -378,6 +389,8 @@ export class VaultService {
 
   async signOut(): Promise<void> {
     await this.saveBeforeLeaving('Save or resolve unsaved changes before signing out.');
+    const storage = this.draftStorage();
+    if (storage) clearDraftsForAccount(storage, this.draftAccount);
     localStorage.removeItem(storageKeys.LAST_VAULT);
     await this.auth.signOut();
   }
@@ -395,7 +408,7 @@ export class VaultService {
     this.error.set('');
     try {
       await this.saveBeforeLeaving('Save or resolve unsaved changes before switching workspaces.');
-      await this.api.session();
+      this.draftAccount = draftAccountKey(await this.api.session());
       const snapshot = await this.api.snapshot(name);
       this.stopPoll();
       await this.use(new ServerDriver(this.api, name, snapshot));
@@ -482,6 +495,7 @@ export class VaultService {
     const conflict = this.conflict();
     if (!conflict) return;
     this.pendingText.delete(conflict.path);
+    this.removeStoredDraft(conflict.path);
     const next = new Map(this.texts());
     next.set(conflict.path, conflict.serverText);
     this.texts.set(next);
@@ -631,6 +645,85 @@ export class VaultService {
     this.ready.set(true);
     this.saveState.set(driver.writable ? 'saved' : 'readonly');
     this.applySnippets();
+    if (driver instanceof ServerDriver && driver.writable) await this.restoreDurableDrafts(driver);
+  }
+
+  private draftStorage(): DraftStorage | null {
+    try { return localStorage; } catch { return null; }
+  }
+
+  private draftVaultKey(driver: VaultDriver): string {
+    return driver instanceof ServerDriver ? (driver.vaultId || driver.vaultName) : (this.name() || 'local');
+  }
+
+  private removeStoredDraft(path: string): void {
+    const driver = this.driver;
+    const storage = this.draftStorage();
+    if (!(driver instanceof ServerDriver) || !storage) return;
+    removeDraft(storage, this.draftAccount, this.draftVaultKey(driver), path);
+  }
+
+  /**
+   * Keep a durable copy of an intended server write before attempting it,
+   * keyed per account/vault on this device with the revision it is based
+   * on. The copy is removed only when the server acknowledges the write.
+   */
+  private persistDraft(path: string, text: string, driver: ServerDriver): void {
+    const storage = this.draftStorage();
+    if (!storage) return;
+    const vaultKey = this.draftVaultKey(driver);
+    const baseRevision = driver.revision(path);
+    const existing = getDraft(storage, this.draftAccount, vaultKey, path);
+    const result = saveDraft(storage, {
+      accountKey: this.draftAccount,
+      vaultKey,
+      path,
+      text,
+      baseRevision,
+      idempotencyKey: existing?.baseRevision === baseRevision ? existing.idempotencyKey : newIdempotencyKey(),
+      updatedAt: Date.now()
+    });
+    if (!result.saved) {
+      this.notice.set(`${result.error ?? 'This device could not keep a backup copy of the draft.'} The server save will still be tried.`);
+    }
+  }
+
+  /**
+   * Reconcile durable drafts with the just-loaded server vault: drop ones
+   * the server already holds, replay ones based on the still-current
+   * revision (the write carries its base revision, never a blind
+   * overwrite), and surface the rest through the conflict flow.
+   */
+  private async restoreDurableDrafts(driver: ServerDriver): Promise<void> {
+    const storage = this.draftStorage();
+    if (!storage || this.driver !== driver) return;
+    const vaultKey = this.draftVaultKey(driver);
+    for (const draft of loadDrafts(storage, this.draftAccount, vaultKey)) {
+      if (this.driver !== driver) return;
+      const serverText = this.texts().get(draft.path);
+      if (serverText === undefined) {
+        removeDraft(storage, this.draftAccount, vaultKey, draft.path);
+        continue;
+      }
+      const action = classifyDraftRestore(draft, serverText, driver.revision(draft.path));
+      if (action === 'already-saved') {
+        removeDraft(storage, this.draftAccount, vaultKey, draft.path);
+        continue;
+      }
+      this.pendingText.set(draft.path, draft.text);
+      this.dirtyGen.set(draft.path, (this.dirtyGen.get(draft.path) ?? 0) + 1);
+      this.dirtyTick.update((tick) => tick + 1);
+      if (action === 'conflict') {
+        this.conflict.set({ path: draft.path, serverText, serverRevision: driver.revision(draft.path), localText: draft.text });
+        this.saveState.set('error');
+        continue;
+      }
+      const next = new Map(this.texts());
+      next.set(draft.path, draft.text);
+      this.texts.set(next);
+      this.notice.set('Recovered an unsaved draft kept on this device and retried saving it.');
+      void this.writeText(draft.path, draft.text, 'draft-replay');
+    }
   }
 
   private async refreshList(): Promise<void> {

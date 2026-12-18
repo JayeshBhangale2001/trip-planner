@@ -12,7 +12,7 @@ public static class VaultEndpoints
         app.MapGet("/api/session", (HttpContext context) =>
         {
             var actor = BearerAuthMiddleware.GetActor(context);
-            return Results.Ok(new { name = actor.Name, isAdmin = actor.IsAdmin, account = actor.Subject is not null });
+            return Results.Ok(new { name = actor.Name, isAdmin = actor.IsAdmin, account = actor.Subject is not null, accountId = actor.Subject is not null ? actor.Id.ToString("N") : null });
         });
 
         app.MapGet("/api/vaults", async (VaultService vaults, CancellationToken ct) =>

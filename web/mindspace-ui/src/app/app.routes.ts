@@ -1,8 +1,10 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { parseVaultRoutePaths } from './mindspace/lib/shell-contracts';
 
 export function vaultMatcher(segments: UrlSegment[]): UrlMatchResult | null {
-  if (segments.length < 2 || segments[0].path !== 'v') return null;
-  const file = segments.slice(2).map((segment) => segment.path).join('/');
+  const route = parseVaultRoutePaths(segments.map((segment) => segment.path));
+  if (!route) return null;
+  const file = route.file;
   return {
     consumed: segments,
     posParams: {
