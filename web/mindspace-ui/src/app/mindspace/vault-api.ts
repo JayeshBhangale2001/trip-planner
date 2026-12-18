@@ -1,4 +1,5 @@
 import type { ReminderInput, ReminderView } from './lib/reminders';
+import type { AutomationInput, AutomationRun, AutomationView } from './lib/automations';
 import { AuthService } from './auth.service';
 import { resolveApiUrl } from './lib/server-config';
 
@@ -249,6 +250,30 @@ export class VaultApi {
   }
   async deleteReminder(vault: string, id: string): Promise<void> {
     await this.send(`/api/reminders/${id}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
+  }
+  automations(vault: string): Promise<AutomationView[]> {
+    return this.json(`/api/automations?vault=${encodeURIComponent(vault)}`);
+  }
+  saveAutomation(vault: string, input: AutomationInput, id?: string, revision?: number): Promise<unknown> {
+    return this.sendJson(`/api/automations?vault=${encodeURIComponent(vault)}`, { input, id, revision });
+  }
+  setAutomationEnabled(vault: string, id: string, enabled: boolean, revision: number): Promise<unknown> {
+    return this.sendJson(`/api/automations/${id}/enabled?vault=${encodeURIComponent(vault)}`, { enabled, revision });
+  }
+  runDueAutomations(vault: string): Promise<AutomationRun[]> {
+    return this.sendJson(`/api/automations/run-due?vault=${encodeURIComponent(vault)}`, {});
+  }
+  automationRuns(vault: string): Promise<AutomationRun[]> {
+    return this.json(`/api/automations/runs?vault=${encodeURIComponent(vault)}`);
+  }
+  retryAutomationRun(vault: string, runId: string): Promise<unknown> {
+    return this.sendJson(`/api/automations/runs/${runId}/retry?vault=${encodeURIComponent(vault)}`, {});
+  }
+  cancelAutomationRun(vault: string, runId: string): Promise<unknown> {
+    return this.sendJson(`/api/automations/runs/${runId}/cancel?vault=${encodeURIComponent(vault)}`, {});
+  }
+  async deleteAutomation(vault: string, id: string): Promise<void> {
+    await this.send(`/api/automations/${id}?vault=${encodeURIComponent(vault)}`, { method: 'DELETE' });
   }
 
   lookupBarcode(code: string): Promise<{

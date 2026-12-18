@@ -149,6 +149,7 @@ app.MapCommandEndpoints();
 app.MapJsPrototypeEndpoints();
 app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
+app.MapAutomationEndpoints();
 app.MapConnectorEndpoints();
 app.MapFitnessEndpoints();
 app.MapContentEndpoints();

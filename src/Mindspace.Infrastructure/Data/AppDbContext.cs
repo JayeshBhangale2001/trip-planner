@@ -9,6 +9,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<ConnectorCredential> ConnectorCredentials => Set<ConnectorCredential>();
     public DbSet<ReminderRun> ReminderRuns => Set<ReminderRun>();
+    public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
+    public DbSet<AutomationRun> AutomationRuns => Set<AutomationRun>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
@@ -33,6 +35,34 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(run => run.Occurrence).HasMaxLength(40);
             entity.Property(run => run.Outcome).HasMaxLength(20);
             entity.HasOne<Reminder>().WithMany().HasForeignKey(run => run.ReminderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AutomationRule>(entity =>
+        {
+            entity.HasIndex(rule => new { rule.Subject, rule.VaultId });
+            entity.Property(rule => rule.Name).HasMaxLength(120);
+            entity.Property(rule => rule.TriggerKind).HasMaxLength(20);
+            entity.Property(rule => rule.Path).HasMaxLength(1000);
+            entity.Property(rule => rule.LocalDateTime).HasMaxLength(40);
+            entity.Property(rule => rule.TimeZone).HasMaxLength(120);
+            entity.Property(rule => rule.Repeat).HasMaxLength(20);
+            entity.Property(rule => rule.MissedPolicy).HasMaxLength(20);
+            entity.Property(rule => rule.ActionKind).HasMaxLength(40);
+            entity.Property(rule => rule.ActionPath).HasMaxLength(1000);
+            entity.Property(rule => rule.ActionRowId).HasMaxLength(200);
+            entity.Property(rule => rule.ActionPropertyId).HasMaxLength(200);
+            entity.Property(rule => rule.ActionValueJson).HasMaxLength(2000);
+            entity.Property(rule => rule.Revision).IsConcurrencyToken();
+            entity.HasOne<Vault>().WithMany().HasForeignKey(rule => rule.VaultId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AutomationRun>(entity =>
+        {
+            entity.HasIndex(run => new { run.RuleId, run.Occurrence }).IsUnique();
+            entity.HasIndex(run => new { run.Subject, run.VaultId });
+            entity.Property(run => run.Occurrence).HasMaxLength(60);
+            entity.Property(run => run.Status).HasMaxLength(20);
+            entity.Property(run => run.LastError).HasMaxLength(500);
+            entity.Property(run => run.CommandKey).HasMaxLength(80);
+            entity.HasOne<AutomationRule>().WithMany().HasForeignKey(run => run.RuleId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ConnectorCredential>(entity =>
         {
