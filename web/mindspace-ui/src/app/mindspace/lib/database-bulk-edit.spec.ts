@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bulkEditable, previewDatabaseBulkEdit } from './database-bulk-edit';
+import { bulkEditable, previewDatabaseBulkEdit, previewDatabaseBulkEdits } from './database-bulk-edit';
 import { parseDatabase, type Database, type PropertyType } from './database';
 
 const now = '2026-11-26T10:00:00Z';
@@ -55,5 +55,57 @@ describe('validated bulk updates', () => {
     db.rows = Array.from({length:25},(_,i)=>({...db.rows[0]!,id:String(i)}));
     const result = previewDatabaseBulkEdit(JSON.stringify(db),db.rows.map(r=>r.id),'value','2',now);
     expect(result.samples).toHaveLength(20); expect(result.changed).toBe(25);
+  });
+});
+
+describe('multi-property bulk updates', () => {
+  function multiSource() {
+    const db: Database = { version: 1, name: 'Places', properties: [
+      {id:'name',name:'Name',type:'title'}, {id:'value',name:'Value',type:'number'}, {id:'note',name:'Note',type:'text'}, {id:'status',name:'Status',type:'select',options:['A','B']},
+    ], rows: ['a','b','c'].map(id => ({id,values:{name:id,value:1,note:'old',status:'A'},created:'2026-01-01',updated:'2026-01-01'})),
+    views:[{id:'v',name:'Table',type:'table',filters:[],sorts:[],filterMode:'and'}], templates:[] };
+    return JSON.stringify(db);
+  }
+  it('applies up to ten properties atomically to selected rows only', () => {
+    const original = multiSource();
+    const result = previewDatabaseBulkEdits(original,['b','a'],[{propertyId:'value',text:'25'},{propertyId:'note',text:'reviewed'},{propertyId:'status',text:'B'}],now);
+    const next = parseDatabase(result.source);
+    expect(result.changed).toBe(2);
+    expect(result.edits).toEqual([
+      {propertyId:'value',property:'Value',value:25},
+      {propertyId:'note',property:'Note',value:'reviewed'},
+      {propertyId:'status',property:'Status',value:'B'},
+    ]);
+    expect(result.samples.map(s => s.id)).toEqual(['a','b']);
+    expect(result.samples[0]!.changes).toEqual([
+      {propertyId:'value',property:'Value',before:1,after:25},
+      {propertyId:'note',property:'Note',before:'old',after:'reviewed'},
+      {propertyId:'status',property:'Status',before:'A',after:'B'},
+    ]);
+    expect(next.rows[0]!.values).toMatchObject({value:25,note:'reviewed',status:'B'});
+    expect(next.rows[0]!.updated).toBe(now);
+    expect(next.rows[2]!.values).toMatchObject({value:1,note:'old',status:'A'});
+    expect(next.rows[2]!.updated).toBe('2026-01-01');
+    expect(parseDatabase(original).rows[0]!.values['value']).toBe(1);
+  });
+  it('validates every edit before producing any change', () => {
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['a'],[{propertyId:'value',text:'25'},{propertyId:'status',text:'C'}],now)).toThrow(/options/);
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['a'],[{propertyId:'note',text:'ok'},{propertyId:'value',text:'NaN'}],now)).toThrow();
+  });
+  it('rejects empty, duplicate and oversized edit sets', () => {
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['a'],[],now)).toThrow(/1–10/);
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['a'],[{propertyId:'value',text:'1'},{propertyId:'value',text:'2'}],now)).toThrow(/once/);
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['a'],Array.from({length:11},(_,i)=>({propertyId:'value'+i,text:'1'})),now)).toThrow(/1–10/);
+    expect(()=>previewDatabaseBulkEdits(multiSource(),['missing'],[{propertyId:'value',text:'2'}],now)).toThrow(/no longer exists/);
+  });
+  it('keeps exact bytes for a multi-property no-op and counts a row once when only one property changes', () => {
+    const original = multiSource();
+    expect(previewDatabaseBulkEdits(original,['a'],[{propertyId:'value',text:'1'},{propertyId:'note',text:'old'}],now)).toMatchObject({source:original,changed:0,samples:[]});
+    const partial = previewDatabaseBulkEdits(original,['a','b'],[{propertyId:'value',text:'1'},{propertyId:'note',text:'new'}],now);
+    expect(partial.changed).toBe(2);
+    expect(partial.samples[0]!.changes).toEqual([{propertyId:'note',property:'Note',before:'old',after:'new'}]);
+    const next = parseDatabase(partial.source);
+    expect(next.rows[0]!.values['value']).toBe(1);
+    expect(next.rows[0]!.updated).toBe(now);
   });
 });

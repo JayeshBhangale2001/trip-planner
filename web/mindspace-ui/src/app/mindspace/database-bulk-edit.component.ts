@@ -7,12 +7,14 @@ import type { Database } from './lib/database';
 import { formatFormula, type FormulaValue } from './lib/formula';
 
 interface Preview {
-  revision: number; selected: number; changed: number; property: string; value: FormulaValue;
-  samples: { id: string; label?: string; before: FormulaValue; after: FormulaValue }[];
+  revision: number; selected: number; changed: number;
+  edits: { propertyId: string; property: string; value: FormulaValue }[];
+  samples: { id: string; label?: string; changes: { propertyId: string; property: string; before: FormulaValue; after: FormulaValue }[] }[];
   operations: { kind: string; path: string; text: string; expectedRevision: number }[];
 }
 interface Plan { preview: Preview; key: string; context: number; account: number; vault: string; path: string; before: string; ids: string; attempted: boolean }
-interface Receipt { key: string; files: { path: string; revision: number }[] }
+interface Receipt { key: string; files: { path: string; revision: number }[]; afterText?: string; beforeText?: string; changed?: number }
+interface Undone { key: string; context: number; account: number; vault: string; path: string; beforeText: string; afterText: string; changed: number; expectedRevision: number | null; attempted: boolean }
 
 @Component({
   selector: 'app-database-bulk-edit',
@@ -21,27 +23,32 @@ interface Receipt { key: string; files: { path: string; revision: number }[] }
       <details>
         <summary>Bulk edit selected records ({{ ids().length }})</summary>
         <div class="bulk-panel">
-          <p>Set one property for up to 500 selected records. Preview first; nothing changes until Apply.</p>
-          <label>Property
-            <select aria-label="Bulk edit property" [value]="property()" [disabled]="busy()" (change)="changeProperty($any($event.target).value)">
-              <option value="">Choose a property</option>
-              @for (p of properties(); track p.id) { <option [value]="p.id">{{ p.name }} ({{ p.type }})</option> }
-            </select>
-          </label>
-          <label>New value
-            <input aria-label="Bulk edit value" [value]="value()" [disabled]="busy()" maxlength="10000" (input)="changeValue($any($event.target).value)" />
-          </label>
+          <p>Set up to 10 properties for up to 500 selected records. Preview first; nothing changes until Apply.</p>
+          @for (row of edits(); track $index) {
+            <label>Property{{ $index ? ' ' + ($index + 1) : '' }}
+              <select [attr.aria-label]="$index ? 'Bulk edit property ' + ($index + 1) : 'Bulk edit property'" [value]="row.property" [disabled]="busy()" (change)="changeEdit($index, 'property', $any($event.target).value)">
+                <option value="">Choose a property</option>
+                @for (prop of properties(); track prop.id) { <option [value]="prop.id">{{ prop.name }} ({{ prop.type }})</option> }
+              </select>
+            </label>
+            <label>New value{{ $index ? ' ' + ($index + 1) : '' }}
+              <input [attr.aria-label]="$index ? 'Bulk edit value ' + ($index + 1) : 'Bulk edit value'" [value]="row.text" [disabled]="busy()" maxlength="10000" (input)="changeEdit($index, 'text', $any($event.target).value)" />
+            </label>
+            @if (edits().length > 1) { <button type="button" [disabled]="busy()" (click)="removeEdit($index)">Remove property {{ $index + 1 }}</button> }
+          }
+          <button type="button" [disabled]="busy() || edits().length >= 10" (click)="addEdit()">Add another property</button>
           <p>Use existing options, comma-separated multi-select values, true/false for checkboxes, or an ISO date. Empty clears a value except the record name; use false to clear a checkbox.</p>
-          <button type="button" [disabled]="busy() || blocked() || !ids().length || !property()" (click)="prepare()">Preview bulk edit</button>
+          <button type="button" [disabled]="busy() || blocked() || !ids().length || !edits().length" (click)="prepare()">Preview bulk edit</button>
           @if (plan(); as p) {
             <section aria-label="Bulk edit preview">
-              <p>{{ p.preview.changed }} of {{ p.preview.selected }} records will change · {{ p.preview.property }} → {{ display(p.preview.value) }}</p>
-              <ul>@for (sample of p.preview.samples; track sample.id) { <li>{{ sample.label || sample.id }}: {{ display(sample.before) }} → {{ display(sample.after) }}</li> }</ul>
+              <p>{{ p.preview.changed }} of {{ p.preview.selected }} records will change · @for (edit of p.preview.edits; track edit.propertyId) { <span>{{ edit.property }} → {{ display(edit.value) }} </span> }</p>
+              <ul>@for (sample of p.preview.samples; track sample.id) { <li>{{ sample.label || sample.id }}: @for (change of sample.changes; track change.propertyId) { <span>{{ change.property }}: {{ display(change.before) }} → {{ display(change.after) }}; </span> }</li> }</ul>
               @if (p.preview.changed > p.preview.samples.length) { <p>Showing the first {{ p.preview.samples.length }} changes.</p> }
               <button type="button" [disabled]="busy() || blocked() || !p.preview.changed" (click)="apply()">{{ p.attempted ? 'Retry same bulk edit' : 'Apply bulk edit' }}</button>
             </section>
           }
           @if (receipt(); as r) { <button type="button" [disabled]="busy() || blocked()" (click)="undo(r)">Undo last bulk edit</button> }
+          @if (undone(); as u) { <button type="button" [disabled]="busy() || blocked()" (click)="redo(u)">{{ u.attempted ? 'Retry redo bulk edit' : 'Redo bulk edit' }}</button> }
           @if (error()) { <p role="alert">{{ error() }}</p> }
           @if (status()) { <p role="status">{{ status() }}</p> }
         </div>
@@ -74,8 +81,8 @@ export class DatabaseBulkEditComponent {
   private readonly auth = inject(AuthService);
   private readonly api = new VaultApi(this.auth);
   protected readonly properties = computed(() => this.database().properties.filter(bulkEditable));
-  protected readonly property = signal('');
-  protected readonly value = signal('');
+  protected readonly edits = signal<{ property: string; text: string }[]>([{ property: '', text: '' }]);
+  protected readonly undone = signal<Undone | null>(null);
   protected readonly plan = signal<Plan | null>(null);
   protected readonly receipt = signal<Receipt | null>(null);
   protected readonly busy = signal(false);
@@ -85,11 +92,23 @@ export class DatabaseBulkEditComponent {
   constructor() {
     effect(() => {
       this.path(); this.vault.contextId(); this.auth.contextId();
-      this.plan.set(null); this.receipt.set(null); this.error.set(''); this.status.set('');
+      this.plan.set(null); this.receipt.set(null); this.undone.set(null); this.edits.set([{ property: '', text: '' }]); this.error.set(''); this.status.set('');
     });
   }
-  protected changeProperty(value: string): void { this.property.set(value); this.plan.set(null); this.error.set(''); }
-  protected changeValue(value: string): void { this.value.set(value); this.plan.set(null); this.error.set(''); }
+  protected changeEdit(index: number, field: 'property' | 'text', value: string): void {
+    this.edits.update(rows => rows.map((row, i) => i === index ? { ...row, [field]: value } : row));
+    this.plan.set(null); this.undone.set(null); this.error.set('');
+  }
+  protected addEdit(): void {
+    if (this.busy() || this.edits().length >= 10) return;
+    this.edits.update(rows => [...rows, { property: '', text: '' }]);
+    this.plan.set(null); this.error.set('');
+  }
+  protected removeEdit(index: number): void {
+    if (this.busy()) return;
+    this.edits.update(rows => rows.filter((_, i) => i !== index));
+    this.plan.set(null); this.undone.set(null); this.error.set('');
+  }
   private writable(): void {
     if (this.readonly() || !this.vault.writable() || this.blocked() || this.vault.dirty(this.path()))
       throw Error('Save or resolve pending edits before bulk editing. Edit access is required.');
@@ -104,7 +123,7 @@ export class DatabaseBulkEditComponent {
       const context = this.vault.contextId(), account = this.auth.contextId(), path = this.path(), vault = this.vault.name();
       const ids = JSON.stringify(this.ids()), before = this.vault.text(path);
       this.setBusy(true);
-      const preview = await this.api.content<Preview>('databases/bulk-preview', { path, vault, ids: JSON.parse(ids), property: this.property(), text: this.value() });
+      const preview = await this.api.content<Preview>('databases/bulk-edits-preview', { path, vault, ids: JSON.parse(ids), edits: this.edits().map(row => ({ propertyId: row.property, text: row.text })) });
       const plan = { preview, key: 'bulk-' + crypto.randomUUID(), context, account, path, vault, before, ids, attempted: false };
       if (!this.same(plan)) return;
       if (preview.revision !== this.vault.revision(path) || before !== this.vault.text(path)) throw Error('The database changed. Wait for sync, then preview again.');
@@ -130,7 +149,7 @@ export class DatabaseBulkEditComponent {
       if (!file) throw Error('Command returned no database receipt. Retry the same bulk edit.');
       if (this.vault.revision(p.path) <= file.revision && !this.vault.dirty(p.path))
         this.vault.acceptCreatedText(p.path, p.preview.operations[0]!.text, file.revision, p.context);
-      this.receipt.set(result); this.plan.set(null);
+      this.receipt.set({ ...result, afterText: p.preview.operations[0]!.text, beforeText: p.before, changed: p.preview.changed }); this.undone.set(null); this.plan.set(null);
       this.status.set('Updated ' + p.preview.changed + ' records. Newer remote edits, if any, are preserved.');
     } catch (e) { this.error.set((e as Error).message); }
     finally { this.setBusy(false); }
@@ -146,7 +165,35 @@ export class DatabaseBulkEditComponent {
       const file = await this.api.file(vault, path);
       if (context !== this.vault.contextId() || account !== this.auth.contextId() || path !== this.path()) return;
       if (this.vault.revision(path) <= file.revision) this.vault.acceptCreatedText(path, new TextDecoder().decode(file.bytes), file.revision, context);
-      this.receipt.set(null); this.status.set('Bulk edit undone.');
+      this.receipt.set(null);
+      if (receipt.afterText && receipt.beforeText)
+        this.undone.set({ key: 'bulk-redo-' + crypto.randomUUID(), context, account, vault, path, beforeText: receipt.beforeText, afterText: receipt.afterText, changed: receipt.changed ?? 0, expectedRevision: null, attempted: false });
+      this.status.set('Bulk edit undone.');
+    } catch (e) { this.error.set((e as Error).message); }
+    finally { this.setBusy(false); }
+  }
+  protected async redo(u: Undone): Promise<void> {
+    if (this.busy()) return;
+    this.error.set(''); this.status.set('');
+    try {
+      this.writable();
+      if (u.context !== this.vault.contextId() || u.account !== this.auth.contextId() || u.path !== this.path() || u.vault !== this.vault.name())
+        throw Error('The open vault or page changed. Preview again.');
+      if (!u.attempted) {
+        if (this.vault.text(u.path) !== u.beforeText) { this.undone.set(null); throw Error('The database changed since undo. Redo is unavailable; preview again.'); }
+        u.expectedRevision = this.vault.revision(u.path);
+      }
+      u.attempted = true; this.undone.set({ ...u });
+      this.setBusy(true);
+      const result = await this.api.submitCommand(u.vault, u.key, [{ kind: 'update', path: u.path, text: u.afterText, expectedRevision: u.expectedRevision! }]) as Receipt;
+      if (u.context !== this.vault.contextId() || u.account !== this.auth.contextId() || u.path !== this.path()) return;
+      const file = result.files.find(f => f.path === u.path);
+      if (!file) throw Error('Command returned no redo receipt. Retry the same redo.');
+      if (this.vault.revision(u.path) <= file.revision && !this.vault.dirty(u.path))
+        this.vault.acceptCreatedText(u.path, u.afterText, file.revision, u.context);
+      this.receipt.set({ ...result, afterText: u.afterText, beforeText: u.beforeText, changed: u.changed });
+      this.undone.set(null);
+      this.status.set('Bulk edit redone.');
     } catch (e) { this.error.set((e as Error).message); }
     finally { this.setBusy(false); }
   }
