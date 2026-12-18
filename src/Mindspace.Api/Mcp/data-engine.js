@@ -7948,6 +7948,9 @@ exports.formulaClockNow = formulaClockNow;
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.calculated = exports.isDatabasePath = exports.uid = exports.SUMMARY_AGGREGATES = exports.FORMAT_TONES = exports.VIEW_TYPES = exports.PROPERTY_TYPES = void 0;
+exports.resolveLayoutScope = resolveLayoutScope;
+exports.layoutWriteTarget = layoutWriteTarget;
+exports.resolveViewLayout = resolveViewLayout;
 exports.newView = newView;
 exports.newDatabase = newDatabase;
 exports.parseDatabase = parseDatabase;
@@ -7968,6 +7971,17 @@ exports.parseCell = parseCell;
 exports.csvExport = csvExport;
 exports.parseCsv = parseCsv;
 const formula_1 = require("./formula");
+/** Explicit layout scope: a stored device choice wins; an existing personal override implies local, otherwise shared. */
+function resolveLayoutScope(stored, hasPersonal) {
+    return stored ?? (hasPersonal ? 'local' : 'shared');
+}
+/** Shared writes need an explicit shared scope and a writable vault; every other case stays on this device. */
+function layoutWriteTarget(scope, canShare) {
+    return canShare && scope === 'shared' ? 'shared' : 'local';
+}
+function resolveViewLayout(shared, personal, scope, canShare) {
+    return layoutWriteTarget(scope, canShare) === 'shared' ? (shared ?? {}) : (personal ?? shared ?? {});
+}
 exports.PROPERTY_TYPES = [
     'document', 'button',
     'title',

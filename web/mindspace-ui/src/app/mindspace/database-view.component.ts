@@ -40,6 +40,9 @@ import {
   parseDatabase,
   PROPERTY_TYPES,
   resolveFormat,
+  layoutWriteTarget,
+  resolveLayoutScope,
+  resolveViewLayout,
   serializeDatabase,
   SUMMARY_AGGREGATES,
   viewSummaries,
@@ -59,6 +62,7 @@ import {
   type DbSummary,
   type DbView,
   type DbTableLayout,
+  type DbLayoutScope,
   type PropertyType,
   type ViewType,
 } from './lib/database';
@@ -158,7 +162,13 @@ export class DatabaseViewComponent {
     () => this.db()?.views.find((v) => v.id === this.activeView()) ?? this.db()?.views[0],
   );
   protected readonly personalLayouts = signal<Record<string, DbTableLayout>>({});
-  protected readonly layout = computed(() => this.personalLayouts()[this.path() + ':' + this.view()?.id] ?? this.view()?.layout ?? {});
+  protected readonly layoutScopes = signal<Record<string, DbLayoutScope>>({});
+  private detailReturnFocus: HTMLElement | null = null;
+  protected readonly canShareLayout = computed(() => !this.readonly() && this.vault.writable());
+  protected readonly layoutKey = computed(() => this.path() + ':' + this.view()?.id);
+  protected readonly layoutScope = computed(() => resolveLayoutScope(this.layoutScopes()[this.layoutKey()], this.layoutKey() in this.personalLayouts()));
+  protected readonly hasPersonalLayout = computed(() => this.layoutKey() in this.personalLayouts());
+  protected readonly layout = computed(() => resolveViewLayout(this.view()?.layout, this.personalLayouts()[this.layoutKey()], this.layoutScope(), this.canShareLayout()));
   protected readonly properties = computed(() => {
     const props = this.db()?.properties.filter(p => !this.view()?.hidden?.includes(p.id)) ?? [];
     const order = this.layout().order ?? props.map(p => p.id);
@@ -310,6 +320,7 @@ export class DatabaseViewComponent {
   private saveAgain = false;
   constructor() {
     effect(() => { const name = this.vault.name(); try { const parsed=JSON.parse(localStorage.getItem('mindspace-table-layout:' + name) ?? '{}');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length>100)throw Error('Invalid personal layouts');for(const layout of Object.values(parsed)){const candidate=newDatabase();candidate.views[0]!.layout=layout as DbTableLayout;parseDatabase(serializeDatabase(candidate));}this.personalLayouts.set(parsed); } catch { this.personalLayouts.set({}); } });
+    effect(() => { const name = this.vault.name(); try { const parsed=JSON.parse(localStorage.getItem('mindspace-layout-scope:' + name) ?? '{}');if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||Object.keys(parsed).length>100||Object.values(parsed).some(v=>v!=='local'&&v!=='shared'))throw Error('Invalid layout scopes');this.layoutScopes.set(parsed); } catch { this.layoutScopes.set({}); } });
     effect(() => {
       const path = this.path();
       if (!this.db()) return;
@@ -452,13 +463,17 @@ export class DatabaseViewComponent {
       'Untitled'
     );
   }
-  protected relationSelection(row: DbRow, p: DbProperty): { id: string; label: string }[] {
+  protected relationSelection(row: DbRow, p: DbProperty): { id: string; label: string; linked: boolean }[] {
     const ids = Array.isArray(row.values[p.id]) ? (row.values[p.id] as string[]) : [];
     const db = this.relatedDb(p);
     return ids.map((id) => {
       const related = db?.rows.find((r) => r.id === id);
-      return { id, label: related && db ? this.relatedTitle(db, related) : id };
+      return { id, label: related && db ? this.relatedTitle(db, related) : id, linked: !!related };
     });
+  }
+  protected openLinkedRow(p: DbProperty, id: string): void {
+    if (!p.database || p.database === this.path()) this.openRow(id);
+    else this.openLink.emit({ target: p.database, path: p.database });
   }
   protected hasRelation(row: DbRow, p: DbProperty, id: string): boolean {
     const ids = row.values[p.id];
@@ -577,6 +592,8 @@ export class DatabaseViewComponent {
     if (id) this.openRow(id);
   }
   protected openRow(id: string): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.host.nativeElement.contains(active) && !active.closest('[role="dialog"]')) this.detailReturnFocus = active;
     this.selectedId.set(id);
     this.deleting.set(false);
     setTimeout(() =>
@@ -586,6 +603,12 @@ export class DatabaseViewComponent {
   protected closeRow(): void {
     this.selectedId.set('');
     this.deleting.set(false);
+    const target = this.detailReturnFocus;
+    this.detailReturnFocus = null;
+    setTimeout(() => {
+      if (target?.isConnected) target.focus();
+      else this.host.nativeElement.querySelector<HTMLElement>('[data-testid="database-table"]')?.focus();
+    });
   }
   protected duplicateRow(): void {
     const row = this.selected();
@@ -727,12 +750,31 @@ export class DatabaseViewComponent {
   }
   protected tableWidth(): number { return 88 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
   protected pinOffset(id: string): number { let x = 88; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
-  protected setLayout(patch: Partial<DbTableLayout>): void {
+  protected setLayout(patch: Partial<DbTableLayout>, target: 'local' | 'shared' = layoutWriteTarget(this.layoutScope(), this.canShareLayout())): void {
     const next = {...this.layout(), ...patch};
-    if (this.readonly() || !this.vault.writable()) {
-      this.personalLayouts.update(all => ({...all, [this.path() + ':' + this.view()?.id]: next}));
-      try { localStorage.setItem('mindspace-table-layout:' + this.vault.name(), JSON.stringify(this.personalLayouts())); } catch {}
+    if (target === 'local') {
+      this.personalLayouts.update(all => ({...all, [this.layoutKey()]: next}));
+      this.persistPersonalLayouts();
     } else this.editView('layout', next);
+  }
+  private persistPersonalLayouts(): void {
+    try { localStorage.setItem('mindspace-table-layout:' + this.vault.name(), JSON.stringify(this.personalLayouts())); } catch {}
+  }
+  protected setLayoutScope(scope: DbLayoutScope): void {
+    if (scope === this.layoutScope()) return;
+    const current = {...this.layout()};
+    this.layoutScopes.update(all => ({...all, [this.layoutKey()]: scope}));
+    try { localStorage.setItem('mindspace-layout-scope:' + this.vault.name(), JSON.stringify(this.layoutScopes())); } catch {}
+    // Carry the visible layout into the newly chosen store so switching scope never changes the screen.
+    const target = layoutWriteTarget(scope, this.canShareLayout());
+    if (target === 'local' && !Object.keys(current).length) {
+      this.personalLayouts.update(all => { const next = {...all}; delete next[this.layoutKey()]; return next; });
+      this.persistPersonalLayouts();
+    } else this.setLayout(current, target);
+  }
+  protected clearPersonalLayout(): void {
+    this.personalLayouts.update(all => { const next = {...all}; delete next[this.layoutKey()]; return next; });
+    this.persistPersonalLayouts();
   }
   protected autoFit(p: DbProperty): void {
     const max = Math.max(p.name.length, ...this.rows().slice(0,500).map(r => this.display(r,p).split('\n').reduce((n,l) => Math.max(n,l.length),0)));
@@ -1113,12 +1155,25 @@ export class DatabaseViewComponent {
   protected tableKeys(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
     if (target?.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (event.key === 'Enter' && (this.markAnchor() || this.marked().length) && !target?.closest('button,a,[role="button"]')) {
+      const id = this.rows().some((r) => r.id === this.markAnchor()) ? this.markAnchor() : this.marked().find((mid) => this.rows().some((r) => r.id === mid));
+      if (id) { event.preventDefault(); this.openRow(id); }
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const next = moveRowSelection(this.rows().map((row) => row.id), this.marked(), this.markAnchor(), event.key, event.shiftKey);
     this.marked.set(next.ids);
     this.markAnchor.set(next.anchor);
     this.copyStatus.set(next.ids.length + ' selected');
+    const focusedId = event.shiftKey ? (event.key === 'ArrowDown' ? next.ids.at(-1) : next.ids[0]) : next.ids[0];
+    const row = this.rows().find((r) => r.id === focusedId);
+    if (row) {
+      const label = 'Open record ' + this.title(row);
+      const button = [...this.host.nativeElement.querySelectorAll<HTMLElement>('button[aria-label^="Open record "]')].find((b) => b.getAttribute('aria-label') === label);
+      button?.scrollIntoView({ block: 'nearest' });
+      button?.focus();
+    }
   }
   protected async copySelected(): Promise<void> {
     const visible = new Set(this.rows().map((row) => row.id));
@@ -1149,7 +1204,7 @@ export class DatabaseViewComponent {
         '.db-more[open],details[data-view-settings][open]',
       ))
         menu.open = false;
-      this.selectedId.set('');
+      this.closeRow();
       this.propertyId.set(null);
     }
     if (event.key !== 'Tab') return;

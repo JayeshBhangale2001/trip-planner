@@ -115,6 +115,18 @@ export interface DbView {
   groupSubtotals?: DbSummary[];
   filterGroups?: DbFilterGroup[];
 }
+export type DbLayoutScope = 'local' | 'shared';
+/** Explicit layout scope: a stored device choice wins; an existing personal override implies local, otherwise shared. */
+export function resolveLayoutScope(stored: DbLayoutScope | undefined, hasPersonal: boolean): DbLayoutScope {
+  return stored ?? (hasPersonal ? 'local' : 'shared');
+}
+/** Shared writes need an explicit shared scope and a writable vault; every other case stays on this device. */
+export function layoutWriteTarget(scope: DbLayoutScope, canShare: boolean): 'local' | 'shared' {
+  return canShare && scope === 'shared' ? 'shared' : 'local';
+}
+export function resolveViewLayout(shared: DbTableLayout | undefined, personal: DbTableLayout | undefined, scope: DbLayoutScope, canShare: boolean): DbTableLayout {
+  return layoutWriteTarget(scope, canShare) === 'shared' ? (shared ?? {}) : (personal ?? shared ?? {});
+}
 export interface DbTemplate {
   id: string;
   name: string;

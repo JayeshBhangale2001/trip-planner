@@ -19,6 +19,9 @@ import {
   validateCellValue,
   validateDatabaseRow,
   visibleRows,
+  layoutWriteTarget,
+  resolveLayoutScope,
+  resolveViewLayout,
   type DbFilterGroup,
   type DbFormatRule,
   type DbSummary,
@@ -177,6 +180,21 @@ it('rejects malformed optional view fields before rendering', () => {
 });
 
 describe('saved table layouts',()=>{
+ it('resolves explicit local/shared scope, write target and effective layout',()=>{
+   const shared={widths:{a:200}}, personal={widths:{a:320}};
+   expect(resolveLayoutScope(undefined,false)).toBe('shared');
+   expect(resolveLayoutScope(undefined,true)).toBe('local');
+   expect(resolveLayoutScope('shared',true)).toBe('shared');
+   expect(resolveLayoutScope('local',false)).toBe('local');
+   expect(layoutWriteTarget('shared',true)).toBe('shared');
+   expect(layoutWriteTarget('shared',false)).toBe('local');
+   expect(layoutWriteTarget('local',true)).toBe('local');
+   expect(resolveViewLayout(shared,personal,'shared',true)).toEqual(shared);
+   expect(resolveViewLayout(shared,personal,'local',true)).toEqual(personal);
+   expect(resolveViewLayout(shared,personal,'shared',false)).toEqual(personal);
+   expect(resolveViewLayout(shared,undefined,'local',false)).toEqual(shared);
+   expect(resolveViewLayout(undefined,undefined,'shared',true)).toEqual({});
+ });
  it('preserves width, wrapping, heights, ordering and Community engine through shared validation',()=>{const d=newDatabase();d.views[0]!.layout={engine:'community',widths:{[d.properties[0]!.id]:340},wrap:true,rowHeights:{record:120},density:'tall',order:d.properties.map(p=>p.id),pinned:[d.properties[0]!.id]};expect(parseDatabase(serializeDatabase(d)).views[0]?.layout).toEqual(d.views[0]?.layout);});
  for(const layout of [{widths:{a:99}},{widths:{a:601}},{widths:{a:'120'}},{rowHeights:{r:-1}},{rowHeights:{r:1201}},{wrap:'yes'},{density:'huge'},{engine:'enterprise'},{order:['x','x']},{pinned:[2]}])it('rejects malformed layout '+JSON.stringify(layout),()=>{const d=newDatabase();d.views[0]!.layout=layout as never;expect(()=>parseDatabase(serializeDatabase(d))).toThrow(/layout/);});
 });
