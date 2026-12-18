@@ -6688,6 +6688,7 @@ exports.isComponentFilePath = exports.isComponentInstancePath = exports.isCompon
 exports.parseComponentFile = parseComponentFile;
 exports.createLibraryComponent = createLibraryComponent;
 exports.publishLibraryComponent = publishLibraryComponent;
+exports.rollbackLibraryComponent = rollbackLibraryComponent;
 exports.newComponentInstance = newComponentInstance;
 exports.resolveComponentInstance = resolveComponentInstance;
 exports.componentRegistry = componentRegistry;
@@ -6847,6 +6848,22 @@ function publishLibraryComponent(current, draft) {
         ].slice(0, 5),
     };
     return parseComponentFile(JSON.stringify(next));
+}
+function rollbackLibraryComponent(current, targetVersion) {
+    if (!Number.isInteger(targetVersion) || targetVersion < 1)
+        throw Error('Rollback target version is unavailable.');
+    if (targetVersion === current.version)
+        throw Error('Component is already at version ' + targetVersion + '.');
+    const selected = current.previous.find((v) => v.version === targetVersion);
+    if (!selected)
+        throw Error('Rollback target version is unavailable.');
+    return publishLibraryComponent(current, {
+        name: current.name,
+        source: selected.source,
+        properties: selected.properties,
+        fallback: current.fallback,
+        disabled: current.disabled,
+    });
 }
 function newComponentInstance(id, definition) {
     return parseComponentFile(JSON.stringify({
