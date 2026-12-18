@@ -497,6 +497,40 @@
                 + Summary
               </button>
             </fieldset>
+            <fieldset data-section="group-subtotals">
+              <legend>Group subtotals</legend>
+              <small>Computed per group of this view's Group property over the records visible in the view, and shown on board columns. Count is the group's record count; other aggregates use numeric values only.</small>
+              @for (r of current.groupSubtotals ?? []; track r.id; let i = $index) {
+                <div class="rule">
+                  <select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Group subtotal property"
+                    [ngModel]="r.property"
+                    (change)="groupSubtotalRule(i, 'property', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (p of database.properties; track p.id) {
+                      <option [value]="p.id">{{ p.name }}</option>
+                    }</select
+                  ><select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Group subtotal aggregate"
+                    [ngModel]="r.aggregate"
+                    (change)="groupSubtotalRule(i, 'aggregate', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (a of summaryAggregates; track a) {
+                      <option [value]="a">{{ a }}</option>
+                    }</select
+                  ><button type="button" (click)="removeGroupSubtotal(i)" [disabled]="blocked()">
+                    Remove group subtotal
+                  </button>
+                </div>
+              }
+              <button type="button" (click)="addGroupSubtotal()" [disabled]="blocked()">
+                + Group subtotal
+              </button>
+            </fieldset>
             <fieldset>
               <legend>Record templates</legend>
               @for (t of database.templates; track t.id) {
@@ -626,7 +660,11 @@
                   <span class="group-pill" [attr.data-tone]="statusTone(g.name)"
                     ><i></i>{{ g.name || 'No value' }}</span
                   ><small>{{ g.rows.length }}</small
-                  ><button
+                  >@for (s of groupSubtotalsFor(g.name); track s.id) {
+                    <small aria-label="Group subtotal"
+                      >{{ summaryName(s.property) }} {{ s.aggregate }}: {{ summaryText(s.value) }}</small
+                    >
+                  }<button
                     type="button"
                     [attr.aria-label]="'New record in ' + g.name"
                     [disabled]="blocked()"

@@ -15,6 +15,7 @@ import {
   resolveFormat,
   serializeDatabase,
   viewSummaries,
+  viewGroupSubtotals,
   visibleRows,
   type DbFilterGroup,
   type DbFormatRule,
@@ -308,6 +309,79 @@ describe('configurable view summaries', () => {
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
     db.views[0]!.summaries = Array.from({ length: 51 }, (_, i) => sumRule({ id: 's' + i }));
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
+  });
+});
+
+describe('group subtotals', () => {
+  const subRule = (patch: Record<string, unknown> = {}) =>
+    ({ id: 'sum', property: 'price', aggregate: 'sum', ...patch }) as DbSummary;
+  function threeRows() {
+    const s = setup();
+    const statusId = s.db.properties.find((p) => p.name === 'Status')!.id;
+    const other = newRow(s.db);
+    other.values['price'] = 5;
+    other.values['qty'] = 2;
+    other.values[statusId] = 'Done';
+    const third = newRow(s.db);
+    third.values['price'] = 8;
+    third.values['qty'] = 1;
+    s.db.rows.push(other, third);
+    const evaluate = databaseEvaluator(() => s.db);
+    const cellFor = (r: typeof s.row, id: string) => evaluate('db', s.db, r, id);
+    return { ...s, other, third, statusId, cellFor, rows: [s.row, other, third] };
+  }
+  it('roundtrips saved group subtotals through shared validation', () => {
+    const { db } = setup();
+    db.views[0]!.groupSubtotals = [subRule(), subRule({ id: 'c', aggregate: 'count' })];
+    expect(parseDatabase(serializeDatabase(db)).views[0]?.groupSubtotals).toEqual(
+      db.views[0]!.groupSubtotals,
+    );
+  });
+  it('groups visible rows in first-seen order and subtotals each group', () => {
+    const { db, rows, statusId, cellFor } = threeRows();
+    const view = db.views[0]!;
+    view.groupSubtotals = [
+      subRule({ id: 'c', aggregate: 'count' }),
+      subRule(),
+      subRule({ id: 'avg', aggregate: 'average' }),
+    ];
+    const out = viewGroupSubtotals(view, rows, cellFor, (r) =>
+      String(cellFor(r, statusId).value),
+    );
+    expect(
+      out.map((g) => [g.key, g.count, g.summaries.map((x) => [x.id, x.value])]),
+    ).toEqual([
+      ['Not started', 2, [['c', 2], ['sum', 20], ['avg', 10]]],
+      ['Done', 1, [['c', 1], ['sum', 5], ['avg', 5]]],
+    ]);
+    // Caller passes the visible set: a filtered subset subtotals only that subset.
+    expect(
+      viewGroupSubtotals(view, [rows[0]!], cellFor, (r) => String(cellFor(r, statusId).value)).map(
+        (g) => g.key,
+      ),
+    ).toEqual(['Not started']);
+  });
+  it('returns no groups when no subtotals are configured', () => {
+    const { db, rows, cellFor } = threeRows();
+    expect(viewGroupSubtotals(db.views[0]!, rows, cellFor, () => 'All')).toEqual([]);
+    expect(viewGroupSubtotals(db.views[0]!, [], cellFor, () => 'All')).toEqual([]);
+  });
+  it.each([
+    ['bad aggregate', { aggregate: 'median' }],
+    ['empty id', { id: '' }],
+    ['empty property', { property: '' }],
+    ['non-string property', { property: 3 }],
+  ])('rejects a group subtotal with %s', (_label, patch) => {
+    const { db } = setup();
+    db.views[0]!.groupSubtotals = [subRule(patch)];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/subtotals/);
+  });
+  it('rejects duplicate subtotal ids and more than 10 subtotals', () => {
+    const { db } = setup();
+    db.views[0]!.groupSubtotals = [subRule(), subRule()];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/subtotals/);
+    db.views[0]!.groupSubtotals = Array.from({ length: 11 }, (_, i) => subRule({ id: 's' + i }));
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/subtotals/);
   });
 });
 
