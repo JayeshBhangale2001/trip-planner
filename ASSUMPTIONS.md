@@ -311,7 +311,7 @@ Canvas features:
 - Bridge messages are accepted only from the expected frame source, mirroring the containment probe. Malformed messages are ignored by the accept helper; direct validation throws.
 - A request binds a session and kind (`read`/`query`/`subscribe`/`action`) to an approved page or table reference (vault path or stable public id), with an optional stable row id. Unknown keys anywhere in the envelope, capability or payload are rejected.
 - `action` requests require a stored action id and an idempotency key so a lost response can be retried safely; other kinds must not carry them. Queries are bounded text, never URLs. Asset references are vault paths only — never remote URLs or embedded bytes — and payloads must be bounded JSON-compatible data with forbidden keys (`token`, storage, network and DOM-shaped names) rejected.
-- Validation only: server-side execution of bridge requests is not wired, custom JSX stays closed, and the corresponding MASTER item remains unchecked until execution is wired and verified.
+- Read execution is wired, the rest is not: `POST /api/components/bridge/read` executes `kind=read` only, re-validating the envelope and capability page/table references server-side (vault paths or stable public ids; page wins when both are present). Traversal/scheme refs, binary files and files over 1.5 MB are rejected, row-scoped reads are rejected rather than returning a whole document, and `query`/`subscribe`/`action` stay unwired. Custom JSX stays closed, and the corresponding MASTER item remains unchecked until the full read/query/subscription/action scope is wired and verified.
 
 ## Community grid selection (M8)
 
