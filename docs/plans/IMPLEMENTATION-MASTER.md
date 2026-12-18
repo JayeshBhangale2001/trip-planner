@@ -118,6 +118,8 @@ Foundation slice: the typed bridge message protocol (`component-bridge.ts`) vali
 
 Incremental catalog slice: `List` and `ListItem` extend the restricted catalog to 19 tags and render as `<ul>`/`<li>` in the trusted React renderer, with `ordered="true"` on List rendering `<ol>` (frontend catalog, renderer, synced MCP engine and backend catalog test updated together). This stays inside the restricted declarative parser — no arbitrary JSX, event handlers or scripts — so the M7 items below remain open.
 
+Incremental catalog slice: `Table`, `TableRow`, `TableCell` and `TableHeaderCell` extend the restricted catalog to 23 tags and render as `<table>`/`<tr>`/`<td>`/`<th scope="col">` in the trusted React renderer (frontend catalog, renderer, synced MCP engine, document capabilities and backend catalog test updated together). This stays inside the restricted declarative parser — no arbitrary JSX, event handlers or scripts — so the M7 items below remain open.
+
 - [x] Typed contextual read/query/subscription/action APIs bind to approved page/table/row IDs and server-validated capabilities. Assets are references, not repeatedly embedded bytes.
 - [ ] Expand JSX incrementally beyond the restricted parser only after containment is demonstrated. Bundle allowlisted dependencies; no arbitrary runtime package fetching or credentials in code. Keep a native declarative path for ordinary authors.
 - [ ] Registry supports manifests, prop schemas, versions, last-working versions, instance pins, disable/recovery, error boundaries, accessible sizing/focus and reusable templates. The same component can appear in pages, rich cells and dashboards.

@@ -50,6 +50,23 @@ it('renders an ordered List as a numbered list', () => {
   expect(html).toContain('One');
   expect(html).toContain('Two');
 });
+it('renders Table rows and cells as a semantic table with declared values', () => {
+  const html = renderToStaticMarkup(
+    ComponentRenderer({
+      source:
+        '<Table><TableRow><TableHeaderCell>Name</TableHeaderCell><TableHeaderCell>Plan</TableHeaderCell></TableRow><TableRow><TableCell><Value property="Title"/></TableCell><TableCell>Ready</TableCell></TableRow></Table>',
+      resolve: () => 'Trip',
+      assets: {},
+    }),
+  );
+  expect(html).toContain('<table');
+  expect(html.match(/<th[ >]/g)).toHaveLength(2);
+  expect(html).toContain('scope="col"');
+  expect(html.match(/<td[ >]/g)).toHaveLength(2);
+  expect(html).toContain('Name');
+  expect(html).toContain('Trip');
+  expect(html).toContain('Ready');
+});
 it('drops executable image URLs while keeping an accessible fallback', () => {
   const html = renderToStaticMarkup(
     ComponentRenderer({
