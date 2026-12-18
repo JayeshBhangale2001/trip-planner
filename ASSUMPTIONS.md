@@ -296,7 +296,7 @@ Canvas features:
 
 ## Built-in component catalog (M7)
 
-- The catalog is the 11 restricted tags. Unknown tags, event handlers, and script blocks stay rejected.
+- The catalog is the 19 restricted tags, including `List`/`ListItem` for a simple bulleted list (`<List>` renders as `<ul>`, `<ListItem>` as `<li>`). Unknown tags, event handlers, and script blocks stay rejected.
 - A capability bridge for custom JSX would need a separate logic worker, a checked message channel, no parent DOM, token, storage, or network, a kill switch, and stale-session rejection. The containment iframe does not provide that, so custom JSX stays closed.
 - Button `action` is an id. Rendering the catalog or a button does not execute the action.
 

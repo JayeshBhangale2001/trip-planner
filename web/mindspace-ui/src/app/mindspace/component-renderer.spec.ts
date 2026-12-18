@@ -21,6 +21,20 @@ it('renders declared values in button labels without invoking the action or navi
   expect(run).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
 });
+it('renders List and ListItem as a semantic list with declared values', () => {
+  const html = renderToStaticMarkup(
+    ComponentRenderer({
+      source:
+        '<List><ListItem>First item</ListItem><ListItem><Value property="Title"/></ListItem></List>',
+      resolve: () => 'Trip',
+      assets: {},
+    }),
+  );
+  expect(html).toContain('<ul');
+  expect(html.match(/<li[ >]/g)).toHaveLength(2);
+  expect(html).toContain('First item');
+  expect(html).toContain('Trip');
+});
 it('drops executable image URLs while keeping an accessible fallback', () => {
   const html = renderToStaticMarkup(
     ComponentRenderer({

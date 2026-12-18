@@ -138,6 +138,23 @@ export function ComponentRenderer(p: {
         return h(Alert, { key: index }, children);
       case 'Skeleton':
         return h(Skeleton, { key: index });
+      case 'List':
+        return h(
+          'ul',
+          {
+            key: index,
+            style: {
+              margin: 0,
+              paddingLeft: '1.25rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            },
+          },
+          children,
+        );
+      case 'ListItem':
+        return h('li', { key: index, style: { overflowWrap: 'anywhere' } }, children);
       case 'Card': {
         const structured = node.children?.some(
           (child) => child.tag === 'CardHeader' || child.tag === 'CardContent',
