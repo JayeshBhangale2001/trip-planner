@@ -219,6 +219,24 @@ export function publishLibraryComponent(
   };
   return parseComponentFile(JSON.stringify(next)) as LibraryComponent;
 }
+export function rollbackLibraryComponent(
+  current: LibraryComponent,
+  targetVersion: number,
+): LibraryComponent {
+  if (!Number.isInteger(targetVersion) || targetVersion < 1)
+    throw Error('Rollback target version is unavailable.');
+  if (targetVersion === current.version)
+    throw Error('Component is already at version ' + targetVersion + '.');
+  const selected = current.previous.find((v) => v.version === targetVersion);
+  if (!selected) throw Error('Rollback target version is unavailable.');
+  return publishLibraryComponent(current, {
+    name: current.name,
+    source: selected.source,
+    properties: selected.properties,
+    fallback: current.fallback,
+    disabled: current.disabled,
+  });
+}
 export function newComponentInstance(id: string, definition: string): ComponentInstance {
   return parseComponentFile(
     JSON.stringify({

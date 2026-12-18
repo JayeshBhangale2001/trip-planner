@@ -6,6 +6,7 @@ import {
   parseComponentFile,
   publishLibraryComponent,
   resolveComponentInstance,
+  rollbackLibraryComponent,
 } from './component-library';
 import { newDocument, parseDocument, serializeDocument } from './connected-document';
 import { renderMarkdown } from './markdown';
@@ -51,6 +52,56 @@ describe('component library contract', () => {
       d = publishLibraryComponent(d, { ...d, source: `<Text>${n}</Text>` });
     expect(d.previous).toHaveLength(5);
     expect(() => resolveComponentInstance(d, i)).toThrow(/Pinned version/);
+  });
+  it('rolls back to a retained version as a new reversible publication', () => {
+    const d0 = original();
+    const pinned = newComponentInstance('pinned', d0.id);
+    pinned.componentVersion = 1;
+    const unpinned = newComponentInstance('follow', d0.id);
+    let d = publishLibraryComponent(d0, {
+      ...d0,
+      name: 'Second',
+      source: '<Text>Second</Text>',
+      properties: [],
+    });
+    d = publishLibraryComponent(d, {
+      ...d,
+      name: 'Third',
+      source: '<Text>Third</Text>',
+      properties: [],
+    });
+    expect(d.version).toBe(3);
+    const rolled = rollbackLibraryComponent(d, 1);
+    expect(rolled.version).toBe(4);
+    expect(rolled.source).toBe(d0.source);
+    expect(rolled.properties).toEqual(d0.properties);
+    expect(rolled.name).toBe('Third');
+    expect(rolled.fallback).toBe(d.fallback);
+    expect(rolled.disabled).toBe(d.disabled);
+    expect(rolled.previous[0]).toEqual(
+      expect.objectContaining({ version: 3, source: '<Text>Third</Text>' }),
+    );
+    expect(rolled.previous.map((v) => v.version)).toContain(1);
+    expect(resolveComponentInstance(rolled, unpinned).source).toBe(d0.source);
+    expect(resolveComponentInstance(rolled, unpinned).values['Value']).toBe(0);
+    expect(resolveComponentInstance(rolled, pinned).source).toBe(d0.source);
+    const restored = rollbackLibraryComponent(rolled, 3);
+    expect(restored.version).toBe(5);
+    expect(restored.source).toBe('<Text>Third</Text>');
+    expect(resolveComponentInstance(restored, unpinned).source).toBe('<Text>Third</Text>');
+    expect(resolveComponentInstance(restored, pinned).source).toBe(d0.source);
+  });
+  it('rejects rollback to the current or an unavailable version', () => {
+    const d = publishLibraryComponent(original(), {
+      ...original(),
+      source: '<Text>New</Text>',
+      properties: [],
+    });
+    expect(() => rollbackLibraryComponent(d, d.version)).toThrow(/already/);
+    expect(() => rollbackLibraryComponent(d, 999)).toThrow(/unavailable/);
+    expect(() => rollbackLibraryComponent(d, 0)).toThrow(/unavailable/);
+    expect(() => rollbackLibraryComponent(d, 1.5)).toThrow(/unavailable/);
+    expect(() => rollbackLibraryComponent(original(), 1)).toThrow(/already/);
   });
   it('resolves identity after definition moves and rejects duplicate identities', () => {
     const d = original(),
