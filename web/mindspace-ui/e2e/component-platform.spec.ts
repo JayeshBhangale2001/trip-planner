@@ -13,8 +13,13 @@ import {
   runDocumentAction,
   serializeDocument,
 } from '../src/app/mindspace/lib/connected-document';
+import {
+  newDatabase,
+  newRow,
+  serializeDatabase,
+} from '../src/app/mindspace/lib/database';
 
-async function setup(page: Page, mobile: boolean, viewer = false) {
+async function setup(page: Page, mobile: boolean, viewer = false, richCell = false) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const definition = createLibraryComponent('counter', 'Counter card', 'action');
   const counter = newDocument('Counter');
@@ -57,6 +62,33 @@ async function setup(page: Page, mobile: boolean, viewer = false) {
     ['Overview.md', '# Progress\n\n![[Counter.component-instance.json]]'],
     ['Board.canvas', board],
   ]);
+  if (richCell) {
+    definition.presentation = {
+      sizing: 'compact',
+      minHeight: 96,
+      focusable: true,
+      accessibleLabel: 'Rich cell counter',
+    };
+    files.set('Card.component.json', JSON.stringify(definition));
+    instance.context = 'Record pages/row-one-notes.mindpage.json';
+    files.set('Counter.component-instance.json', JSON.stringify(instance));
+    const recordPage = newDocument('Alpha notes');
+    recordPage.properties = { Count: 5 };
+    recordPage.blocks = [
+      { id: 'widget', type: 'component', instancePath: 'Counter.component-instance.json' },
+    ];
+    const richDatabase = newDatabase('Rich cells');
+    richDatabase.properties.push({ id: 'notes', name: 'Notes', type: 'document' });
+    const richRow = newRow(richDatabase);
+    richRow.values[richDatabase.properties[0]!.id] = 'Alpha';
+    richRow.values['notes'] = 'Record pages/row-one-notes.mindpage.json';
+    richDatabase.rows.push(richRow);
+    files.set(
+      'Record pages/row-one-notes.mindpage.json',
+      serializeDocument(recordPage),
+    );
+    files.set('Rich.database.json', serializeDatabase(richDatabase));
+  }
   const revisions = new Map([...files.keys()].map((p) => [p, 1]));
   let cursor = 1,
     pending: object[] = [],
@@ -272,6 +304,24 @@ for (const mobile of [false, true]) {
     await expect(component.locator('output')).toHaveText('3');
     expect(f.files.get('Overview.md')).toBe('# Progress\n\n![[Counter.component-instance.json]]');
     expect(f.writes).toEqual(['Counter.mindpage.json']);
+  });
+  test(`library component presentation in a rich cell ${mobile ? 'phone' : 'desktop'}`, async ({
+    page,
+  }) => {
+    const f = await setup(page, mobile, false, true);
+    await f.open('Rich.database.json');
+    await page.getByRole('button', { name: 'Open Notes', exact: true }).click();
+    const component = page
+      .getByRole('dialog', { name: 'Edit record' })
+      .locator('app-component-file');
+    await expect(component.getByTestId('component-renderer')).toBeVisible({ timeout: 15000 });
+    await expect(component.locator('output')).toHaveText('5');
+    const surface = component.locator('[data-component-sizing="compact"]');
+    await expect(surface).toBeVisible();
+    await expect(surface).toHaveAttribute('role', 'region');
+    await expect(surface).toHaveAttribute('aria-label', 'Rich cell counter');
+    await expect(surface).toHaveAttribute('tabindex', '0');
+    expect(f.writes).toEqual([]);
   });
   test(`disabled or broken definitions recover without rewriting hosts ${mobile ? 'phone' : 'desktop'}`, async ({
     page,
