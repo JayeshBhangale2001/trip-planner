@@ -45,6 +45,7 @@ import { type MindActivation } from './lib/mindmap';
 import { searchDocuments } from './lib/search';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
+import { buildVaultRoute, normalizeOpenRequest } from './lib/shell-contracts';
 import { PlatformService } from './platform.service';
 import { parseThemeChoice, resolveTheme, type ResolvedTheme, type ThemeChoice } from './lib/theme';
 import { DEFAULT_VAULT } from './vault-api';
@@ -991,7 +992,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     void this.router.navigate(commands, { queryParams: { view } });
   }
 
-  protected previewGraphNote(request: GraphOpenRequest): void {
+  protected previewGraphNote(graphRequest: GraphOpenRequest): void {
+    const request = normalizeOpenRequest(graphRequest);
     if (request.newTab) this.openPath(request.path);
     else this.mapPreview.set({ path: request.path });
   }
@@ -1002,7 +1004,8 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     this.drawer.set(false);
     this.sourceMode.set(false);
     this.editing.set(edit);
-    void this.router.navigate(['/v', this.vault.name(), ...path.split('/')], { queryParams: { ...(edit ? { edit: '1' } : {}), ...(heading ? { heading } : {}) } });
+    const route = buildVaultRoute(this.vault.name(), path, { edit, heading });
+    void this.router.navigate(route.commands, { queryParams: route.queryParams });
   }
 
   protected followLink(event: { path?: string; target?: string; heading?: string }): void {

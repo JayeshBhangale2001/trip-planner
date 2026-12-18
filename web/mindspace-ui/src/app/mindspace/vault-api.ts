@@ -181,7 +181,7 @@ export class VaultApi {
     return body.imported ?? 0;
   }
 
-  async session(): Promise<{ name: string; isAdmin: boolean }> {
+  async session(): Promise<{ name: string; isAdmin: boolean; account?: boolean; accountId?: string | null }> {
     return this.json('/api/session');
   }
 

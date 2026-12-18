@@ -41,6 +41,7 @@ import { PropertiesComponent } from './properties.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
 import { migrateBrowserStorage, storageKeys } from './lib/storage';
+import { buildVaultRoute, normalizeOpenRequest } from './lib/shell-contracts';
 import { VaultService } from './vault.service';
 import { VaultSwitcherComponent } from './vault-switcher.component';
 import { listShellApps, type ShellApp } from './lib/shell-apps';
@@ -1217,7 +1218,8 @@ export class WorkspaceComponent {
     const currentVault = this.route.snapshot.paramMap.get('vault');
     const currentFile = this.route.snapshot.paramMap.get('file') ?? '';
     if (currentVault === this.vault.name() && currentFile === path && (this.route.snapshot.queryParamMap.get('heading') ?? undefined) === heading) return;
-    void this.router.navigate(['/v', this.vault.name(), ...path.split('/').filter(Boolean)], {queryParams:heading ? {heading} : {}, replaceUrl});
+    const route = buildVaultRoute(this.vault.name(), path, { heading });
+    void this.router.navigate(route.commands, {queryParams:route.queryParams, replaceUrl});
   }
 
   protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {
@@ -1368,8 +1370,8 @@ export class WorkspaceComponent {
     this.remember();
   }
 
-  protected openGraphNote(graphPaneId: string, request: GraphOpenRequest): void {
-    const { path, newTab } = request;
+  protected openGraphNote(graphPaneId: string, graphRequest: GraphOpenRequest): void {
+    const { path, newTab } = normalizeOpenRequest(graphRequest);
     if (!this.vault.filePaths().includes(path)) return;
     const panes = this.panes();
     const adjacent = panes.find((pane) => pane.id !== graphPaneId);
