@@ -1,5 +1,16 @@
 import { Surface } from './ui/surface';
-import { Card, Badge, Button, Separator } from './ui/primitives';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Alert,
+  Skeleton,
+  Badge,
+  Button,
+  Separator,
+} from './ui/primitives';
 import * as React from 'react';
 import {
   parseComponentTemplate,
@@ -38,12 +49,27 @@ export function ComponentRenderer(p: {
     const text = node.tag === 'Button' ? label(node.children ?? []) : '';
     switch (node.tag) {
       case 'Button': {
+        const appearance = {
+          variant: a['variant'] as React.ComponentProps<typeof Button>['variant'],
+          size: a['size'] as React.ComponentProps<typeof Button>['size'],
+        };
         const action = p.action?.(a['action'] ?? '', a['label'] || text, index);
         if (React.isValidElement(action) && action.type === 'button')
-          return h(Button, { key: index, asChild: true }, action);
+          return h(Button, { key: index, asChild: true, ...appearance }, action);
+        if (React.isValidElement(action) && action.type === Button)
+          return React.cloneElement(
+            action as React.ReactElement<React.ComponentProps<typeof Button>>,
+            Object.fromEntries(
+              Object.entries(appearance).filter(([, value]) => value !== undefined),
+            ),
+          );
         return (
           action ??
-          h(Button, { key: index, disabled: true }, a['label'] || text || 'Action unavailable')
+          h(
+            Button,
+            { key: index, disabled: true, ...appearance },
+            a['label'] || text || 'Action unavailable',
+          )
         );
       }
       case 'Value':
@@ -100,16 +126,32 @@ export function ComponentRenderer(p: {
           },
           children,
         );
-      case 'Card':
+      case 'CardHeader':
+        return h(CardHeader, { key: index }, children);
+      case 'CardTitle':
+        return h(CardTitle, { key: index }, children);
+      case 'CardDescription':
+        return h(CardDescription, { key: index }, children);
+      case 'CardContent':
+        return h(CardContent, { key: index }, children);
+      case 'Alert':
+        return h(Alert, { key: index }, children);
+      case 'Skeleton':
+        return h(Skeleton, { key: index });
+      case 'Card': {
+        const structured = node.children?.some(
+          (child) => child.tag === 'CardHeader' || child.tag === 'CardContent',
+        );
         return h(
           Card,
           {
             key: index,
-            className: 'component-card ms-stack',
-            style: { padding: 'var(--ms-space)' },
+            className: 'component-card' + (structured ? '' : ' ms-stack'),
+            style: structured ? undefined : { padding: 'var(--ms-space)' },
           },
           children,
         );
+      }
       default:
         return h(
           'div',

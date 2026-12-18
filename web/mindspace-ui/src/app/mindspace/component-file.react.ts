@@ -1,4 +1,5 @@
 import { exportFile } from './lib/file-export';
+import { JsxAuthoring } from './jsx-authoring.react';
 import * as React from 'react';
 import { ComponentRenderer } from './component-renderer.react';
 import {
@@ -301,6 +302,7 @@ export function ComponentFileSurface(p: ComponentSurfaceProps) {
                     change({ ...file, source: e.target.value }),
                 }),
               ),
+              h(JsxAuthoring, { source: file.source, disabled: p.busy || !p.writable, properties: file.properties.map(property => property.name), actions: p.actions, change: (source: string) => change({ ...file, source }) }),
               field(
                 'Property schema',
                 h('textarea', {

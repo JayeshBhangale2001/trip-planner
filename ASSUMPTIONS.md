@@ -545,6 +545,12 @@ The owner now explicitly requested “Merge all prs and implement remaining work
 - Density is a device/browser preference; compact mode does not shrink mobile control heights. Vault/app theme overrides retain precedence.
 - Gallery examples are explicitly illustrative and cannot access vault services. Do not present the gallery as a completed live app redesign or an enabled custom React runtime.
 
+## Registered JSX catalogue — 2026-12-02
+
+- Expand trusted declarative JSX additively with structured card parts, alerts/skeletons and enum-validated button variants/sizes. Keep arbitrary JS/imports/events closed until the separate sandbox runtime.
+- The catalogue and visual-edit helper are shared with the MCP data engine. A read-only preparation tool does not read a vault, write, publish or execute actions; normal revision-checked publication is still required.
+- Visual editing changes one opening tag and preserves surrounding source. A value containing both literal quote styles must be edited as child text; failed visual edits preserve the source. Inserted examples use explicit placeholders until the owner chooses their bindings/assets/actions.
+
 ## Fitness Pal plan (2026-12-06)
 
 These are the recommended defaults for [docs/plans/FITNESS-PAL.md](docs/plans/FITNESS-PAL.md). This note does not build the app.

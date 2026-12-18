@@ -48,7 +48,7 @@ A definition is referenced by its stable `id`, so moving its file does not break
 }
 ```
 
-The built-ins are Card, Heading, Text, Badge, Button, Image, Stack, Columns, Value, Divider and Link. `prop("Name")` and `<Value property="Name"/>` read typed values. The library host exposes declared properties only. Source cannot import modules, register event code, access the DOM/token or execute JavaScript. Internal links open through workspace navigation; supported literal image URLs/vault assets use the asset resolver.
+The 17 built-ins are Card, Heading, Text, Badge, Button, Image, Stack, Columns, Value, Divider, Link, CardHeader, CardTitle, CardDescription, CardContent, Alert and Skeleton. Button supports validated `variant` (default, secondary, outline, ghost, destructive, link) and `size` (default, sm, lg). `prop("Name")` and `<Value property="Name"/>` read typed values. The library host exposes declared properties only. Source cannot import modules, register event code, access the DOM/token or execute JavaScript. Internal links open through workspace navigation; supported literal image URLs/vault assets use the asset resolver.
 
 Properties currently support text, number and checkbox values with matching typed defaults. Rename/type changes may invalidate unpinned instances; they show a hint and keep their settings. Pin an available old version or update settings explicitly. Visual schema authoring, richer input types and schema-evolution diagnostics are queued in the next slice.
 
@@ -96,4 +96,12 @@ A native-page embed supplies its own page as a default context when the instance
 
 Use `run_document_action` for explicit actions, and existing file/command tools for move, export, recoverable trash and restore. Component metadata does not grant access beyond the authenticated account/vault.
 
-The web/APK uses `GET /api/components`, `POST /api/components/write`, and `POST /api/components/action`. The action endpoint delegates to the existing native action implementation. The catalog now exposes 103 tools; UI/MCP share the generated pure TypeScript engine.
+The web/APK uses `GET /api/components`, `POST /api/components/write`, and `POST /api/components/action`. The action endpoint delegates to the existing native action implementation. The catalog now exposes 131 tools; UI/MCP share the generated pure TypeScript engine.
+
+## Visual JSX properties and shared catalogue
+
+The studio's **Component palette and visual properties** panel inserts examples from the same catalogue used by MCP. Select a JSX element to change its supported properties, including button variant/size, badge tone, links, images, declared property names and context action IDs. Only the selected opening tag changes; children, formula text and surrounding source remain intact. Raw invalid JSX stays in the draft and disables visual editing until corrected. Insertion/editing never executes an action or publishes automatically.
+
+`inspect_component_catalog` now returns `choices` and insertion `example` metadata from the shared TypeScript engine rather than a second handwritten C# list. Existing property schemas and the declarative runtime remain supported.
+
+`prepare_component_template_edit(source, element, property, value?)` is read-only. `element` is the zero-based opening-tag order; `value: null` removes an attribute. It returns `{source}` after using the same bounded parser and edit helper as the studio. Read the component, replace its source in the definition, then publish through `write_component_file` with the expected revision. No imports, event code, arbitrary CSS or full React JavaScript are enabled by this tool.

@@ -14,7 +14,23 @@ public sealed class ComponentCatalogTests
         Assert.Contains("\"capabilityBridge\":\"closed\"", json);
         foreach (var tag in new[] { "Card", "Heading", "Text", "Badge", "Button", "Image", "Stack", "Columns", "Value", "Divider", "Link" })
             Assert.Contains(tag, json);
+        Assert.Contains("\"variant\"", json);
+        Assert.Contains("\"choices\"", json);
+        Assert.Contains("CardContent", json);
         Assert.DoesNotContain("\"tag\":\"Script\"", json);
-        Assert.Equal(11, ComponentCatalogTools.Catalog.Length);
+        Assert.Equal(17, ComponentCatalogTools.Catalog.GetArrayLength());
+    }
+
+    [Fact]
+    public void Visual_edits_and_mcp_share_the_same_bounded_template_contract()
+    {
+        var tool = new ComponentCatalogTools();
+        const string source = "<Card><Button action=\"save\">Save</Button></Card>";
+        var edited = tool.PrepareEdit(source, 1, "variant", "outline").GetProperty("source").GetString()!;
+        Assert.Contains("variant=\"outline\"", edited);
+        Assert.Equal(source, tool.PrepareEdit(edited, 1, "variant").GetProperty("source").GetString());
+        Assert.ThrowsAny<Exception>(() => tool.PrepareEdit(source, 1, "onClick", "steal()"));
+        Assert.ThrowsAny<Exception>(() => tool.PrepareEdit(source, 1, "variant", "unsupported"));
+        Assert.ThrowsAny<Exception>(() => tool.PrepareEdit(source, -1, "variant", "outline"));
     }
 }
