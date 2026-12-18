@@ -1,7 +1,26 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { newDocument, serializeDocument } from '../src/app/mindspace/lib/connected-document';
 import { newDatabase, newRow, serializeDatabase } from '../src/app/mindspace/lib/database';
 import { mkdirSync } from 'node:fs';
+async function activateGridCell(root: Locator, label: string, rowId?: string) {
+  // Scope every retry to the intended row: once a preview mounts its editor
+  // it leaves the DOM, so an unscoped ".first()" preview locator would
+  // re-resolve to the next row's preview and silently edit that row instead.
+  const row = rowId ? root.locator(`tbody tr[data-row-id="${rowId}"]`) : root;
+  const preview = row.locator(`.cell-preview[aria-label="${label}"]`).first();
+  const active = row.locator('[data-active-cell]');
+  await expect
+    .poll(
+      async () => {
+        if ((await active.count()) === 0)
+          await preview.click({ timeout: 5000 }).catch(() => undefined);
+        return active.count();
+      },
+      { timeout: 20000 },
+    )
+    .toBe(1);
+  return active.first();
+}
 async function setup(page: Page, mobile: boolean) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   const db = newDatabase('Places');
@@ -248,7 +267,8 @@ for (const mobile of [false, true]) {
     await page.getByTestId('file-mode-edit').click();
     const view = page.getByTestId('database-view');
     f.failDatabase(true);
-    const cost = view.getByRole('spinbutton', { name: 'Cost', exact: true }).first();
+    const editor = await activateGridCell(view, 'Cost', f.north);
+    const cost = editor.getByRole('spinbutton', { name: 'Cost', exact: true });
     await cost.fill('333');
     await cost.press('Tab');
     await expect(view.getByRole('alert')).toContainText('draft');
@@ -256,14 +276,14 @@ for (const mobile of [false, true]) {
     await expect(view.locator('tbody tr')).toHaveCount(1);
     await expect(view.getByRole('alert')).toContainText('draft');
     await page.getByRole('listbox', { name: 'Regions', exact: true }).selectOption([]);
-    await expect(view.getByRole('spinbutton', { name: 'Cost', exact: true }).first()).toHaveValue(
-      '333',
-    );
+    await expect(view.locator('.cell-text', { hasText: '333' }).first()).toBeVisible();
     f.failDatabase(false);
     await view.getByRole('button', { name: 'Retry save', exact: true }).click();
     await expect
       .poll(() => JSON.parse(f.files.get('Places.database.json')!).rows[0].values.cost)
       .toBe(333);
+    const retained = await activateGridCell(view, 'Cost', f.north);
+    await expect(retained.getByRole('spinbutton', { name: 'Cost', exact: true })).toHaveValue('333');
   });
   test(`conditional authoring and invalid filters are recoverable ${mobile ? 'phone' : 'desktop'}`, async ({
     page,

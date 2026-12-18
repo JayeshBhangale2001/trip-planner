@@ -253,14 +253,20 @@ for (const mobile of [false, true]) {
   test(`rich record page and database button ${mobile ? 'phone' : 'desktop'}`, async ({ page }) => {
     const a = await setup(page, mobile);
     await a.open('Places.database.json');
+    await page.locator('tbody .cell-preview', { hasText: 'Apply cost' }).first().click();
     await page
-      .locator('tbody app-database-button')
+      .locator('app-database-button')
       .getByRole('button', { name: 'Apply cost', exact: true })
       .first()
       .click();
     await expect
       .poll(() => JSON.parse(a.files.get('Places.database.json')!).rows[0].values.cost)
       .toBe(222);
+    await page
+      .getByRole('dialog', { name: 'Edit record' })
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Edit record' })).toBeHidden();
     await page.getByTestId('file-mode-edit').click();
     await page.getByRole('button', { name: '+ Add page content', exact: true }).first().click();
     await expect

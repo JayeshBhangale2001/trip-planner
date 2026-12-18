@@ -29,7 +29,10 @@ button {
   justify-content: center;
 }
 button:hover:not(:disabled),
-summary:hover {
+summary:hover,
+.upload:hover,
+td input:hover,
+td:focus-within {
   background: var(--hover);
 }
 :disabled {
@@ -134,7 +137,8 @@ header,
   flex-wrap: nowrap;
   flex-shrink: 0;
 }
-.db-toolbar > button:not(.db-new) {
+.db-toolbar > button:not(.db-new),
+td > button {
   border: 0;
   color: var(--muted);
 }
@@ -158,7 +162,8 @@ header,
   width: 130px;
   font-size: 12px;
 }
-.db-more {
+.db-more,
+.db-controls > details {
   position: relative;
 }
 summary {
@@ -203,9 +208,6 @@ summary::-webkit-details-marker {
   position: relative;
   cursor: pointer;
 }
-.upload:hover {
-  background: var(--hover);
-}
 .upload input {
   position: absolute;
   inset: 0;
@@ -234,9 +236,6 @@ summary::-webkit-details-marker {
   border: 0;
   min-height: 28px;
   padding: 4px 6px;
-}
-.db-controls > details {
-  position: relative;
 }
 .view-settings {
   position: absolute;
@@ -300,10 +299,13 @@ fieldset label {
   overflow-wrap: anywhere;
 }
 .db-table-scroll {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: min(70vh, 640px);
   border: 0;
-  overscroll-behavior-x: contain;
 }
+.table-spacer td { padding:0; border:0; line-height:0; font-size:0; }
+[data-active-cell] { display:block; }
+.cell-check { font-size:16px; }
 table {
   width: 100%;
   border-collapse: collapse;
@@ -340,10 +342,6 @@ th button {
   color: inherit;
   min-height: 34px;
 }
-td > button {
-  border: 0;
-  color: var(--muted);
-}
 td input,
 td select {
   border: 0;
@@ -351,10 +349,6 @@ td select {
   background: transparent;
   padding: 6px 9px;
   min-height: 34px;
-}
-td input:hover,
-td:focus-within {
-  background: var(--hover);
 }
 td input:focus {
   outline: 2px solid var(--accent);
@@ -442,8 +436,8 @@ tfoot td {
 .layout-table textarea { field-sizing:content; resize:vertical; border:0; border-radius:0; background:transparent; color:var(--ink); padding:8px 9px; min-height:44px; }
 .layout-table.no-wrap .cell-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .layout-table.no-wrap th button { white-space:nowrap; overflow:hidden; }
-.layout-table[data-density=compact] td > output,.layout-table[data-density=compact] textarea { min-height:32px; padding-top:4px; padding-bottom:4px; }
-.layout-table[data-density=tall] td > output,.layout-table[data-density=tall] textarea { min-height:64px; padding-top:16px; }
+.layout-table[data-density=compact] td > output,.layout-table[data-density=compact] textarea,.layout-table[data-density=compact] .cell-text { min-height:32px; padding-top:4px; padding-bottom:4px; }
+.layout-table[data-density=tall] td > output,.layout-table[data-density=tall] textarea,.layout-table[data-density=tall] .cell-text { min-height:64px; padding-top:16px; }
 .column-resizer{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;z-index:4}
 .column-resizer:hover,.column-resizer:focus{background:var(--accent);outline:none}
 .layout-table .pinned-column { position:sticky; z-index:2; background:var(--stage); box-shadow:1px 0 var(--line); }
@@ -458,5 +452,3 @@ tfoot td {
 .database-form input,.database-form select,.database-form button { min-height:44px; }
 
 .layout-table .cell-text {display:block;padding:8px 9px;}
-.layout-table[data-density=compact] .cell-text{min-height:32px;padding-top:4px;padding-bottom:4px;}
-.layout-table[data-density=tall] .cell-text{min-height:64px;padding-top:16px;}

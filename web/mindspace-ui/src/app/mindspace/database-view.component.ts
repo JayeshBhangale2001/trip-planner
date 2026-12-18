@@ -71,6 +71,14 @@ import { formula, formatFormula, inspectFormula, FORMULA_FUNCTIONS, type Formula
 import { takeColumnFocus } from './lib/formula-diagnostics';
 import { dirname, joinPath, isImagePath } from './lib/paths';
 import { moveRowSelection, selectionText } from './lib/row-selection';
+import {
+  activeCellKey,
+  buildRowPrefix,
+  capPreviewLabels,
+  isActiveCell as isActiveCellKey,
+  scrollTopForIndex,
+  tableWindow,
+} from './lib/table-window';
 
 @Component({
   selector: 'app-database-view',
@@ -101,6 +109,11 @@ export class DatabaseViewComponent {
   protected readonly bulkIds = computed(() => { const visible = new Set(this.rows().map(r => r.id)); return (this.gridEngine() === 'community' ? this.communityMarked() : this.marked()).filter(id => visible.has(id)); });
   protected readonly markAnchor = signal('');
   protected readonly copyStatus = signal('');
+  /** The one grid cell (row + property) hosting an inline editor, if any. */
+  protected readonly activeCell = signal('');
+  /** A cell activation requested while editing was transiently blocked; opens when the block clears. */
+  protected readonly pendingCell = signal<{ rowId: string; propertyId: string } | null>(null);
+  protected readonly tableScroll = signal({ top: 0, height: 640 });
   private readonly communityGrid = viewChild(AgDatabaseGridComponent);
   protected readonly propertyId = signal<string | null>(null);
   protected readonly deleting = signal(false);
@@ -381,6 +394,9 @@ export class DatabaseViewComponent {
       this.error.set('');
       this.invalid.set(false);
       if (changed) {
+        this.activeCell.set('');
+        this.pendingCell.set(null);
+        this.tableScroll.set({ top: 0, height: 640 });
         this.selectedId.set('');
         this.marked.set([]); this.communityMarked.set([]);
         this.propertyId.set(null);
@@ -394,6 +410,22 @@ export class DatabaseViewComponent {
         this.invalid.set(true);
         this.error.set((e as Error).message);
       }
+    });
+    effect(() => {
+      const pending = this.pendingCell();
+      if (!pending) return;
+      const blocked = this.blocked();
+      const db = this.db();
+      const row = db?.rows.find((r) => r.id === pending.rowId);
+      const property = db?.properties.find((q) => q.id === pending.propertyId);
+      if (!row || !property || calculated(property)) {
+        this.pendingCell.set(null);
+        return;
+      }
+      if (blocked) return;
+      this.pendingCell.set(null);
+      this.activeCell.set(activeCellKey(row.id, property.id));
+      this.focusActiveCell();
     });
   }
   protected cell(row: DbRow, property: string) {
@@ -540,6 +572,7 @@ export class DatabaseViewComponent {
     }
   }
   protected async reload(): Promise<void> {
+    this.pendingCell.set(null);
     this.vault.discardDraft(this.path());
     this.retry.set(false);
     this.lastSource = '';
@@ -559,8 +592,8 @@ export class DatabaseViewComponent {
         db.name = value;
       });
   }
-  protected setCell(row: DbRow, p: DbProperty, event: Event): void {
-    if (calculated(p)) return;
+  protected setCell(row: DbRow, p: DbProperty, event: Event): boolean {
+    if (calculated(p)) return false;
     try {
       let value: FormulaValue =
         p.type === 'checkbox'
@@ -574,8 +607,10 @@ export class DatabaseViewComponent {
         r.values[p.id] = value;
         r.updated = new Date().toISOString();
       });
+      return true;
     } catch (e) {
       this.error.set((e as Error).message);
+      return false;
     }
   }
   protected async addRow(group?: string): Promise<void> {
@@ -718,6 +753,144 @@ export class DatabaseViewComponent {
   }
   protected readonly gridEngine = computed(() => this.layout().engine ?? (this.rows().length > 500 ? 'community' : 'table'));
   protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
+  protected readonly tablePrefix = computed(() => {
+    const layout = this.layout();
+    const base = layout.density === 'compact' ? 32 : layout.density === 'tall' ? 64 : 44;
+    return buildRowPrefix(this.rows().map((r) => layout.rowHeights?.[r.id] ?? base));
+  });
+  protected readonly tableWindowState = computed(() =>
+    tableWindow({
+      prefix: this.tablePrefix(),
+      scrollTop: this.tableScroll().top,
+      viewportHeight: this.tableScroll().height,
+      overscan: 12,
+    }),
+  );
+  protected readonly tableRows = computed(() => {
+    const w = this.tableWindowState();
+    return this.rows().slice(w.start, w.end);
+  });
+  protected onTableScroll(event: Event): void {
+    const el = event.currentTarget as HTMLElement;
+    this.tableScroll.set({ top: el.scrollTop, height: el.clientHeight || 640 });
+  }
+  @HostListener('window:resize') protected onTableResize(): void {
+    const el = this.host.nativeElement.querySelector<HTMLElement>('[data-testid="database-table"]');
+    if (el) this.tableScroll.set({ top: el.scrollTop, height: el.clientHeight || 640 });
+  }
+  protected isActiveCell(row: DbRow, p: DbProperty): boolean {
+    return isActiveCellKey(this.activeCell(), row.id, p.id);
+  }
+  protected activateCell(row: DbRow, p: DbProperty): void {
+    if (calculated(p)) return;
+    if (this.blocked()) {
+      // A click landing while a save, retry or bulk edit transiently blocks
+      // the grid must not be silently dropped: remember it and open the
+      // editor once the block clears (see the pendingCell effect).
+      this.pendingCell.set({ rowId: row.id, propertyId: p.id });
+      return;
+    }
+    this.pendingCell.set(null);
+    this.activeCell.set(activeCellKey(row.id, p.id));
+    this.focusActiveCell();
+  }
+  private focusActiveCell(): void {
+    setTimeout(() => {
+      const el = this.host.nativeElement.querySelector<HTMLElement>(
+        '[data-active-cell] input, [data-active-cell] textarea, [data-active-cell] select',
+      );
+      if (!el) return;
+      el.focus();
+      try {
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
+      } catch {}
+    }, 0);
+  }
+  private focusCellPreview(row: DbRow, p: DbProperty): void {
+    setTimeout(() => {
+      this.host.nativeElement
+        .querySelector<HTMLElement>('[data-cell-preview="' + CSS.escape(row.id + ':' + p.id) + '"]')
+        ?.focus();
+    }, 0);
+  }
+  protected commitCell(row: DbRow, p: DbProperty, event: Event): void {
+    if (this.setCell(row, p, event)) {
+      this.pendingCell.set(null);
+      this.activeCell.set('');
+      this.focusCellPreview(row, p);
+    }
+    // Rejected values keep the editor open with the typed text for fixing.
+  }
+  protected cancelActiveCell(row: DbRow, p: DbProperty): void {
+    this.pendingCell.set(null);
+    this.activeCell.set('');
+    this.focusCellPreview(row, p);
+  }
+  protected cellEditorKeys(row: DbRow, p: DbProperty, event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.cancelActiveCell(row, p);
+      return;
+    }
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      if (!this.setCell(row, p, event)) return;
+      this.pendingCell.set(null);
+      this.activeCell.set('');
+      const following = this.properties().slice(this.properties().findIndex((q) => q.id === p.id) + 1);
+      const editable = following.find(
+        (q) => !calculated(q) && !['document', 'button', 'relation', 'multi-select', 'checkbox'].includes(q.type),
+      );
+      if (editable && !this.blocked()) this.activateCell(row, editable);
+      else {
+        const preview = following.find((q) => ['document', 'button', 'relation', 'multi-select', 'checkbox'].includes(q.type) || !calculated(q));
+        if (preview) this.focusCellPreview(row, preview);
+        else this.focusCellPreview(row, p);
+      }
+      return;
+    }
+    if (event.key === 'Enter') {
+      const target = event.target as HTMLElement;
+      if (target.tagName === 'TEXTAREA') return;
+      event.preventDefault();
+      this.commitCell(row, p, event);
+    }
+  }
+  protected toggleCellCheckbox(row: DbRow, p: DbProperty): void {
+    if (this.blocked() || calculated(p)) return;
+    const next = row.values[p.id] !== true;
+    try {
+      validateCellValue(p, next);
+      void this.change((db) => {
+        const r = db.rows.find((r) => r.id === row.id);
+        if (r) {
+          r.values[p.id] = next;
+          r.updated = new Date().toISOString();
+        }
+      });
+    } catch (e) {
+      this.error.set((e as Error).message);
+    }
+  }
+  protected gridPreviewText(row: DbRow, p: DbProperty): string {
+    if (p.type === 'relation') {
+      const labels = this.relationSelection(row, p).map((item) => item.label);
+      return labels.length ? capPreviewLabels(labels) : 'Empty';
+    }
+    if (p.type === 'multi-select') {
+      const values = Array.isArray(row.values[p.id]) ? (row.values[p.id] as unknown[]).map(String) : [];
+      return values.length ? capPreviewLabels(values) : 'Empty';
+    }
+    return this.display(row, p);
+  }
+  protected ensureTableRowVisible(index: number): void {
+    const current = this.tableScroll();
+    const top = scrollTopForIndex(this.tablePrefix(), index, current.height, current.top);
+    if (top === current.top) return;
+    this.tableScroll.set({ top, height: current.height });
+    const el = this.host.nativeElement.querySelector<HTMLElement>('[data-testid="database-table"]');
+    if (el) el.scrollTop = top;
+  }
   protected readonly cellFormats = computed(() => {
     const out: Record<string, Record<string, DbResolvedFormat>> = {};
     for (const row of this.rows()) {
@@ -1169,12 +1342,19 @@ export class DatabaseViewComponent {
     this.markAnchor.set(next.anchor);
     this.copyStatus.set(next.ids.length + ' selected');
     const focusedId = event.shiftKey ? (event.key === 'ArrowDown' ? next.ids.at(-1) : next.ids[0]) : next.ids[0];
-    const row = this.rows().find((r) => r.id === focusedId);
+    const rowIndex = this.rows().findIndex((r) => r.id === focusedId);
+    const row = rowIndex >= 0 ? this.rows()[rowIndex] : undefined;
     if (row) {
-      const label = 'Open record ' + this.title(row);
-      const button = [...this.host.nativeElement.querySelectorAll<HTMLElement>('button[aria-label^="Open record "]')].find((b) => b.getAttribute('aria-label') === label);
-      button?.scrollIntoView({ block: 'nearest' });
-      button?.focus();
+      this.ensureTableRowVisible(rowIndex);
+      const focusButton = (): boolean => {
+        const label = 'Open record ' + this.title(row);
+        const button = [...this.host.nativeElement.querySelectorAll<HTMLElement>('button[aria-label^="Open record "]')].find((b) => b.getAttribute('aria-label') === label);
+        if (!button) return false;
+        button.scrollIntoView({ block: 'nearest' });
+        button.focus();
+        return true;
+      };
+      if (!focusButton()) setTimeout(focusButton, 0);
     }
   }
   protected async copySelected(): Promise<void> {

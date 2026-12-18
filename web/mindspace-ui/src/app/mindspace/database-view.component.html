@@ -574,7 +574,7 @@
           @if (gridEngine() === 'community') {
             <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [cellFormats]="cellFormats()" [rowFormats]="rowFormats()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
-          <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)">
+          <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)" (scroll)="onTableScroll($event)">
             <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
               <colgroup><col style="width:88px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
@@ -591,8 +591,11 @@
                 </tr>
               </thead>
               <tbody>
-                @for (row of rows(); track row.id) {
-                  <tr [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)" [attr.data-format-tone-row]="rowFormat(row)?.tone ?? null" [style.background]="rowFormatVar(row)" [style.font-weight]="rowFormatWeight(row)">
+                @if (tableWindowState().topSpacer > 0) {
+                  <tr class="table-spacer" aria-hidden="true"><td [colSpan]="properties().length + 1" [style.height.px]="tableWindowState().topSpacer"></td></tr>
+                }
+                @for (row of tableRows(); track row.id) {
+                  <tr [attr.data-row-id]="row.id" [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)" [attr.data-format-tone-row]="rowFormat(row)?.tone ?? null" [style.background]="rowFormatVar(row)" [style.font-weight]="rowFormatWeight(row)">
                     <td>
                       <input type="checkbox" class="row-select" style="width:36px;height:36px" [checked]="marked().includes(row.id)" [attr.aria-label]="'Select record ' + title(row)" (change)="setMarked(row.id, $any($event.target).checked)" />
                       <button
@@ -605,24 +608,51 @@
                     </td>
                     @for (p of properties(); track p.id) {
                       <td [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
-                        @if (p.type === 'multi-select' || p.type === 'relation') {
-                          <button
-                            type="button"
-                            class="cell-preview"
-                            [attr.aria-label]="'Edit ' + p.name"
-                            (click)="openRow(row.id)"
-                          >
-                            <span class="value-pill">{{ display(row, p) || 'Empty' }}</span>
-                          </button>
+                        @if (isActiveCell(row, p)) {
+                          <span data-active-cell>
+                            @if (p.type === 'select' || p.type === 'status') {
+                              <select class="status-value" [attr.data-tone]="statusTone(display(row, p))" [ngModelOptions]="{ standalone: true }" [attr.aria-label]="p.name" [ngModel]="row.values[p.id] || ''" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)" [disabled]="blocked()"><option value="">None</option>@for (option of p.options || []; track option) {<option [value]="option">{{ option }}</option>}</select>
+                            } @else if (p.type === 'text' || p.type === 'title') {
+                              <textarea [attr.rows]="p.editor === 'multiline' ? 3 : 1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)"></textarea>
+                            } @else {
+                              <input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [attr.step]="p.type === 'number' ? 'any' : null" [value]="format(row.values[p.id] ?? null)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)" [disabled]="blocked()" />
+                            }
+                          </span>
+                        } @else if (p.type === 'button') {
+                          <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="'Open record ' + title(row)" (click)="openRow(row.id)">{{ p.action?.label || p.name }}</button>
+                        } @else if (p.type === 'document') {
+                          @if (format(row.values[p.id] ?? null); as documentPath) {
+                            <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" (click)="openRow(row.id)">Open {{p.name}}</button>
+                          } @else { <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [disabled]="blocked()" (click)="createRichCell(row,p)">+ Add page content</button> }
+                        } @else if (computedProperty(p)) {
+                          @if (cell(row, p.id).error; as message) {
+                            <output class="cell-error" [title]="message">⚠ {{ message }}</output>
+                          } @else {
+                            <output>{{ display(row, p) }}</output>
+                          }
+                        } @else if (p.type === 'checkbox') {
+                          <button type="button" class="cell-preview cell-check" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="p.name" [disabled]="blocked()" (click)="toggleCellCheckbox(row, p)">{{ row.values[p.id] === true ? '☑' : '☐' }}</button>
+                        } @else if (p.type === 'relation' || p.type === 'multi-select') {
+                          <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="'Edit ' + p.name" (click)="openRow(row.id)"><span class="value-pill">{{ gridPreviewText(row, p) }}</span></button>
+                        } @else if ((p.type === 'url' || p.type === 'email' || p.type === 'phone') && blocked()) {
+                          <a class="cell-link" [href]="cellHref(row,p)" target="_blank" rel="noopener noreferrer">{{display(row,p)}}</a>
+                        } @else if (blocked()) {
+                          <span class="cell-text">{{ display(row, p) }}</span>
                         } @else {
-                          <ng-container
-                            [ngTemplateOutlet]="cellEditor"
-                            [ngTemplateOutletContext]="{ $implicit: row, property: p }"
-                          />
+                          <button type="button" class="cell-preview cell-edit-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="p.name" (click)="activateCell(row, p)">
+                            @if (p.type === 'select' || p.type === 'status') {
+                              <span class="value-pill" [attr.data-tone]="statusTone(display(row, p))">{{ display(row, p) || 'Empty' }}</span>
+                            } @else {
+                              <span class="cell-text">{{ display(row, p) }}</span>
+                            }
+                          </button>
                         }
                       </td>
                     }
                   </tr>
+                }
+                @if (tableWindowState().bottomSpacer > 0) {
+                  <tr class="table-spacer" aria-hidden="true"><td [colSpan]="properties().length + 1" [style.height.px]="tableWindowState().bottomSpacer"></td></tr>
                 }
               </tbody>
               <tfoot>
