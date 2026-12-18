@@ -87,7 +87,7 @@ Tax included: {{= round(prop("Total") * 1.18, 2) }}
 
 ## Limits and verification
 
-The editor and responsive views are shared by web and Capacitor, including wide WebViews that use the mobile shell. Databases are kept in memory with the existing vault snapshot; this is designed for personal vaults, not very large/virtualized datasets. Whole-file optimistic revision checks protect writes; conflict resolution is manual. Workspaces must save or resolve drafts before switching, and local folder history distinguishes folders with the same name.
+The editor and responsive views are shared by web and Capacitor, including wide WebViews that use the mobile shell. Databases are kept in memory with the existing vault snapshot. Both grid engines virtualize rows: the Community grid virtualizes its own rows, and the document table mounts only a bounded window of preview rows (editors are created on demand in the active cell, rich document/button/relation content mounts in the record detail), which keeps the mounted DOM bounded at 10,000 rows in browser tests (100,000-row window/selection math is unit-tested; a full 100k browser render is not claimed). Spacer heights use per-row/density estimates, so wrapped rows can make the scrollbar approximate. Whole-file optimistic revision checks protect writes; conflict resolution is manual. Workspaces must save or resolve drafts before switching, and local folder history distinguishes folders with the same name.
 
 No collaboration, public permissions, automations, forms, Notion API/importer, linked external data sources, or complete Notion product parity is claimed. Native interaction checks still require a real Android device or suitable emulator; browser simulations and a compiled APK are not device verification.
 
