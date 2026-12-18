@@ -122,7 +122,7 @@ public sealed class ComponentBridgeTests
     [InlineData("query")]
     [InlineData("subscribe")]
     [InlineData("action")]
-    public async Task Unwired_kinds_are_rejected(string kind)
+    public async Task Non_read_kinds_are_rejected_by_the_read_endpoint(string kind)
     {
         await using var t = await TestVault.Open();
         var service = new ComponentBridgeService(t.Vault);
@@ -348,6 +348,84 @@ public sealed class ComponentBridgeTests
         await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "subscribe", tableId: "Trip.database.json", query: "mountain")));
         await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "action", tableId: "Trip.database.json", query: "mountain", actionId: "log", idempotencyKey: "action-1")));
     }
+
+    [Fact]
+    public async Task Page_subscription_returns_revision_identity_and_tracks_updates()
+    {
+        await using var t = await TestVault.Open();
+        var service = new ComponentBridgeService(t.Vault);
+        var written = await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "hello", null, null, true, default);
+
+        var result = await service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome"));
+
+        Assert.Equal("req-1", result.Id);
+        Assert.Equal("session-123", result.SessionId);
+        Assert.Equal("subscribe", result.Kind);
+        Assert.Equal("Notes/Welcome.md", result.Path);
+        Assert.Equal(written.Revision, result.Revision);
+        Assert.Equal("sub:session-123:Notes/Welcome.md:*", result.SubscriptionId);
+        Assert.Null(result.RowId);
+
+        var updated = await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "changed", null, written.Revision, false, default);
+        var again = await service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", id: "req-2"));
+
+        Assert.Equal(result.SubscriptionId, again.SubscriptionId);
+        Assert.Equal(updated.Revision, again.Revision);
+        Assert.NotEqual(result.Revision, again.Revision);
+    }
+
+    [Fact]
+    public async Task Table_subscription_resolves_by_path_and_public_id()
+    {
+        await using var t = await TestVault.Open();
+        var service = new ComponentBridgeService(t.Vault);
+        var written = await t.Vault.WriteTextAsync(null, "Trip.database.json", JsonSerializer.Serialize(TripDefinition()), null, null, true, default);
+
+        var byPath = await service.SubscribeAsync(Request(kind: "subscribe", tableId: "Trip.database.json"));
+
+        Assert.Equal("Trip.database.json", byPath.Path);
+        Assert.Equal(written.Revision, byPath.Revision);
+        Assert.False(string.IsNullOrWhiteSpace(written.PublicId));
+
+        var byId = await service.SubscribeAsync(Request(kind: "subscribe", tableId: written.PublicId, id: "req-2"));
+
+        Assert.Equal("Trip.database.json", byId.Path);
+        Assert.Equal(byPath.SubscriptionId, byId.SubscriptionId);
+    }
+
+    [Fact]
+    public async Task Row_subscription_requires_an_existing_table_row()
+    {
+        await using var t = await TestVault.Open();
+        var service = new ComponentBridgeService(t.Vault);
+        await t.Vault.WriteTextAsync(null, "Trip.database.json", JsonSerializer.Serialize(TripDefinition()), null, null, true, default);
+        await t.Vault.WriteTextAsync(null, "Data/People.json", "{\"rows\":[]}", null, null, true, default);
+        await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "hello", null, null, true, default);
+
+        var ok = await service.SubscribeAsync(Request(kind: "subscribe", tableId: "Trip.database.json", rowId: "r2"));
+
+        Assert.Equal("r2", ok.RowId);
+        Assert.Equal("sub:session-123:Trip.database.json:r2", ok.SubscriptionId);
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", tableId: "Trip.database.json", rowId: "missing")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", tableId: "Trip.database.json", rowId: "r2")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", tableId: "Data/People.json", rowId: "r1")));
+    }
+
+    [Fact]
+    public async Task Subscription_rejects_wrong_kinds_extra_fields_and_unsafe_refs()
+    {
+        await using var t = await TestVault.Open();
+        var service = new ComponentBridgeService(t.Vault);
+        await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "hello", null, null, true, default);
+
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "read", pageId: "Notes/Welcome")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "query", pageId: "Notes/Welcome", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "action", pageId: "Notes/Welcome", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", assetRefs: new[] { "Notes/Welcome.md" })));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "Notes/Welcome", payload: JsonSerializer.SerializeToElement(new { text = "hi" }))));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", pageId: "../secret.md")));
+        await Assert.ThrowsAsync<VaultException>(() => service.SubscribeAsync(Request(kind: "subscribe", tableId: "https://example.com/Trip.database.json")));
+    }
 }
-
-
