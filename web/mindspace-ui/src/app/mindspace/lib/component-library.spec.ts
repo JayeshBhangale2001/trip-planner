@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  componentManifest,
+  componentManifests,
   componentRegistry,
   createLibraryComponent,
   lastWorkingVersion,
@@ -9,6 +11,7 @@ import {
   publishLibraryComponent,
   repairComponentInstance,
   resolveComponentInstance,
+  parseComponentManifest,
   rollbackLibraryComponent,
   unpinComponentInstance,
 } from './component-library';
@@ -193,6 +196,73 @@ describe('component library contract', () => {
     const orphan = newComponentInstance('orphan', slim.id);
     orphan.props['Missing'] = 1;
     expect(() => repairComponentInstance(orphan, slim)).toThrow(/No working/);
+  });
+  it('derives a manifest with prop schemas, versions and last-working version', () => {
+    const d0 = original();
+    const m1 = componentManifest(d0);
+    expect(m1).toEqual({
+      schemaVersion: 1,
+      kind: 'mindspace-component-manifest',
+      id: 'metric',
+      name: 'Metric',
+      runtime: 'declarative-react-1',
+      version: 1,
+      disabled: false,
+      fallback: 'Component unavailable',
+      properties: d0.properties,
+      versions: [1],
+      lastWorkingVersion: 1,
+      sourceLength: d0.source.length,
+    });
+    const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
+    const m = componentManifest(d);
+    expect(m.version).toBe(2);
+    expect(m.versions).toEqual([2, 1]);
+    expect(m.lastWorkingVersion).toBe(2);
+    expect(m.properties).toEqual([]);
+    expect(parseComponentManifest(JSON.stringify(m))).toEqual(m);
+    m.properties.push({ name: 'Extra', type: 'text', default: 'x' });
+    expect(d.properties).toEqual([]);
+    expect(componentManifest({ ...d, disabled: true }).disabled).toBe(true);
+  });
+  it('rejects malformed manifests instead of trusting them at import', () => {
+    const good = componentManifest(original());
+    const bad: unknown[] = [
+      { ...good, kind: 'other' },
+      { ...good, name: '' },
+      { ...good, version: 0 },
+      { ...good, versions: [2, 1] },
+      { ...good, versions: [1, 1] },
+      { ...good, versions: [1, 2] },
+      { ...good, versions: [] },
+      { ...good, lastWorkingVersion: 9 },
+      { ...good, properties: [{ name: 'X', type: 'number', default: 'x' }] },
+      {
+        ...good,
+        properties: [
+          { name: 'X', type: 'text', default: 'a' },
+          { name: 'X', type: 'text', default: 'b' },
+        ],
+      },
+      { ...good, sourceLength: -1 },
+    ];
+    for (const value of bad)
+      expect(() => parseComponentManifest(JSON.stringify(value))).toThrow(/manifest/);
+    expect(() => parseComponentManifest('{')).toThrow(/manifest/);
+  });
+  it('lists registry manifests with paths and keeps malformed files as errors', () => {
+    const d = original();
+    const other = createLibraryComponent('alpha', 'Alpha');
+    const listed = componentManifests({
+      'Widgets/Metric.component.json': JSON.stringify(d),
+      'Widgets/Alpha.component.json': JSON.stringify(other),
+      'Widgets/Broken.component.json': '{',
+    });
+    expect(listed.manifests.map((m) => m.id)).toEqual(['alpha', 'metric']);
+    expect(listed.manifests[1]!.path).toBe('Widgets/Metric.component.json');
+    expect(listed.errors).toHaveLength(1);
+    expect(listed.errors[0]!.path).toBe('Widgets/Broken.component.json');
+    expect(listed.manifests.every((m) => parseComponentManifest(JSON.stringify(m)))).toBe(true);
   });
   it('resolves identity after definition moves and rejects duplicate identities', () => {
     const d = original(),
