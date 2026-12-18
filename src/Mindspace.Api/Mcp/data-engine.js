@@ -7962,6 +7962,8 @@ exports.resolveFormat = resolveFormat;
 exports.viewSummaries = viewSummaries;
 exports.viewGroupSubtotals = viewGroupSubtotals;
 exports.visibleRows = visibleRows;
+exports.validateCellValue = validateCellValue;
+exports.validateDatabaseRow = validateDatabaseRow;
 exports.parseCell = parseCell;
 exports.csvExport = csvExport;
 exports.parseCsv = parseCsv;
@@ -8062,6 +8064,18 @@ function parseDatabase(source) {
         (p.options !== undefined &&
             (!Array.isArray(p.options) || p.options.some((o) => typeof o !== 'string')))))
         throw Error('Invalid property definition.');
+    if (db.properties.some((p) => (p.required !== undefined &&
+        (typeof p.required !== 'boolean' ||
+            ['formula', 'rollup', 'created', 'updated', 'id', 'document', 'button'].includes(p.type))) ||
+        (p.editor !== undefined &&
+            (p.type !== 'text' || !['singleline', 'multiline'].includes(p.editor))) ||
+        (p.maxLength !== undefined &&
+            (!['text', 'title'].includes(p.type) ||
+                typeof p.maxLength !== 'number' ||
+                !Number.isInteger(p.maxLength) ||
+                p.maxLength < 1 ||
+                p.maxLength > 10000))))
+        throw Error('Invalid property validation rules.');
     if (db.properties.some(p => p.action !== undefined && (!p.action || typeof p.action.page !== 'string' || !p.action.page.endsWith('.mindpage.json') || !safeVaultPath(p.action.page) || typeof p.action.id !== 'string' || !p.action.id || p.action.label !== undefined && typeof p.action.label !== 'string')))
         throw Error('Invalid button configuration.');
     if (db.properties.some((p, i) => db.properties.findIndex((t) => t.name === p.name) !== i))
@@ -8397,27 +8411,57 @@ function visibleRows(db, view, cell) {
         return 0;
     });
 }
+function validateCellValue(p, value) {
+    if (['formula', 'rollup', 'created', 'updated', 'id'].includes(p.type))
+        return;
+    if (p.type === 'checkbox') {
+        if (p.required && value !== true)
+            throw Error(p.name + ' is required');
+        return;
+    }
+    const empty = value === null ||
+        value === undefined ||
+        (typeof value === 'string' && !value.trim()) ||
+        (Array.isArray(value) && !value.length);
+    if (p.required && empty)
+        throw Error(p.name + ' is required');
+    if (p.maxLength !== undefined && typeof value === 'string' && value.length > p.maxLength)
+        throw Error(p.name + ' must be at most ' + p.maxLength + ' characters');
+}
+function validateDatabaseRow(db, row) {
+    for (const p of db.properties) {
+        if ((0, exports.calculated)(p))
+            continue;
+        validateCellValue(p.type === 'title' ? { ...p, required: true } : p, row.values[p.id] ?? null);
+    }
+}
 function parseCell(p, text) {
+    let value;
     if (p.type === 'number') {
         if (!text.trim())
-            return null;
-        const n = Number(text);
-        if (!Number.isFinite(n))
-            throw Error('Enter a valid number');
-        return n;
+            value = null;
+        else {
+            const n = Number(text);
+            if (!Number.isFinite(n))
+                throw Error('Enter a valid number');
+            value = n;
+        }
     }
-    if (p.type === 'checkbox')
-        return /^(true|yes|1)$/i.test(text);
-    if (p.type === 'date' &&
+    else if (p.type === 'checkbox')
+        value = /^(true|yes|1)$/i.test(text);
+    else if (p.type === 'date' &&
         text &&
         (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(text) || !Number.isFinite(Date.parse(text))))
         throw Error('Use an ISO date (YYYY-MM-DD)');
-    if (['multi-select', 'files', 'relation'].includes(p.type))
-        return text
+    else if (['multi-select', 'files', 'relation'].includes(p.type))
+        value = text
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean);
-    return text;
+    else
+        value = text;
+    validateCellValue(p, value);
+    return value;
 }
 function csvExport(db, cell, rows = db.rows) {
     const quote = (v, protect = true) => '"' + (protect && /^[=+\-@\t\r]/.test(v) ? "'" + v : v).replaceAll('"', '""') + '"';

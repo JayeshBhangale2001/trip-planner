@@ -44,6 +44,8 @@ import {
   SUMMARY_AGGREGATES,
   viewSummaries,
   viewGroupSubtotals,
+  validateCellValue,
+  validateDatabaseRow,
   uid,
   VIEW_TYPES,
   visibleRows,
@@ -140,7 +142,7 @@ export class DatabaseViewComponent {
   protected readonly formStatus = signal('');
   protected readonly formProperties = computed(() => this.properties().filter(p=>!calculated(p)&&!['button','document'].includes(p.type)));
   protected setForm(id:string,value:string):void{this.formValues.update(all=>({...all,[id]:value}));}
-  protected async submitForm(event:Event):Promise<void>{event.preventDefault();if(!this.vault.writable()||this.saving()||this.retry())return;const db=this.db();if(!db)return;try{const row=newRow(db);for(const p of this.formProperties())row.values[p.id]=parseCell(p,this.formValues()[p.id]??'');const title=db.properties.find(p=>p.type==='title')!;if(!formatFormula(row.values[title.id]??null).trim())throw Error('A record name is required.');const next=structuredClone(db);next.rows.push(row);parseDatabase(serializeDatabase(next));const source=serializeDatabase(next);this.saving.set(true);await this.vault.writeText(this.path(),source,'database-form');if(this.vault.text(this.path())!==source)throw Error('Could not submit. Your inputs are retained.');this.db.set(next);this.lastSource=source;this.formValues.set({});this.formStatus.set('Record created');}catch(e){this.formStatus.set((e as Error).message);}finally{this.saving.set(false);}}
+  protected async submitForm(event:Event):Promise<void>{event.preventDefault();if(!this.vault.writable()||this.saving()||this.retry())return;const db=this.db();if(!db)return;try{const row=newRow(db);for(const p of this.formProperties())row.values[p.id]=parseCell(p,this.formValues()[p.id]??'');const title=db.properties.find(p=>p.type==='title')!;if(!formatFormula(row.values[title.id]??null).trim())throw Error('A record name is required.');validateDatabaseRow(db,row);const next=structuredClone(db);next.rows.push(row);parseDatabase(serializeDatabase(next));const source=serializeDatabase(next);this.saving.set(true);await this.vault.writeText(this.path(),source,'database-form');if(this.vault.text(this.path())!==source)throw Error('Could not submit. Your inputs are retained.');this.db.set(next);this.lastSource=source;this.formValues.set({});this.formStatus.set('Record created');}catch(e){this.formStatus.set((e as Error).message);}finally{this.saving.set(false);}}
   protected readonly month = signal(new Date().toISOString().slice(0, 7));
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
@@ -550,6 +552,7 @@ export class DatabaseViewComponent {
           : p.type === 'relation' || p.type === 'multi-select'
             ? [...(event.target as HTMLSelectElement).selectedOptions].map((o) => o.value)
             : parseCell(p, this.text(event));
+      validateCellValue(p, value);
       void this.change((db) => {
         const r = db.rows.find((r) => r.id === row.id)!;
         r.values[p.id] = value;
@@ -966,11 +969,17 @@ export class DatabaseViewComponent {
       if (!name) throw Error('A property name is required');
       if (db.properties.some((p) => p.name === name && p.id !== id))
         throw Error('Property names must be unique');
+      const propertyTypeValue = existing?.type ?? (data.get('type') as PropertyType);
+      const requiredApplies = !['formula','rollup','created','updated','id','document','button','title'].includes(propertyTypeValue);
+      const maxLengthRaw = String(data.get('maxLength') ?? '').trim();
       const p: DbProperty = {
         ...existing,
         id: id || uid(),
         name,
-        type: existing?.type ?? (data.get('type') as PropertyType),
+        required: requiredApplies && data.get('required') === 'on' ? true : undefined,
+        editor: propertyTypeValue === 'text' && data.get('editor') === 'multiline' ? 'multiline' : undefined,
+        maxLength: ['text', 'title'].includes(propertyTypeValue) && maxLengthRaw ? Number(maxLengthRaw) : undefined,
+        type: propertyTypeValue,
         contentFormat: (existing?.type ?? data.get('type')) === 'text' && data.get('contentFormat') === 'markdown' ? 'markdown' : undefined,
         options: String(data.get('options') ?? '')
           .split(',')

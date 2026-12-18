@@ -643,7 +643,8 @@
               <label>{{p.name}}
                 @if(p.type === 'select' || p.type === 'status'){<select [attr.aria-label]="p.name" [value]="formValues()[p.id] || ''" (change)="setForm(p.id,text($event))"><option value="">Choose…</option>@for(o of p.options || [];track o){<option [value]="o">{{o}}</option>}</select>}
                 @else if(p.type === 'checkbox'){<input type="checkbox" [attr.aria-label]="p.name" [checked]="formValues()[p.id] === 'true'" (change)="setForm(p.id,checked($event) ? 'true':'false')" />}
-                @else{<input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [required]="p.type === 'title'" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))" />}
+                @else if(p.type === 'text' && p.editor === 'multiline'){<textarea rows="3" [attr.aria-label]="p.name" [required]="!!p.required" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))"></textarea>}
+                @else{<input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [required]="p.type === 'title' || !!p.required" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))" />}
               </label>
             }<button type="submit" [disabled]="!vault.writable() || saving() || retry()">Create record</button><p role="status">{{formStatus()}}</p>
           </form>
@@ -885,6 +886,18 @@
               <option value="markdown" [selected]="property()?.contentFormat === 'markdown'">Markdown (rich app field)</option>
             </select></label>
           }
+          @if (propertyType() === 'text') {
+            <label>Editor<select name="editor" aria-label="Text editor" [disabled]="blocked()">
+              <option value="singleline" [selected]="property()?.editor !== 'multiline'">Single line</option>
+              <option value="multiline" [selected]="property()?.editor === 'multiline'">Multiline</option>
+            </select></label>
+          }
+          @if (['text', 'title'].includes(propertyType())) {
+            <label>Maximum length<input name="maxLength" type="number" min="1" max="10000" aria-label="Maximum length" [value]="property()?.maxLength ?? ''" [disabled]="blocked()" placeholder="No limit" /></label>
+          }
+          @if (!['formula', 'rollup', 'created', 'updated', 'id', 'document', 'button', 'title'].includes(propertyType())) {
+            <label><input type="checkbox" name="required" aria-label="Required" [checked]="!!property()?.required" [disabled]="blocked()" /> Required</label>
+          }
           @if (['select', 'status', 'multi-select'].includes(propertyType())) {
             <label
               >Options (comma separated)<input
@@ -1078,7 +1091,7 @@
     <a class="cell-link" [href]="cellHref(row,p)" target="_blank" rel="noopener noreferrer">{{display(row,p)}}</a>
   } @else if (p.type === 'text' || p.type === 'title') {
     @if (blocked()) { <span class="cell-text">{{display(row,p)}}</span> }
-    @else { <textarea rows="1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (change)="setCell(row,p,$event)"></textarea> }
+    @else { <textarea [attr.rows]="p.editor === 'multiline' ? 3 : 1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (change)="setCell(row,p,$event)"></textarea> }
   } @else {
     <input
       [attr.aria-label]="p.name"

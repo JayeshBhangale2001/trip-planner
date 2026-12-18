@@ -16,6 +16,8 @@ import {
   serializeDatabase,
   viewSummaries,
   viewGroupSubtotals,
+  validateCellValue,
+  validateDatabaseRow,
   visibleRows,
   type DbFilterGroup,
   type DbFormatRule,
@@ -464,5 +466,76 @@ describe('saved compound filter groups', () => {
       }),
     ];
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/filter groups/);
+  });
+});
+
+describe('required, max-length and multiline editor rules', () => {
+  it('roundtrips required, multiline editor and maxLength through shared validation', () => {
+    const { db } = setup();
+    db.properties.push({ id: 'notes', name: 'Notes', type: 'text', required: true, editor: 'multiline', maxLength: 280 });
+    db.properties.find((x) => x.id === 'price')!.required = true;
+    const parsed = parseDatabase(serializeDatabase(db));
+    expect(parsed.properties.find((x) => x.id === 'notes')).toMatchObject({ required: true, editor: 'multiline', maxLength: 280 });
+    expect(parsed.properties.find((x) => x.id === 'price')?.required).toBe(true);
+  });
+  it('keeps existing rows loadable when a required property is newly marked', () => {
+    const { db, row } = setup();
+    db.properties.push({ id: 'notes', name: 'Notes', type: 'text', required: true });
+    row.values['notes'] = '';
+    expect(() => parseDatabase(serializeDatabase(db))).not.toThrow();
+    expect(() => validateDatabaseRow(db, row)).toThrow(/Notes is required/);
+  });
+  it('enforces required and maxLength in parseCell for typed values', () => {
+    const { db } = setup();
+    const notes = { id: 'notes', name: 'Notes', type: 'text', required: true, editor: 'multiline', maxLength: 5 } as const;
+    db.properties.push({ ...notes });
+    expect(parseCell(notes, 'hello')).toBe('hello');
+    expect(() => parseCell(notes, '')).toThrow(/Notes is required/);
+    expect(() => parseCell(notes, '   ')).toThrow(/Notes is required/);
+    expect(() => parseCell(notes, 'hello!')).toThrow(/at most 5 characters/);
+    const price = db.properties.find((x) => x.id === 'price')!;
+    price.required = true;
+    expect(() => parseCell(price, '')).toThrow(/Price is required/);
+    expect(parseCell(price, '12')).toBe(12);
+  });
+  it('enforces required for checkbox, select-like and list values via validateCellValue', () => {
+    const flag = { id: 'f', name: 'Flag', type: 'checkbox', required: true } as const;
+    expect(() => validateCellValue(flag, false)).toThrow(/Flag is required/);
+    expect(() => validateCellValue(flag, true)).not.toThrow();
+    const tags = { id: 't', name: 'Tags', type: 'multi-select', required: true } as const;
+    expect(() => validateCellValue(tags, [])).toThrow(/Tags is required/);
+    expect(() => validateCellValue(tags, ['a'])).not.toThrow();
+    const status = { id: 's', name: 'Status', type: 'status', required: true } as const;
+    expect(() => validateCellValue(status, '')).toThrow(/Status is required/);
+  });
+  it('validateDatabaseRow always requires the title and ignores calculated properties', () => {
+    const { db, row } = setup();
+    row.values[db.properties[0]!.id] = '  ';
+    expect(() => validateDatabaseRow(db, row)).toThrow(/is required/);
+    row.values[db.properties[0]!.id] = 'Trip';
+    expect(() => validateDatabaseRow(db, row)).not.toThrow();
+  });
+  it.each([
+    ['non-boolean required', { required: 'yes' }],
+    ['required on a formula', { type: 'formula', required: true }],
+    ['multiline editor on a number', { type: 'number', editor: 'multiline' }],
+    ['multiline editor on the title', { editor: 'multiline' }],
+    ['unknown editor', { editor: 'rich' }],
+    ['maxLength on a number', { type: 'number', maxLength: 10 }],
+    ['zero maxLength', { maxLength: 0 }],
+    ['fractional maxLength', { maxLength: 2.5 }],
+    ['oversized maxLength', { maxLength: 10001 }],
+    ['string maxLength', { maxLength: '10' }],
+  ])('rejects a property rule with %s', (_label, patch) => {
+    const { db } = setup();
+    const kind = (patch as Record<string, unknown>)['type'];
+    const target =
+      kind === 'number'
+        ? db.properties.find((x) => x.id === 'price')!
+        : kind === 'formula'
+          ? db.properties.find((x) => x.id === 'total')!
+          : db.properties[0]!;
+    Object.assign(target, patch);
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/property validation rules/);
   });
 });
