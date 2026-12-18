@@ -298,7 +298,7 @@ interface TreeRow {
           } @else if (path(); as current) {
             <app-reminders [path]="current" /><app-automations [path]="current" />
             @if (!appPageFor(current)) {
-              <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
+              <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" />
             }
             @if (appPageFor(current) && !editing()) {
               <section class="page app-page-host" data-testid="app-page-host">
@@ -329,7 +329,6 @@ interface TreeRow {
                   <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" (click)="toggleBookmark()"><app-icon name="star" /></button>
                 </div>
                 @if (isMarkdownPath(current)) {
-                  <app-page-style [path]="current"><app-style-editor [path]="current" /></app-page-style>
                 }
                 <div class="meta-actions">
                   <button type="button" [disabled]="!editing() || !vault.writable()" (click)="iconSheet.set(true)">{{ meta().icon ? 'Icon' : 'Add icon' }}</button>
