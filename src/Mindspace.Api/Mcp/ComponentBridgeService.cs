@@ -28,6 +28,8 @@ public sealed record ComponentBridgeActionResult(string Id, string SessionId, st
 
 public sealed record ComponentBridgeQueryResult(string Id, string SessionId, string Kind, string Path, long Revision, string Query, string? ViewId, int Total, IReadOnlyList<JsonElement> Rows);
 
+public sealed record ComponentBridgeSubscribeResult(string Id, string SessionId, string Kind, string Path, long Revision, string SubscriptionId, string? RowId);
+
 public sealed class ComponentBridgeService(VaultService vaults)
 {
     public const string BridgeType = "mindspace-component-bridge";
@@ -49,7 +51,7 @@ public sealed class ComponentBridgeService(VaultService vaults)
         var (kind, sessionId, id) = ValidateEnvelope(request);
         if (!string.Equals(kind, "read", StringComparison.Ordinal))
         {
-            throw new VaultException($"Component bridge kind '{kind}' is not wired yet.");
+            throw new VaultException("Invalid component bridge request.");
         }
         if (request.ActionId is not null || request.IdempotencyKey is not null || request.Query is not null || request.AssetRefs is not null || request.Payload is not null)
         {
@@ -89,10 +91,6 @@ public sealed class ComponentBridgeService(VaultService vaults)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (kind, sessionId, id) = ValidateEnvelope(request);
-        if (kind is "query" or "subscribe")
-        {
-            throw new VaultException($"Component bridge kind '{kind}' is not wired yet.");
-        }
         if (!string.Equals(kind, "action", StringComparison.Ordinal))
         {
             throw new VaultException("Invalid component bridge request.");
@@ -182,10 +180,6 @@ public sealed class ComponentBridgeService(VaultService vaults)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (kind, sessionId, id) = ValidateEnvelope(request);
-        if (string.Equals(kind, "subscribe", StringComparison.Ordinal))
-        {
-            throw new VaultException($"Component bridge kind '{kind}' is not wired yet.");
-        }
         if (!string.Equals(kind, "query", StringComparison.Ordinal))
         {
             throw new VaultException("Invalid component bridge request.");
@@ -239,6 +233,64 @@ public sealed class ComponentBridgeService(VaultService vaults)
             : null;
         return new ComponentBridgeQueryResult(id, sessionId, "query", file.Path, file.Revision, query, viewId, matched.Count,
             matched.Take(MaxQueryResultRows).Select(row => row.Clone()).ToList());
+    }
+
+
+    public async Task<ComponentBridgeSubscribeResult> SubscribeAsync(ComponentBridgeReadRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (kind, sessionId, id) = ValidateEnvelope(request);
+        if (!string.Equals(kind, "subscribe", StringComparison.Ordinal))
+        {
+            throw new VaultException("Invalid component bridge request.");
+        }
+        if (request.ActionId is not null || request.IdempotencyKey is not null || request.Query is not null || request.AssetRefs is not null || request.Payload is not null)
+        {
+            throw new VaultException("Invalid component bridge request.");
+        }
+        var capability = request.Capability ?? throw new VaultException("Invalid component bridge capability.");
+        var pageRef = capability.PageId is null ? null : SafeRef(capability.PageId, "pageId");
+        var tableRef = capability.TableId is null ? null : SafeRef(capability.TableId, "tableId");
+        if (pageRef is null && tableRef is null)
+        {
+            throw new VaultException("Invalid component bridge capability.");
+        }
+        if (capability.RowId is not null && !IsSafeId(capability.RowId, IdPattern))
+        {
+            throw new VaultException("Invalid component bridge capability rowId.");
+        }
+        var selected = pageRef ?? tableRef!;
+        var path = await ResolveCapabilityPathAsync(selected, pageRef is not null, request.Vault, ct);
+        var file = await vaults.ReadAsync(request.Vault, path, ct);
+        if (file.Text is null)
+        {
+            throw new VaultException("Component bridge subscriptions return text documents only.");
+        }
+        if (capability.RowId is not null)
+        {
+            if (pageRef is not null || !path.EndsWith(".database.json", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new VaultException("Component bridge row subscriptions require a table capability.");
+            }
+            bool exists;
+            try
+            {
+                using var document = JsonDocument.Parse(file.Text);
+                exists = document.RootElement.TryGetProperty("rows", out var rows)
+                    && rows.ValueKind == JsonValueKind.Array
+                    && rows.EnumerateArray().Any(row => row.TryGetProperty("id", out var rowId) && rowId.ValueKind == JsonValueKind.String && rowId.GetString() == capability.RowId);
+            }
+            catch (JsonException)
+            {
+                throw new VaultException("Component bridge subscriptions require a valid database table.");
+            }
+            if (!exists)
+            {
+                throw new VaultException("No row with that id exists in this table.");
+            }
+        }
+        var subscriptionId = $"sub:{sessionId}:{path}:{capability.RowId ?? "*"}";
+        return new ComponentBridgeSubscribeResult(id, sessionId, "subscribe", file.Path, file.Revision, subscriptionId, capability.RowId);
     }
 
     private static bool RowMatches(JsonElement row, string needle)

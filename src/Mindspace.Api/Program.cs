@@ -173,6 +173,7 @@ app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryS
 app.MapPost("/api/components/bridge/read", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.ReadAsync(r, ct));
 app.MapPost("/api/components/bridge/action", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.ActionAsync(r, ct));
 app.MapPost("/api/components/bridge/query", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.QueryAsync(r, ct));
+app.MapPost("/api/components/bridge/subscribe", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.SubscribeAsync(r, ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();
