@@ -303,6 +303,65 @@
                 </div>
               }
               <button type="button" (click)="addFilter()" [disabled]="blocked()">+ Filter</button>
+              <small>Filter groups are one level deep: every group must match, in addition to the filters above.</small>
+              @for (g of current.filterGroups ?? []; track g.id; let gi = $index) {
+                <div class="rule">
+                  <select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Filter group combination"
+                    [ngModel]="g.mode"
+                    (change)="filterGroup(gi, 'mode', $event)"
+                    [disabled]="blocked()"
+                  >
+                    <option value="and">Group matches all (AND)</option>
+                    <option value="or">Group matches any (OR)</option>
+                  </select><button type="button" (click)="removeFilterGroup(gi)" [disabled]="blocked()">
+                    Remove filter group
+                  </button>
+                </div>
+                @for (f of g.filters; track $index; let fi = $index) {
+                  <div class="rule">
+                    <select
+                      [ngModelOptions]="{ standalone: true }"
+                      aria-label="Group filter property"
+                      [ngModel]="f.property"
+                      (change)="groupFilter(gi, fi, 'property', $event)"
+                      [disabled]="blocked()"
+                    >
+                      @for (prop of database.properties; track prop.id) {
+                        <option [value]="prop.id">{{ prop.name }}</option>
+                      }</select
+                    ><select
+                      [ngModelOptions]="{ standalone: true }"
+                      aria-label="Group filter operator"
+                      [ngModel]="f.operator"
+                      (change)="groupFilter(gi, fi, 'operator', $event)"
+                      [disabled]="blocked()"
+                    >
+                      <option value="contains">Contains</option>
+                      <option value="equals">Equals</option>
+                      <option value="not-equals">Does not equal</option>
+                      <option value="gt">Greater / after</option>
+                      <option value="lt">Less / before</option>
+                      <option value="empty">Is empty</option>
+                      <option value="not-empty">Is not empty</option></select
+                    ><input
+                      aria-label="Group filter value"
+                      [value]="f.value"
+                      (change)="groupFilter(gi, fi, 'value', $event)"
+                      [disabled]="blocked()"
+                    /><button type="button" (click)="removeGroupFilter(gi, fi)" [disabled]="blocked()">
+                      Remove group filter
+                    </button>
+                  </div>
+                }
+                <button type="button" (click)="addGroupFilter(gi)" [disabled]="blocked()">
+                  + Group filter
+                </button>
+              }
+              <button type="button" (click)="addFilterGroup()" [disabled]="blocked()">
+                + Filter group
+              </button>
             </fieldset>
             <fieldset data-section="sorts">
               <legend>Sorts (in priority order)</legend>

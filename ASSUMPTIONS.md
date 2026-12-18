@@ -632,3 +632,10 @@ These decisions close the open questions in [docs/plans/NOTION-UI.md](docs/plans
 - Semantics are visible-rows only: the caller passes the already-filtered row set, count is that set's size, and numeric aggregates consider only finite numeric, non-error cells. An aggregate over no numeric values is null (shown as no value), never a fabricated 0; sum/average/min/max therefore distinguish 'none here' from a real zero.
 - Presentation reuses one computed result set: the view controls show every configured summary for any view type, and the document-table footer shows configured summaries for a property instead of its previous default `Σ`/filled-count text. The default footer is unchanged for properties without configured summaries, and the Community grid keeps its existing behaviour (no Enterprise aggregation API is used or implied).
 - This is the next slice of the M8 query/action-engine item. Saved compound filters, custom grouping/subtotals/aggregation, bulk edits beyond the existing slice and undo/redo remain outstanding, so the MASTER checkbox for that item remains open.
+
+## Saved compound filter groups (M8, 2026-12-18)
+
+- Compound filtering is one bounded level, not a filter tree: a view stores at most 10 groups (`DbView.filterGroups`), each with a unique id, an AND/OR mode and at most 20 shared-operator filters. `parseDatabase` validates the whole set before rendering, mirroring the formatting/summary validation.
+- Evaluation is explicit and backward compatible: the legacy flat filters keep their existing all/any behaviour, then every group must also pass (AND across groups), with the group's own mode inside. An empty group passes vacuously. Existing saved views without groups evaluate exactly as before; no format migration is needed.
+- Multi-sort needs no new storage: `DbView.sorts` is already an ordered list applied in priority order by the shared evaluator and edited in that order in View settings.
+- This is the next slice of the M8 query/action-engine item. Custom grouping/subtotals/aggregation, bulk edits beyond the existing slice and undo/redo remain outstanding, so the MASTER checkbox for that item remains open.

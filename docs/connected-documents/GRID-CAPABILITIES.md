@@ -7,7 +7,7 @@ The canonical file remains version-1 `.database.json`. AG Grid Community 35 is a
 | Column sizing | Pointer/touch separator, keyboard arrows, auto-fit and saved widths; Community native handles. |
 | Wrapping | Wrapped headers and content, automatic heights, multiline text editing; per-row height overrides/reset. |
 | Ordering/pinning/hiding | Stable column IDs; shared saved layouts in Edit, personal device layouts in Read. |
-| Sorting/filtering | Existing shared view engine, compound AND/OR, multiple sorts. Community header menus also support local interactive sorting/filtering; those transient header filters are not saved as database view rules. |
+| Sorting/filtering | Existing shared view engine: flat AND/OR filters plus saved one-level filter groups (each group AND/OR internally, all groups must match), multiple sorts in listed priority. Community header menus also support local interactive sorting/filtering; those transient header filters are not saved as database view rules. |
 | Conditional formatting | Saved per view (cell or whole-row rules, shared operators, bounded gray/blue/green/red tones, optional bold; last matching tone wins) in both the document table and the Community grid. Cell rules win over row rules for that cell. |
 | Summaries | Saved per view (count, sum, average, min, max per property), computed over visible rows through the shared evaluator; error/non-numeric cells are ignored and empty numeric aggregates show no value. Configured values appear in the view controls and replace the default table footer for that property. |
 | Views | Table, board, list, gallery, calendar, timeline, chart and form. |

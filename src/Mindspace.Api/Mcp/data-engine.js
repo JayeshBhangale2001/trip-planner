@@ -8076,6 +8076,22 @@ function parseDatabase(source) {
                 !exports.SUMMARY_AGGREGATES.includes(s.aggregate)) ||
             new Set(v.summaries.map((s) => s?.id)).size !== v.summaries.length)))
         throw Error('Invalid view summaries.');
+    if (db.views.some((v) => v.filterGroups !== undefined &&
+        (!Array.isArray(v.filterGroups) ||
+            v.filterGroups.length > 10 ||
+            v.filterGroups.some((g) => !g ||
+                typeof g.id !== 'string' ||
+                !g.id ||
+                !['and', 'or'].includes(g.mode) ||
+                !Array.isArray(g.filters) ||
+                g.filters.length > 20 ||
+                g.filters.some((f) => !f ||
+                    typeof f.property !== 'string' ||
+                    !f.property ||
+                    typeof f.value !== 'string' ||
+                    !operators.includes(f.operator))) ||
+            new Set(v.filterGroups.map((g) => g?.id)).size !== v.filterGroups.length)))
+        throw Error('Invalid saved filter groups.');
     if (db.templates.some((t) => typeof t.name !== 'string' ||
         typeof t.body !== 'string' ||
         !t.values ||
@@ -8258,8 +8274,15 @@ function visibleRows(db, view, cell) {
             !db.properties.some((p) => (0, formula_1.formatFormula)(cell(row, p.id).value).toLowerCase().includes(view.search.toLowerCase())))
             return false;
         const test = (f) => cellMatches(cell(row, f.property), f.operator, f.value);
-        return (!view.filters.length ||
-            (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test)));
+        const legacy = !view.filters.length ||
+            (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test));
+        if (!legacy)
+            return false;
+        // Saved compound groups are one level deep: every group must pass, and
+        // inside a group its own AND/OR mode applies. Groups combine with the
+        // legacy flat filters above by AND, so old views are unchanged.
+        return (view.filterGroups ?? []).every((g) => !g.filters.length ||
+            (g.mode === 'or' ? g.filters.some(test) : g.filters.every(test)));
     });
     return rows.sort((a, b) => {
         for (const s of view.sorts) {
