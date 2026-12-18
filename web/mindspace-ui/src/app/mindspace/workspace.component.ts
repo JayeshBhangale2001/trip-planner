@@ -7,6 +7,7 @@ import { isDocumentPath, newDocument, serializeDocument } from './lib/connected-
 import { FileModeComponent, editableFile, type FileMode } from './file-mode.component';
 import { FileViewComponent } from './file-view.component';
 import { RemindersComponent } from './reminders.component';
+import { AutomationsComponent } from './automations.component';
 import { currentApiBase } from './lib/server-config';
 import { AccountSignInComponent } from './account-sign-in.component';
 import { combineLatest } from 'rxjs';
@@ -102,7 +103,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -245,7 +246,7 @@ interface ToastNote {
                     <button type="button" class="icon-btn" title="Split right (Ctrl+\\)" (click)="split()" [disabled]="panes().length > 1"><app-icon name="split" /></button>
                   </div>
                   @if (last && vault.kind() === 'server') {
-                    <app-reminders /><app-profile-menu (beforeNavigation)="saveAll()" (signedOut)="closeVault()" />
+                    <app-reminders /><app-automations /><app-profile-menu (beforeNavigation)="saveAll()" (signedOut)="closeVault()" />
                   }
                 </div>
                 @if (fileTab(pane); as file) {
@@ -265,7 +266,7 @@ interface ToastNote {
                             </div>
                           }
                         </nav>
-                        <app-reminders [path]="file.path" />
+                        <app-reminders [path]="file.path" /><app-automations [path]="file.path" />
                         @if (appPageFor(file.path)) { <span class="app-pill">App</span> }
                         @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" /> }
                         <button type="button" class="icon-btn" title="Favorite" [class.active]="bookmarks().includes(file.path)" [attr.aria-pressed]="bookmarks().includes(file.path)" (click)="toggleBookmarkPath(file.path)"><app-icon name="star" /></button>

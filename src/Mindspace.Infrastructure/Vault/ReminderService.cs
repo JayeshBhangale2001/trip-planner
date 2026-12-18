@@ -228,4 +228,38 @@ public static class ReminderSchedule
         if (overdue is not null) result.Insert(0, overdue.Value);
         return result.ToArray();
     }
+    // All occurrences in (fromExclusive, toInclusive], bounded by cap. Same wall-clock/DST rules as Occurrences.
+    // Used by durable automations, which must enumerate every missed occurrence instead of coalescing to the latest.
+    public static DateTimeOffset[] Between(string local, string zone, string repeat, int offset,
+        DateTimeOffset fromExclusive, DateTimeOffset toInclusive, int cap)
+    {
+        if (repeat is not ("none" or "daily" or "weekly" or "monthly" or "yearly")) throw new VaultException("Unknown recurrence.");
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById(zone); }
+        catch (Exception e) when (e is TimeZoneNotFoundException or InvalidTimeZoneException) { throw new VaultException("Unknown time zone."); }
+        var anchor = ParseLocal(local);
+        var result = new List<DateTimeOffset>();
+        if (cap <= 0) return result.ToArray();
+        // Seek near the window start, bounded even for very old anchors. Preserve the original day for month-end/leap-year recurrence.
+        var seek = TimeZoneInfo.ConvertTime(fromExclusive.AddDays(-2), tz).DateTime.AddMinutes(offset);
+        var n = repeat switch {
+            "daily" => Math.Max(0, (seek.Date - anchor.Date).Days - 2),
+            "weekly" => Math.Max(0, (seek.Date - anchor.Date).Days / 7 - 2),
+            "monthly" => Math.Max(0, (seek.Year-anchor.Year)*12 + seek.Month-anchor.Month - 2),
+            "yearly" => Math.Max(0, seek.Year-anchor.Year - 2), _ => 0
+        };
+        for (var count = 0; count < 200000 && result.Count < cap; count++, n++)
+        {
+            DateTime date;
+            try { date = repeat switch { "daily" => anchor.AddDays(n), "weekly" => anchor.AddDays(n*7), "monthly" => anchor.AddMonths(n), "yearly" => anchor.AddYears(n), _ => anchor }; }
+            catch (ArgumentOutOfRangeException) { break; }
+            while (tz.IsInvalidTime(date)) date = date.AddMinutes(1);
+            var due = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(date, tz)).AddMinutes(-offset);
+            if (due > toInclusive && date > TimeZoneInfo.ConvertTime(toInclusive, tz).DateTime.AddDays(2)) break;
+            if (due > fromExclusive && due <= toInclusive) result.Add(due);
+            if (repeat == "none") break;
+        }
+        return result.ToArray();
+    }
+
 }

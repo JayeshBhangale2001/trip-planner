@@ -15,6 +15,7 @@ import { DatabaseViewComponent } from './database-view.component';
 import { isDatabasePath, newDatabase, serializeDatabase } from './lib/database';
 import { ImageViewComponent } from './image-view.component';
 import { RemindersComponent } from './reminders.component';
+import { AutomationsComponent } from './automations.component';
 import { Component, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -59,7 +60,7 @@ interface TreeRow {
 
 @Component({
   selector: 'app-mobile-shell',
-  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -93,7 +94,7 @@ interface TreeRow {
             }
           }
           @if (vault.kind() === 'server') {
-            <app-reminders /><app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
+            <app-reminders /><app-automations /><app-profile-menu [mobile]="true" (signedOut)="finishSignOut()" />
           }
         </header>
 
@@ -295,7 +296,7 @@ interface TreeRow {
               }
             </section>
           } @else if (path(); as current) {
-            <app-reminders [path]="current" />
+            <app-reminders [path]="current" /><app-automations [path]="current" />
             @if (!appPageFor(current)) {
               <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" (open)="openPath($event)" />
             }
