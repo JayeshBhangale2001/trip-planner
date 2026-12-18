@@ -17,6 +17,7 @@ import {
   viewSummaries,
   viewGroupSubtotals,
   validateCellValue,
+  validateCsvTable,
   validateDatabaseRow,
   visibleRows,
   layoutWriteTarget,
@@ -161,11 +162,21 @@ describe('database data, calculations and views', () => {
       ['A, B', 'one\n"two"'],
     ]);
     expect(() => parseCsv('"unclosed')).toThrow();
+    expect(() => parseCsv('"a"b')).toThrow('Invalid CSV quoting');
+    expect(() => parseCsv('a"b')).toThrow('Invalid CSV quoting');
+    expect(parseCsv('"a""b",c')).toEqual([['a"b', 'c']]);
+    expect(() => validateCsvTable(['Name', 'Name'], [])).toThrow('Duplicate CSV header: Name');
+    expect(() => validateCsvTable(['Name', ''], [])).toThrow('CSV header 2 is empty');
+    expect(() => validateCsvTable(['Name'], [['a', 'b']])).toThrow('CSV row 2 has more values');
+    expect(() => validateCsvTable(['Name', 'Price'], [['a']])).not.toThrow();
     const { db, row } = setup();
     const title = db.properties[0]!;
     row.values[title.id] = '=HYPERLINK("evil")';
     const cell = databaseEvaluator(() => db);
     expect(csvExport(db, (r, p) => cell('db', db, r, p))).toContain("'=HYPERLINK");
+    row.values[title.id] = ' =2+5';
+    const freshCell = databaseEvaluator(() => db);
+    expect(csvExport(db, (r, p) => freshCell('db', db, r, p))).toContain("' =2+5");
   });
   it.each(['/abs', '../other', 'https://x', 'a/../secret', '\\server', 'a\u0000b'])(
     'rejects unsafe page path %s',

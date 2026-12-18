@@ -284,6 +284,22 @@ test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ 
   await page.getByLabel('Database actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('Trip budget.csv');
+  await page.getByLabel('Database actions', { exact: true }).click();
+  await page.locator('input[type=file][accept=".csv,text/csv"]').setInputFiles({
+    name: 'duplicate.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name,Name\nDuplicate,Row'),
+  });
+  await expect(page.locator('.db-error').first()).toContainText('Duplicate CSV header: Name');
+  await expect(page.locator('tbody tr')).toHaveCount(3);
+  await page.getByLabel('Database actions', { exact: true }).click();
+  await page.locator('input[type=file][accept=".csv,text/csv"]').setInputFiles({
+    name: 'bad-number.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Name,Price\nBad,not-a-number'),
+  });
+  await expect(page.locator('.db-error').first()).toContainText('Enter a valid number');
+  await expect(page.locator('tbody tr')).toHaveCount(3);
 });
 test('failed save retains draft; retry and clean remote changes work', async ({ page }) => {
   const f = await setup(page, false);

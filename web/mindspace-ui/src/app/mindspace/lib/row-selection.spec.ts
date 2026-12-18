@@ -18,6 +18,7 @@ describe('row selection', () => {
     expect(selectionText(['Name', 'Cost'], [['Srinagar', '100'], ['Leh\t2', '40']])).toBe(
       'Name\tCost\nSrinagar\t100\nLeh 2\t40',
     );
+    expect(selectionText(['N'], [['a\rb'], ['c\nd']])).toBe('N\na b\nc d');
   });
 });
 

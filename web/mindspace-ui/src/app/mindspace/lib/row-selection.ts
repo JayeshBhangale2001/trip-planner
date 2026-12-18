@@ -30,5 +30,5 @@ export function selectionText(headers: readonly string[], rows: readonly (readon
 }
 
 function selectionCell(value: string): string {
-  return value.replaceAll('\t', ' ').replaceAll('\n', ' ');
+  return value.replaceAll('\t', ' ').replaceAll('\n', ' ').replaceAll('\r', ' ');
 }
