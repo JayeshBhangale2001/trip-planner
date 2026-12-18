@@ -8,8 +8,10 @@ import { safeVaultPath } from './database';
  * This file executes nothing. Server-side execution is wired separately for
  * `kind=read` (`POST /api/components/bridge/read`) and `kind=action`
  * (`POST /api/components/bridge/action`: page-bound stored actions only, with
- * an idempotency key; trash actions are rejected and need page confirmation);
- * `query` and `subscribe` remain unwired, so author JSX stays closed; a frame
+ * an idempotency key; trash actions are rejected and need page confirmation)
+ * and `kind=query` (`POST /api/components/bridge/query`: table-bound bounded
+ * text query over evaluated rows, read-only); `subscribe` remains unwired, so
+ * author JSX stays closed; a frame
  * can ask, the host decides, and nothing here touches the parent DOM,
  * storage, or network.
  */
@@ -116,7 +118,7 @@ function validatePayload(value: unknown, depth: number): void {
 /**
  * Validate an untrusted bridge message payload and return a normalized
  * request built only from known fields. Throws on anything malformed;
- * nothing is executed here; server read/action execution is separate.
+ * nothing is executed here; server read/action/query execution is separate.
  */
 export function validateComponentBridgeRequest(value: unknown): ComponentBridgeRequest {
   if (!isRecord(value)) throw Error('Invalid component bridge request.');
