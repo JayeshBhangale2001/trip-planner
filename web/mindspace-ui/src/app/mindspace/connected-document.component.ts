@@ -1,5 +1,5 @@
 import { mountComponentFile } from './component-mount';
-import { isComponentInstancePath } from './lib/component-library';
+import { isComponentDefinitionPath, isComponentInstancePath } from './lib/component-library';
 import {exportFile} from './lib/file-export';
 import { CalculationClockService } from './calculation-clock.service';
 import { resolveVaultLink } from './lib/note-navigation';
@@ -484,9 +484,25 @@ export class ConnectedDocumentComponent implements AfterViewInit {
         databases[path] = parseDatabase(this.vault.text(path));
       } catch {}
     }
+    const componentFiles: Record<string, string> = {};
+    const referencedInstances = new Set<string>();
+    const collectInstances = (blocks: ConnectedDocument['blocks']): void => {
+      for (const block of blocks) {
+        if (block.instancePath) referencedInstances.add(block.instancePath);
+        if (block.children) collectInstances(block.children);
+      }
+    };
+    collectInstances(d.blocks);
+    if (referencedInstances.size) {
+      for (const path of this.vault.filePaths()) {
+        if (isComponentDefinitionPath(path) || referencedInstances.has(path))
+          componentFiles[path] = this.vault.text(path);
+      }
+    }
     const props: DocumentSurfaceProps = {
       hostPath:this.loadedPath,
       availableComponentInstances:this.vault.filePaths().filter(isComponentInstancePath),
+      componentFiles,
       mountComponent:this.mountComponent,
       document: d,
       readonly: this.readonly(),

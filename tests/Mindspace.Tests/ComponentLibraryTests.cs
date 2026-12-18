@@ -85,4 +85,34 @@ public sealed class ComponentLibraryTests
         var registry=await service.List();Assert.Equal("Renamed.component.json",registry.GetProperty("definitions").GetProperty("metric").GetProperty("path").GetString());
         Assert.Equal("metric",JsonDocument.Parse((await service.Read("Moved.component-instance.json")).Source).RootElement.GetProperty("definition").GetString());
     }
+    [Fact]
+    public async Task Export_bundle_includes_library_manifest_and_source_without_writes()
+    {
+        await using var t=await TestVault.Open();var service=new ComponentLibraryService(t.Vault);
+        await service.Write("Card.component.json",Definition);
+        await t.Vault.WriteTextAsync(null,"Counter.mindpage.json",Page,null,null,true,default);
+        await service.Write("Counter.component-instance.json",Instance);
+        var page=JsonNode.Parse(Page)!;page["blocks"]=JsonNode.Parse("""[{"id":"widget","type":"component","instancePath":"Counter.component-instance.json"}]""");
+        var host=await t.Vault.WriteTextAsync(null,"Host.mindpage.json",page.ToJsonString(),null,null,true,default);
+        var exported=await new DocumentTools(t.Vault).ExportBundle("Host.mindpage.json");
+        using var doc=JsonDocument.Parse(JsonSerializer.Serialize(exported));
+        var manifest=doc.RootElement.GetProperty("bundle").GetProperty("manifest");
+        var components=manifest.GetProperty("components");
+        Assert.Equal(1,components.GetArrayLength());
+        var entry=components[0];
+        Assert.Equal("library",entry.GetProperty("kind").GetString());
+        Assert.Equal("metric",entry.GetProperty("id").GetString());
+        Assert.Equal("Counter.component-instance.json",entry.GetProperty("instancePath").GetString());
+        Assert.Equal("Card.component.json",entry.GetProperty("definitionPath").GetString());
+        Assert.Equal(JsonDocument.Parse(Definition).RootElement.GetProperty("source").GetString(),entry.GetProperty("source").GetString());
+        Assert.Equal("metric",entry.GetProperty("manifest").GetProperty("id").GetString());
+        Assert.Equal(host.Revision,(await t.Vault.ReadAsync(null,"Host.mindpage.json",default)).Revision);
+        var ghost=JsonNode.Parse(Page)!;ghost["blocks"]=JsonNode.Parse("""[{"id":"ghost","type":"component","instancePath":"Ghost.component-instance.json"}]""");
+        await t.Vault.WriteTextAsync(null,"GhostHost.mindpage.json",ghost.ToJsonString(),null,null,true,default);
+        var ghostExported=await new DocumentTools(t.Vault).ExportBundle("GhostHost.mindpage.json");
+        using var ghostDoc=JsonDocument.Parse(JsonSerializer.Serialize(ghostExported));
+        var ghostManifest=ghostDoc.RootElement.GetProperty("bundle").GetProperty("manifest");
+        Assert.Equal(0,ghostManifest.GetProperty("components").GetArrayLength());
+        Assert.Contains(ghostManifest.GetProperty("notices").EnumerateArray(),n=>n.GetProperty("message").GetString()!.Contains("missing from the supplied"));
+    }
 }

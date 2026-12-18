@@ -62,6 +62,8 @@ const h = React.createElement;
 export interface DocumentSurfaceProps {
   hostPath?:string;
   availableComponentInstances?:string[];
+  /** Vault definition/instance texts for portable component export; absent means library source is noticed, not included. */
+  componentFiles?:Record<string,string>;
   mountComponent?:(host:HTMLElement,path:string)=>()=>void;
   document: ConnectedDocument;
   readonly: boolean;
@@ -171,7 +173,7 @@ export function DocumentSurface(props: DocumentSurfaceProps) {
         {
           type: 'button',
           onClick: () => {
-            const bundle = portableDocument(d, documentContext(d, {}, props.context)),
+            const bundle = portableDocument(d, documentContext(d, {}, props.context), props.componentFiles),
               bytes = zipSync({
                 'page.md': strToU8(bundle.markdown),
                 'page.html': strToU8(bundle.html),

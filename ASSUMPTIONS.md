@@ -612,3 +612,9 @@ These decisions close the open questions in [docs/plans/NOTION-UI.md](docs/plans
 - **Shortcuts that already ship stay.** `Ctrl+\` splits the pane. `Ctrl+Shift+B` collapses the sidebar. `Ctrl+P` opens the command palette. `Ctrl+K` opens that same palette only when focus is outside a text field and the editor; inside the editor it remains the link command. `Ctrl+O` stays quick-open.
 - **Web Home** is a column of recents and favorites, not a third sidebar mode. The vault root opens Home instead of taking over the screen with Fitness Pal (that takeover ends in N6, not in the plan PR).
 - Mockup text that the generator got wrong is not binding: the M4 fat goal is not 50 g (the sample target is 60 g), the W3 breadcrumb is `Apps / Fitness Pal`, and the W4 footer hint is `Ctrl ↵`.
+
+## Portable component export (2026-12-18)
+
+- Portable bundle manifests carry `components`: one entry per live component block with its manifest and the source of the version it uses. Inline document definitions carry `manifest: null` because they have no registry manifest. A missing definition, instance file or pinned version is a per-block notice, never invented source; portable Markdown/HTML remains an inert placeholder and native JSON stays lossless.
+- Library source inclusion needs vault files. MCP `export_document_bundle` collects the referenced instance files plus library definitions within the existing bounds, and the connected-document host supplies the same texts to the page UI zip export. A caller that supplies no files (the legacy two-argument `portableDocument`) gets a notice for each library block instead of a failed export.
+- Whole-page components stay optional `.component.json` files opened in the component host. Ordinary documents keep their native editable/queryable path and are not migrated by this export.
