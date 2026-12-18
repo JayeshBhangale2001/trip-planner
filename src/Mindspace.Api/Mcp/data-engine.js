@@ -6689,6 +6689,10 @@ exports.parseComponentFile = parseComponentFile;
 exports.createLibraryComponent = createLibraryComponent;
 exports.publishLibraryComponent = publishLibraryComponent;
 exports.rollbackLibraryComponent = rollbackLibraryComponent;
+exports.lastWorkingVersion = lastWorkingVersion;
+exports.pinComponentInstance = pinComponentInstance;
+exports.unpinComponentInstance = unpinComponentInstance;
+exports.repairComponentInstance = repairComponentInstance;
 exports.newComponentInstance = newComponentInstance;
 exports.resolveComponentInstance = resolveComponentInstance;
 exports.componentRegistry = componentRegistry;
@@ -6864,6 +6868,78 @@ function rollbackLibraryComponent(current, targetVersion) {
         fallback: current.fallback,
         disabled: current.disabled,
     });
+}
+const releaseCandidates = (d) => [
+    {
+        runtime: d.runtime,
+        version: d.version,
+        source: d.source,
+        properties: d.properties,
+    },
+    ...d.previous,
+];
+const isWorkingRelease = (candidate) => {
+    try {
+        release(candidate);
+        return true;
+    }
+    catch {
+        return false;
+    }
+};
+const instanceCompatibleWith = (candidate, i) => {
+    const names = new Set(candidate.properties.map((p) => p.name));
+    return [...Object.keys(i.props), ...Object.keys(i.bindings)].every((k) => names.has(k));
+};
+function lastWorkingVersion(d, i) {
+    if (i && i.definition !== d.id)
+        throw Error('Component definition identity changed.');
+    const working = releaseCandidates(d).find((c) => isWorkingRelease(c) && (!i || instanceCompatibleWith(c, i)));
+    if (!working)
+        return undefined;
+    return { ...working, properties: working.properties.map((prop) => ({ ...prop })) };
+}
+function pinComponentInstance(i, d, version = d.version) {
+    if (i.definition !== d.id)
+        throw Error('Component definition identity changed.');
+    const unavailable = 'Pinned version is unavailable. Choose an available version or restore its source.';
+    if (!Number.isInteger(version) || version < 1)
+        throw Error(unavailable);
+    const selected = releaseCandidates(d).find((c) => c.version === version);
+    if (!selected || !isWorkingRelease(selected))
+        throw Error(unavailable);
+    if (!instanceCompatibleWith(selected, i))
+        throw Error('An instance property is no longer declared. Select the matching version or update its settings.');
+    return parseComponentFile(JSON.stringify({
+        ...i,
+        props: { ...i.props },
+        bindings: { ...i.bindings },
+        componentVersion: version,
+    }));
+}
+function unpinComponentInstance(i) {
+    const next = { ...i, props: { ...i.props }, bindings: { ...i.bindings } };
+    delete next.componentVersion;
+    return parseComponentFile(JSON.stringify(next));
+}
+function repairComponentInstance(i, d) {
+    if (i.definition !== d.id)
+        throw Error('Component definition identity changed.');
+    const current = {
+        runtime: d.runtime,
+        version: d.version,
+        source: d.source,
+        properties: d.properties,
+    };
+    const selected = !i.componentVersion || i.componentVersion === d.version
+        ? current
+        : d.previous.find((v) => v.version === i.componentVersion);
+    if (selected && isWorkingRelease(selected) && instanceCompatibleWith(selected, i))
+        return parseComponentFile(JSON.stringify({ ...i, props: { ...i.props }, bindings: { ...i.bindings } }));
+    const working = lastWorkingVersion(d, i);
+    if (!working)
+        throw Error('No working component version is available for this instance.');
+    return pinComponentInstance(i, d, working.version);
 }
 function newComponentInstance(id, definition) {
     return parseComponentFile(JSON.stringify({

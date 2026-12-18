@@ -2,11 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
   componentRegistry,
   createLibraryComponent,
+  lastWorkingVersion,
   newComponentInstance,
   parseComponentFile,
+  pinComponentInstance,
   publishLibraryComponent,
+  repairComponentInstance,
   resolveComponentInstance,
   rollbackLibraryComponent,
+  unpinComponentInstance,
 } from './component-library';
 import { newDocument, parseDocument, serializeDocument } from './connected-document';
 import { renderMarkdown } from './markdown';
@@ -102,6 +106,93 @@ describe('component library contract', () => {
     expect(() => rollbackLibraryComponent(d, 0)).toThrow(/unavailable/);
     expect(() => rollbackLibraryComponent(d, 1.5)).toThrow(/unavailable/);
     expect(() => rollbackLibraryComponent(original(), 1)).toThrow(/already/);
+  });
+  it('pins an instance to a retained version without mutating the original', () => {
+    const d0 = original();
+    const i = newComponentInstance('a', d0.id);
+    i.props['Value'] = 7;
+    const atCurrent = pinComponentInstance(i, d0);
+    expect(atCurrent.componentVersion).toBe(1);
+    expect(atCurrent).not.toBe(i);
+    expect(i.componentVersion).toBeUndefined();
+    const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
+    expect(resolveComponentInstance(d, atCurrent).source).toBe(d0.source);
+    expect(resolveComponentInstance(d, atCurrent).values['Value']).toBe(7);
+    const pinnedOld = pinComponentInstance(i, d, 1);
+    expect(resolveComponentInstance(d, pinnedOld).values['Value']).toBe(7);
+    expect(() => resolveComponentInstance(d, i)).toThrow(/no longer declared/);
+  });
+  it('rejects pins to unavailable, invalid or incompatible versions', () => {
+    const d0 = original();
+    const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
+    const i = newComponentInstance('a', d.id);
+    i.props['Value'] = 1;
+    expect(() => pinComponentInstance(i, d, 999)).toThrow(/Pinned version/);
+    expect(() => pinComponentInstance(i, d, 0)).toThrow(/Pinned version/);
+    expect(() => pinComponentInstance(i, d, 1.5)).toThrow(/Pinned version/);
+    expect(() => pinComponentInstance(i, d, 2)).toThrow(/no longer declared/);
+    expect(() => pinComponentInstance({ ...i, definition: 'wrong' }, d, 1)).toThrow(/identity/);
+    const bare = newComponentInstance('bare', d.id);
+    expect(() => pinComponentInstance(bare, { ...d, source: '<Unknown/>' }, 2)).toThrow(
+      /Pinned version/,
+    );
+  });
+  it('unpins an instance so it follows the latest publication again', () => {
+    const d0 = original();
+    const i = newComponentInstance('a', d0.id);
+    i.componentVersion = 1;
+    const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
+    const unpinned = unpinComponentInstance(i);
+    expect(unpinned.componentVersion).toBeUndefined();
+    expect(unpinned).not.toBe(i);
+    expect(i.componentVersion).toBe(1);
+    expect(resolveComponentInstance(d, unpinned).source).toBe('<Text>New</Text>');
+    expect(resolveComponentInstance(d, i).source).toBe(d0.source);
+  });
+  it('finds the last working version, skipping invalid or incompatible releases', () => {
+    const d0 = original();
+    const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
+    expect(lastWorkingVersion(d)?.version).toBe(2);
+    expect(lastWorkingVersion({ ...d, source: '<Unknown/>' })?.version).toBe(1);
+    const i = newComponentInstance('a', d.id);
+    i.props['Value'] = 3;
+    expect(lastWorkingVersion(d, i)?.version).toBe(1);
+    expect(lastWorkingVersion(d, i)?.source).toBe(d0.source);
+    const orphan = newComponentInstance('orphan', d.id);
+    orphan.props['Missing'] = 1;
+    expect(lastWorkingVersion(d, orphan)).toBeUndefined();
+    expect(() => lastWorkingVersion(d, { ...i, definition: 'wrong' })).toThrow(/identity/);
+  });
+  it('repairs an evicted or incompatible pin to the last working version', () => {
+    let d = original();
+    const evicted = newComponentInstance('evicted', d.id);
+    evicted.componentVersion = 1;
+    evicted.props['Value'] = 5;
+    for (let n = 0; n < 6; n++)
+      d = publishLibraryComponent(d, { ...d, source: `<Text>${n}</Text>` });
+    expect(() => resolveComponentInstance(d, evicted)).toThrow(/Pinned version/);
+    const repaired = repairComponentInstance(evicted, d);
+    expect(repaired.componentVersion).toBe(d.version);
+    expect(resolveComponentInstance(d, repaired).values['Value']).toBe(5);
+    expect(evicted.componentVersion).toBe(1);
+    const d0 = original();
+    const i = newComponentInstance('a', d0.id);
+    i.props['Value'] = 9;
+    const slim = publishLibraryComponent(d0, {
+      ...d0,
+      source: '<Text>Slim</Text>',
+      properties: [],
+    });
+    const fixed = repairComponentInstance(i, slim);
+    expect(fixed.componentVersion).toBe(1);
+    expect(resolveComponentInstance(slim, fixed).values['Value']).toBe(9);
+    const ok = pinComponentInstance(i, d0);
+    const again = repairComponentInstance(ok, d0);
+    expect(again).toEqual(ok);
+    expect(again).not.toBe(ok);
+    const orphan = newComponentInstance('orphan', slim.id);
+    orphan.props['Missing'] = 1;
+    expect(() => repairComponentInstance(orphan, slim)).toThrow(/No working/);
   });
   it('resolves identity after definition moves and rejects duplicate identities', () => {
     const d = original(),
