@@ -741,7 +741,7 @@ export function csvExport(
   rows = db.rows,
 ): string {
   const quote = (v: string, protect = true) =>
-    '"' + (protect && /^[=+\-@\t\r]/.test(v) ? "'" + v : v).replaceAll('"', '""') + '"';
+    '"' + (protect && /^(\s*[-=+@]|[\t\r])/.test(v) ? "'" + v : v).replaceAll('"', '""') + '"';
   return [
     db.properties.map((p) => quote(p.name)).join(','),
     ...rows.map((r) =>
@@ -762,7 +762,8 @@ export function parseCsv(source: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [],
     value = '',
-    quoted = false;
+    quoted = false,
+    closed = false;
   const input = source.replace(/^\uFEFF/, '');
   for (let i = 0; i < input.length; i++) {
     const c = input[i]!;
@@ -770,17 +771,24 @@ export function parseCsv(source: string): string[][] {
       if (quoted && input[i + 1] === '"') {
         value += '"';
         i++;
-      } else if (!value || quoted) quoted = !quoted;
+      } else if (quoted) {
+        quoted = false;
+        closed = true;
+      } else if (!value && !closed) quoted = true;
       else throw Error('Invalid CSV quoting');
     } else if (!quoted && (c === ',' || c === '\n' || c === '\r')) {
       row.push(value);
       value = '';
+      closed = false;
       if (c !== ',') {
         if (c === '\r' && input[i + 1] === '\n') i++;
         rows.push(row);
         row = [];
       }
-    } else value += c;
+    } else {
+      if (closed) throw Error('Invalid CSV quoting');
+      value += c;
+    }
   }
   if (quoted) throw Error('Unclosed CSV quote');
   if (value || row.length) {
@@ -788,4 +796,21 @@ export function parseCsv(source: string): string[][] {
     rows.push(row);
   }
   return rows.filter((r) => r.some((v) => v !== ''));
+}
+/** Shape checks shared by every CSV import: named, unique headers and no row wider than them. Shorter rows are padded with empty trailing values by the importer. */
+export function validateCsvTable(
+  headers: readonly string[],
+  rows: readonly (readonly string[])[],
+): void {
+  if (!headers.length) throw Error('CSV is empty');
+  const seen = new Set<string>();
+  headers.forEach((name, i) => {
+    if (!name.trim()) throw Error(`CSV header ${i + 1} is empty`);
+    if (seen.has(name)) throw Error(`Duplicate CSV header: ${name}`);
+    seen.add(name);
+  });
+  rows.forEach((values, i) => {
+    if (values.length > headers.length)
+      throw Error(`CSV row ${i + 2} has more values than the ${headers.length} headers`);
+  });
 }

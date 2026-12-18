@@ -48,6 +48,7 @@ import {
   viewSummaries,
   viewGroupSubtotals,
   validateCellValue,
+  validateCsvTable,
   validateDatabaseRow,
   uid,
   VIEW_TYPES,
@@ -1125,6 +1126,7 @@ export class DatabaseViewComponent {
       if (path !== this.loadedPath || workspace !== this.vault.name()) return;
       if (this.blocked()) throw Error('Resolve the pending save before importing CSV.');
       if (!headers?.length) throw Error('CSV is empty');
+      validateCsvTable(headers, rows);
       await this.change((db) => {
         const mapping = headers.map((name) => {
           let p = db.properties.find((p) => p.name === name);
