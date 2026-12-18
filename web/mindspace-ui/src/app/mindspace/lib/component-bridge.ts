@@ -5,9 +5,10 @@ import { safeVaultPath } from './database';
  *
  * This validates the message channel only: source, session, kind, capability
  * IDs bound to approved page/table/row references, and asset references.
- * It does not execute anything. Server-side execution of bridge requests is
- * not wired yet, so author JSX stays closed; a frame can ask, the host
- * decides, and nothing here touches the parent DOM, storage, or network.
+ * This file executes nothing. Server-side execution is wired separately for
+ * `kind=read` (`POST /api/components/bridge/read`); `query`, `subscribe` and
+ * `action` remain unwired, so author JSX stays closed; a frame can ask, the
+ * host decides, and nothing here touches the parent DOM, storage, or network.
  */
 export const COMPONENT_BRIDGE_TYPE = 'mindspace-component-bridge';
 export const COMPONENT_BRIDGE_VERSION = 1;
@@ -112,7 +113,7 @@ function validatePayload(value: unknown, depth: number): void {
 /**
  * Validate an untrusted bridge message payload and return a normalized
  * request built only from known fields. Throws on anything malformed;
- * nothing is executed here and server execution remains unwired.
+ * nothing is executed here; server read execution is separate.
  */
 export function validateComponentBridgeRequest(value: unknown): ComponentBridgeRequest {
   if (!isRecord(value)) throw Error('Invalid component bridge request.');

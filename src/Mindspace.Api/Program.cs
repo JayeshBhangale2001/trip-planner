@@ -30,6 +30,7 @@ builder.Services.AddScoped<ContentService>();
 builder.Services.AddScoped<DocumentPromotionService>();
 builder.Services.AddScoped<DatabaseBulkService>();
 builder.Services.AddScoped<ComponentLibraryService>();
+builder.Services.AddScoped<ComponentBridgeService>();
 builder.Services.AddScoped<AppCompositionService>();
 builder.Services.AddScoped<AppDefinitionService>();
 builder.Services.AddScoped<AppFileService>();
@@ -169,6 +170,7 @@ app.MapPost("/api/apps/styles/prepare", (StylePrepareRequest r, StyleService s, 
 app.MapPost("/api/apps/preview", (PreviewRequest r, PreviewService s, CancellationToken ct) => s.Preview(r.Target, r.Path, r.Vault, ct));
 app.MapPost("/api/apps/preview/share", (PreviewShareRequest r, PreviewService s, CancellationToken ct) => s.Share(r.Id, r.Now, r.Target, r.Path, r.Share, r.Vault, ct));
 app.MapPost("/api/components/write", (ComponentWriteRequest r, ComponentLibraryService s, CancellationToken ct) => s.Write(r.Path,r.Source,r.ExpectedRevision,r.Vault,ct));
+app.MapPost("/api/components/bridge/read", (ComponentBridgeReadRequest r, ComponentBridgeService s, CancellationToken ct) => s.ReadAsync(r, ct));
 app.MapSharedAuthEndpoints();
 app.MapVaultSharingEndpoints();
 app.MapOAuthEndpoints();
