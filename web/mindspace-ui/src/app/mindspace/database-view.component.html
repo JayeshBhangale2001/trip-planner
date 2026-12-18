@@ -131,6 +131,11 @@
           [disabled]="blocked()"
         />
         <span>{{ rows().length }} / {{ database.rows.length }} records</span>
+        @for (s of summaries(); track s.id) {
+          <span aria-label="View summary"
+            >{{ summaryName(s.property) }} {{ s.aggregate }}: {{ summaryText(s.value) }}</span
+          >
+        }
         <button
           type="button"
           class="db-control-button"
@@ -399,6 +404,40 @@
                 + Formatting rule
               </button>
             </fieldset>
+            <fieldset data-section="summaries">
+              <legend>Summaries</legend>
+              <small>Computed over the records visible in this view. Count is the visible record count; other aggregates use numeric values only.</small>
+              @for (r of current.summaries ?? []; track r.id; let i = $index) {
+                <div class="rule">
+                  <select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Summary property"
+                    [ngModel]="r.property"
+                    (change)="summaryRule(i, 'property', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (p of database.properties; track p.id) {
+                      <option [value]="p.id">{{ p.name }}</option>
+                    }</select
+                  ><select
+                    [ngModelOptions]="{ standalone: true }"
+                    aria-label="Summary aggregate"
+                    [ngModel]="r.aggregate"
+                    (change)="summaryRule(i, 'aggregate', $event)"
+                    [disabled]="blocked()"
+                  >
+                    @for (a of summaryAggregates; track a) {
+                      <option [value]="a">{{ a }}</option>
+                    }</select
+                  ><button type="button" (click)="removeSummary(i)" [disabled]="blocked()">
+                    Remove summary
+                  </button>
+                </div>
+              }
+              <button type="button" (click)="addSummary()" [disabled]="blocked()">
+                + Summary
+              </button>
+            </fieldset>
             <fieldset>
               <legend>Record templates</legend>
               @for (t of database.templates; track t.id) {
@@ -497,7 +536,7 @@
                 <tr>
                   <td>{{ rows().length }}</td>
                   @for (p of properties(); track p.id) {
-                    <td>{{ summary(p) }}</td>
+                    <td>{{ propertySummary(p) }}</td>
                   }
                 </tr>
               </tfoot>

@@ -7877,7 +7877,7 @@ exports.formulaClockNow = formulaClockNow;
 "./database":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.calculated = exports.isDatabasePath = exports.uid = exports.FORMAT_TONES = exports.VIEW_TYPES = exports.PROPERTY_TYPES = void 0;
+exports.calculated = exports.isDatabasePath = exports.uid = exports.SUMMARY_AGGREGATES = exports.FORMAT_TONES = exports.VIEW_TYPES = exports.PROPERTY_TYPES = void 0;
 exports.newView = newView;
 exports.newDatabase = newDatabase;
 exports.parseDatabase = parseDatabase;
@@ -7889,6 +7889,7 @@ exports.cellMatches = cellMatches;
 exports.formatRulesForCell = formatRulesForCell;
 exports.formatRulesForRow = formatRulesForRow;
 exports.resolveFormat = resolveFormat;
+exports.viewSummaries = viewSummaries;
 exports.visibleRows = visibleRows;
 exports.parseCell = parseCell;
 exports.csvExport = csvExport;
@@ -7926,6 +7927,7 @@ exports.VIEW_TYPES = [
     'form',
 ];
 exports.FORMAT_TONES = ['gray', 'blue', 'green', 'red'];
+exports.SUMMARY_AGGREGATES = ['count', 'sum', 'average', 'min', 'max'];
 const uid = () => crypto.randomUUID();
 exports.uid = uid;
 const isDatabasePath = (path) => path.toLowerCase().endsWith('.database.json');
@@ -8063,6 +8065,17 @@ function parseDatabase(source) {
                 (r.bold !== undefined && typeof r.bold !== 'boolean')) ||
             new Set(v.formatRules.map((r) => r?.id)).size !== v.formatRules.length)))
         throw Error('Invalid conditional formatting rules.');
+    if (db.views.some((v) => v.summaries !== undefined &&
+        (!Array.isArray(v.summaries) ||
+            v.summaries.length > 50 ||
+            v.summaries.some((s) => !s ||
+                typeof s.id !== 'string' ||
+                !s.id ||
+                typeof s.property !== 'string' ||
+                !s.property ||
+                !exports.SUMMARY_AGGREGATES.includes(s.aggregate)) ||
+            new Set(v.summaries.map((s) => s?.id)).size !== v.summaries.length)))
+        throw Error('Invalid view summaries.');
     if (db.templates.some((t) => typeof t.name !== 'string' ||
         typeof t.body !== 'string' ||
         !t.values ||
@@ -8215,6 +8228,29 @@ function formatRulesForRow(view, cell) {
 function resolveFormat(rules) {
     const last = rules[rules.length - 1];
     return last ? { tone: last.tone, bold: rules.some((r) => r.bold) } : null;
+}
+/** Summaries run over the rows the caller already selected (the visible rows). Count is that row-set size; numeric aggregates ignore error, empty and non-numeric cells, and are null when no numeric values remain. */
+function viewSummaries(view, rows, cell) {
+    return (view.summaries ?? []).map((s) => {
+        if (s.aggregate === 'count')
+            return { id: s.id, property: s.property, aggregate: s.aggregate, value: rows.length, values: rows.length };
+        const nums = [];
+        for (const row of rows) {
+            const c = cell(row, s.property);
+            if (!c.error && typeof c.value === 'number' && Number.isFinite(c.value))
+                nums.push(c.value);
+        }
+        const value = !nums.length
+            ? null
+            : s.aggregate === 'sum'
+                ? nums.reduce((a, b) => a + b, 0)
+                : s.aggregate === 'average'
+                    ? nums.reduce((a, b) => a + b, 0) / nums.length
+                    : s.aggregate === 'min'
+                        ? Math.min(...nums)
+                        : Math.max(...nums);
+        return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
+    });
 }
 function visibleRows(db, view, cell) {
     const rows = db.rows.filter((row) => {
