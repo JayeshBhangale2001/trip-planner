@@ -26,6 +26,8 @@ public sealed record ComponentBridgeReadResult(string Id, string SessionId, stri
 
 public sealed record ComponentBridgeActionResult(string Id, string SessionId, string Kind, string Path, long Revision, bool Replayed, string ActionId, string IdempotencyKey);
 
+public sealed record ComponentBridgeQueryResult(string Id, string SessionId, string Kind, string Path, long Revision, string Query, string? ViewId, int Total, IReadOnlyList<JsonElement> Rows);
+
 public sealed class ComponentBridgeService(VaultService vaults)
 {
     public const string BridgeType = "mindspace-component-bridge";
@@ -36,6 +38,9 @@ public sealed class ComponentBridgeService(VaultService vaults)
     private static readonly Regex SchemePattern = new("^[A-Za-z][A-Za-z0-9+.-]*:", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> PrototypeKeys = new(StringComparer.Ordinal) { "__proto__", "constructor", "prototype" };
     private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "read", "query", "subscribe", "action" };
+    private const int MaxQueryScanRows = 1000;
+    private const int MaxQueryResultRows = 100;
+    private static readonly Regex QuerySchemePattern = new("[A-Za-z][A-Za-z0-9+.-]*://", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> ForbiddenPayloadKeys = new(StringComparer.Ordinal) { "token", "password", "passwd", "secret", "credential", "credentials", "apikey", "api_key", "authorization", "cookie", "storage", "localstorage", "sessionstorage", "fetch", "xmlhttprequest", "websocket", "eval", "function", "dom", "window", "document", "parent", "origin", "href", "srcdoc", "innerhtml" };
 
     public async Task<ComponentBridgeReadResult> ReadAsync(ComponentBridgeReadRequest request, CancellationToken ct = default)
@@ -170,6 +175,92 @@ public sealed class ComponentBridgeService(VaultService vaults)
         }
         var outcome = JsonSerializer.SerializeToElement(result);
         return new ComponentBridgeActionResult(id, sessionId, "action", outcome.GetProperty("Path").GetString()!, outcome.GetProperty("Revision").GetInt64(), outcome.GetProperty("replayed").GetBoolean(), request.ActionId!, request.IdempotencyKey!);
+    }
+
+
+    public async Task<ComponentBridgeQueryResult> QueryAsync(ComponentBridgeReadRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (kind, sessionId, id) = ValidateEnvelope(request);
+        if (string.Equals(kind, "subscribe", StringComparison.Ordinal))
+        {
+            throw new VaultException($"Component bridge kind '{kind}' is not wired yet.");
+        }
+        if (!string.Equals(kind, "query", StringComparison.Ordinal))
+        {
+            throw new VaultException("Invalid component bridge request.");
+        }
+        if (request.ActionId is not null || request.IdempotencyKey is not null || request.AssetRefs is not null || request.Payload is not null)
+        {
+            throw new VaultException("Invalid component bridge request.");
+        }
+        var query = request.Query ?? throw new VaultException("Invalid component bridge query.");
+        if (query.Length > 500 || query.StartsWith("//", StringComparison.Ordinal) || QuerySchemePattern.IsMatch(query))
+        {
+            throw new VaultException("Invalid component bridge query.");
+        }
+        var capability = request.Capability ?? throw new VaultException("Invalid component bridge capability.");
+        if (capability.PageId is not null || capability.RowId is not null || capability.TableId is null)
+        {
+            throw new VaultException("Component bridge queries are bound to a table capability only.");
+        }
+        var tableRef = SafeRef(capability.TableId, "tableId");
+        var path = await ResolveCapabilityPathAsync(tableRef, false, request.Vault, ct);
+        if (!path.EndsWith(".database.json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new VaultException("Component bridge queries run against database tables only.");
+        }
+        var file = await vaults.ReadAsync(request.Vault, path, ct);
+        if (file.Text is null)
+        {
+            throw new VaultException("Component bridge queries return text database tables only.");
+        }
+        JsonElement result;
+        try
+        {
+            result = DataEngine.Run("query", new
+            {
+                databases = new Dictionary<string, string> { [path] = file.Text },
+                path,
+                offset = 0,
+                limit = MaxQueryScanRows,
+            });
+        }
+        catch (McpException e)
+        {
+            throw new VaultException(e.Message);
+        }
+        var needle = query.Trim();
+        var matched = result.GetProperty("rows").EnumerateArray()
+            .Where(row => needle.Length == 0 || RowMatches(row, needle))
+            .ToList();
+        var viewId = result.TryGetProperty("view", out var view) && view.TryGetProperty("id", out var viewIdElement) && viewIdElement.ValueKind == JsonValueKind.String
+            ? viewIdElement.GetString()
+            : null;
+        return new ComponentBridgeQueryResult(id, sessionId, "query", file.Path, file.Revision, query, viewId, matched.Count,
+            matched.Take(MaxQueryResultRows).Select(row => row.Clone()).ToList());
+    }
+
+    private static bool RowMatches(JsonElement row, string needle)
+    {
+        foreach (var section in new[] { "cells", "values" })
+        {
+            if (row.TryGetProperty(section, out var values) && values.ValueKind == JsonValueKind.Object
+                && values.EnumerateObject().Any(property => CellSearchText(property.Value).Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string CellSearchText(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var inner))
+        {
+            return CellSearchText(inner);
+        }
+        return value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
     }
 
     private static (string Kind, string SessionId, string Id) ValidateEnvelope(ComponentBridgeReadRequest request)

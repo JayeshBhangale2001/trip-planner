@@ -274,5 +274,80 @@ public sealed class ComponentBridgeTests
         Assert.True(replay.Replayed);
         Assert.Single(JsonNode.Parse((await t.Vault.ReadAsync(null, "Sets.database.json", default)).Text!)!["rows"]!.AsArray());
     }
+
+    private static object TripDefinition() => new
+    {
+        version = 1,
+        name = "Trip",
+        properties = new object[]
+        {
+            new { id = "title", name = "Name", type = "title" },
+            new { id = "price", name = "Price", type = "number" },
+            new { id = "total", name = "Total", type = "formula", formula = "prop(\"Price\") * 2" },
+        },
+        rows = new[]
+        {
+            new { id = "r1", values = new { title = "Hotel", price = 120 }, created = "2026-11-19", updated = "2026-11-19" },
+            new { id = "r2", values = new { title = "Mountain hut", price = 40 }, created = "2026-11-19", updated = "2026-11-19" },
+            new { id = "r3", values = new { title = "Lake house", price = 80 }, created = "2026-11-19", updated = "2026-11-19" },
+        },
+        views = new[] { new { id = "view", name = "Table", type = "table", filters = Array.Empty<object>(), sorts = Array.Empty<object>(), filterMode = "and" } },
+        templates = Array.Empty<object>(),
+    };
+
+    [Fact]
+    public async Task Table_query_matches_evaluated_rows_case_insensitively()
+    {
+        await using var t = await TestVault.Open();
+        var written = await t.Vault.WriteTextAsync(null, "Trip.database.json", JsonSerializer.Serialize(TripDefinition()), null, null, true, default);
+        var service = new ComponentBridgeService(t.Vault);
+
+        var result = await service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: "mountain"));
+
+        Assert.Equal("req-1", result.Id);
+        Assert.Equal("session-123", result.SessionId);
+        Assert.Equal("query", result.Kind);
+        Assert.Equal("Trip.database.json", result.Path);
+        Assert.Equal(written.Revision, result.Revision);
+        Assert.Equal("mountain", result.Query);
+        Assert.Equal("view", result.ViewId);
+        Assert.Equal(1, result.Total);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal("r2", row.GetProperty("id").GetString());
+        Assert.Equal("Mountain hut", row.GetProperty("cells").GetProperty("title").GetProperty("value").GetString());
+        Assert.Equal(80, row.GetProperty("cells").GetProperty("total").GetProperty("value").GetInt32());
+
+        var all = await service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: "", id: "req-2"));
+        Assert.Equal(3, all.Total);
+        Assert.Equal(3, all.Rows.Count);
+
+        Assert.False(string.IsNullOrWhiteSpace(written.PublicId));
+        var byId = await service.QueryAsync(Request(kind: "query", tableId: written.PublicId, query: "lake", id: "req-3"));
+        Assert.Equal("Trip.database.json", byId.Path);
+        Assert.Equal(1, byId.Total);
+        Assert.Equal("r3", byId.Rows[0].GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Table_query_rejects_unsafe_or_unbound_requests()
+    {
+        await using var t = await TestVault.Open();
+        await t.Vault.WriteTextAsync(null, "Trip.database.json", JsonSerializer.Serialize(TripDefinition()), null, null, true, default);
+        await t.Vault.WriteTextAsync(null, "Notes/Welcome.md", "hello", null, null, true, default);
+        var service = new ComponentBridgeService(t.Vault);
+
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: "https://example.com")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: "//example.com")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: new string('x', 501))));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", pageId: "Trip.database.json", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", rowId: "r1", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Trip.database.json", query: "mountain", actionId: "log", idempotencyKey: "action-1")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "query", tableId: "Notes/Welcome.md", query: "hello")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "read", tableId: "Trip.database.json", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "subscribe", tableId: "Trip.database.json", query: "mountain")));
+        await Assert.ThrowsAsync<VaultException>(() => service.QueryAsync(Request(kind: "action", tableId: "Trip.database.json", query: "mountain", actionId: "log", idempotencyKey: "action-1")));
+    }
 }
+
 
