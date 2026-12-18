@@ -48,6 +48,7 @@ import {
   visibleRows,
   type Database,
   type DbFilter,
+  type DbFilterGroup,
   type DbFormatRule,
   type DbProperty,
   type DbResolvedFormat,
@@ -792,6 +793,44 @@ export class DatabaseViewComponent {
     this.editView(
       'filters',
       this.view()!.filters.filter((_, i) => i !== index),
+    );
+  }
+  protected addFilterGroup(): void {
+    const first = this.db()?.properties[0];
+    if (!first) return;
+    const group: DbFilterGroup = {
+      id: uid(),
+      mode: 'and',
+      filters: [{ property: first.id, operator: 'contains', value: '' }],
+    };
+    this.editView('filterGroups', [...(this.view()?.filterGroups ?? []), group]);
+  }
+  protected filterGroup(index: number, key: string, event: Event): void {
+    const groups = structuredClone(this.view()!.filterGroups ?? []);
+    Object.assign(groups[index]!, { [key]: this.text(event) });
+    this.editView('filterGroups', groups);
+  }
+  protected addGroupFilter(index: number): void {
+    const first = this.db()?.properties[0];
+    if (!first) return;
+    const groups = structuredClone(this.view()!.filterGroups ?? []);
+    groups[index]!.filters.push({ property: first.id, operator: 'contains', value: '' });
+    this.editView('filterGroups', groups);
+  }
+  protected groupFilter(groupIndex: number, index: number, key: string, event: Event): void {
+    const groups = structuredClone(this.view()!.filterGroups ?? []);
+    Object.assign(groups[groupIndex]!.filters[index]!, { [key]: this.text(event) });
+    this.editView('filterGroups', groups);
+  }
+  protected removeGroupFilter(groupIndex: number, index: number): void {
+    const groups = structuredClone(this.view()!.filterGroups ?? []);
+    groups[groupIndex]!.filters = groups[groupIndex]!.filters.filter((_, i) => i !== index);
+    this.editView('filterGroups', groups);
+  }
+  protected removeFilterGroup(index: number): void {
+    this.editView(
+      'filterGroups',
+      (this.view()!.filterGroups ?? []).filter((_, i) => i !== index),
     );
   }
   protected addSort(): void {

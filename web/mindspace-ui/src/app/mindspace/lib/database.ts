@@ -47,6 +47,11 @@ export interface DbFilter {
   operator: 'contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
   value: string;
 }
+export interface DbFilterGroup {
+  id: string;
+  mode: 'and' | 'or';
+  filters: DbFilter[];
+}
 export type DbFormatTone = 'gray' | 'blue' | 'green' | 'red';
 export interface DbFormatRule {
   id: string;
@@ -99,6 +104,7 @@ export interface DbView {
   search?: string;
   formatRules?: DbFormatRule[];
   summaries?: DbSummary[];
+  filterGroups?: DbFilterGroup[];
 }
 export interface DbTemplate {
   id: string;
@@ -352,6 +358,33 @@ export function parseDatabase(source: string): Database {
   )
     throw Error('Invalid view summaries.');
   if (
+    db.views.some(
+      (v) =>
+        v.filterGroups !== undefined &&
+        (!Array.isArray(v.filterGroups) ||
+          v.filterGroups.length > 10 ||
+          v.filterGroups.some(
+            (g) =>
+              !g ||
+              typeof g.id !== 'string' ||
+              !g.id ||
+              !['and', 'or'].includes(g.mode) ||
+              !Array.isArray(g.filters) ||
+              g.filters.length > 20 ||
+              g.filters.some(
+                (f) =>
+                  !f ||
+                  typeof f.property !== 'string' ||
+                  !f.property ||
+                  typeof f.value !== 'string' ||
+                  !operators.includes(f.operator),
+              ),
+          ) ||
+          new Set(v.filterGroups.map((g) => g?.id)).size !== v.filterGroups.length),
+    )
+  )
+    throw Error('Invalid saved filter groups.');
+  if (
     db.templates.some(
       (t) =>
         typeof t.name !== 'string' ||
@@ -550,9 +583,17 @@ export function visibleRows(
     )
       return false;
     const test = (f: DbFilter) => cellMatches(cell(row, f.property), f.operator, f.value);
-    return (
+    const legacy =
       !view.filters.length ||
-      (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test))
+      (view.filterMode === 'or' ? view.filters.some(test) : view.filters.every(test));
+    if (!legacy) return false;
+    // Saved compound groups are one level deep: every group must pass, and
+    // inside a group its own AND/OR mode applies. Groups combine with the
+    // legacy flat filters above by AND, so old views are unchanged.
+    return (view.filterGroups ?? []).every(
+      (g) =>
+        !g.filters.length ||
+        (g.mode === 'or' ? g.filters.some(test) : g.filters.every(test)),
     );
   });
   return rows.sort((a, b) => {

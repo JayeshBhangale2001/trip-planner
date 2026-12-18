@@ -16,6 +16,7 @@ import {
   serializeDatabase,
   viewSummaries,
   visibleRows,
+  type DbFilterGroup,
   type DbFormatRule,
   type DbSummary,
 } from './database';
@@ -307,5 +308,87 @@ describe('configurable view summaries', () => {
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
     db.views[0]!.summaries = Array.from({ length: 51 }, (_, i) => sumRule({ id: 's' + i }));
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
+  });
+});
+
+describe('saved compound filter groups', () => {
+  const group = (patch: Record<string, unknown> = {}) =>
+    ({
+      id: 'g1',
+      mode: 'and',
+      filters: [{ property: 'price', operator: 'gt', value: '10' }],
+      ...patch,
+    }) as DbFilterGroup;
+  function twoRows() {
+    const s = setup();
+    const other = newRow(s.db);
+    other.values['price'] = 5;
+    other.values['qty'] = 2;
+    s.db.rows.push(other);
+    const evaluate = databaseEvaluator(() => s.db);
+    return { ...s, other, cellFor: (r: typeof s.row, id: string) => evaluate('db', s.db, r, id) };
+  }
+  it('roundtrips saved groups through shared validation', () => {
+    const { db } = setup();
+    db.views[0]!.filterGroups = [group(), group({ id: 'g2', mode: 'or' })];
+    expect(parseDatabase(serializeDatabase(db)).views[0]?.filterGroups).toEqual(db.views[0]!.filterGroups);
+  });
+  it('applies AND inside a group, OR inside a group, and AND across groups', () => {
+    const { db, row, other, cellFor } = twoRows();
+    const view = db.views[0]!;
+    view.filterGroups = [
+      group({
+        filters: [
+          { property: 'price', operator: 'gt', value: '10' },
+          { property: 'qty', operator: 'equals', value: '2' },
+        ],
+      }),
+    ];
+    // AND group: row1 fails qty, row2 fails price.
+    expect(visibleRows(db, view, cellFor).map((r) => r.id)).toEqual([]);
+    view.filterGroups[0]!.mode = 'or';
+    expect(visibleRows(db, view, cellFor).map((r) => r.id)).toEqual([row.id, other.id]);
+    // A second group must also pass: qty > 2 keeps only row1.
+    view.filterGroups.push(
+      group({ id: 'g2', filters: [{ property: 'qty', operator: 'gt', value: '2' }] }),
+    );
+    expect(visibleRows(db, view, cellFor).map((r) => r.id)).toEqual([row.id]);
+    // Legacy flat filters still combine by AND with the groups.
+    view.filters = [{ property: 'price', operator: 'gt', value: '100' }];
+    expect(visibleRows(db, view, cellFor)).toEqual([]);
+    view.filters = [];
+    // An empty group is vacuous, not a rejection.
+    view.filterGroups = [group({ filters: [] })];
+    expect(visibleRows(db, view, cellFor).map((r) => r.id)).toEqual([row.id, other.id]);
+  });
+  it.each([
+    ['bad mode', { mode: 'xor' }],
+    ['empty id', { id: '' }],
+    ['non-string mode', { mode: 1 }],
+    ['bad operator', { filters: [{ property: 'price', operator: 'like', value: '1' }] }],
+    ['empty property', { filters: [{ property: '', operator: 'gt', value: '1' }] }],
+    ['non-string value', { filters: [{ property: 'price', operator: 'gt', value: 3 }] }],
+    ['filters not an array', { filters: {} }],
+  ])('rejects a filter group with %s', (_label, patch) => {
+    const { db } = setup();
+    db.views[0]!.filterGroups = [group(patch)];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/filter groups/);
+  });
+  it('rejects duplicate group ids, more than 10 groups and more than 20 filters in a group', () => {
+    const { db } = setup();
+    db.views[0]!.filterGroups = [group(), group()];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/filter groups/);
+    db.views[0]!.filterGroups = Array.from({ length: 11 }, (_, i) => group({ id: 'g' + i }));
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/filter groups/);
+    db.views[0]!.filterGroups = [
+      group({
+        filters: Array.from({ length: 21 }, () => ({
+          property: 'price',
+          operator: 'gt' as const,
+          value: '1',
+        })),
+      }),
+    ];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/filter groups/);
   });
 });
