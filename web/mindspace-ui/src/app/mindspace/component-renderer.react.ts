@@ -1,3 +1,5 @@
+import { Surface } from './ui/surface';
+import { Card, Badge, Button, Separator } from './ui/primitives';
 import * as React from 'react';
 import {
   parseComponentTemplate,
@@ -35,11 +37,15 @@ export function ComponentRenderer(p: {
       children = (node.children ?? []).map(render);
     const text = node.tag === 'Button' ? label(node.children ?? []) : '';
     switch (node.tag) {
-      case 'Button':
+      case 'Button': {
+        const action = p.action?.(a['action'] ?? '', a['label'] || text, index);
+        if (React.isValidElement(action) && action.type === 'button')
+          return h(Button, { key: index, asChild: true }, action);
         return (
-          p.action?.(a['action'] ?? '', a['label'] || text, index) ??
-          h('button', { key: index, disabled: true }, a['label'] || text || 'Action unavailable')
+          action ??
+          h(Button, { key: index, disabled: true }, a['label'] || text || 'Action unavailable')
         );
+      }
       case 'Value':
         return h(
           'output',
@@ -54,7 +60,7 @@ export function ComponentRenderer(p: {
           style: { maxWidth: '100%', height: 'auto' },
         });
       case 'Divider':
-        return h('hr', { key: index });
+        return h(Separator, { key: index });
       case 'Link': {
         const url = componentUrl(a['href'] ?? '');
         return h(
@@ -84,17 +90,23 @@ export function ComponentRenderer(p: {
         return h('p', { key: index, style: { margin: 0, overflowWrap: 'anywhere' } }, children);
       case 'Badge':
         return h(
-          'span',
+          Badge,
           {
             key: index,
             role: 'status',
-            className: 'component-badge',
-            style: {
-              border: '1px solid currentColor',
-              borderRadius: 12,
-              padding: '2px 8px',
-              alignSelf: 'start',
-            },
+            tone: ['good', 'warn', 'bad'].includes(a['tone'])
+              ? (a['tone'] as 'good' | 'warn' | 'bad')
+              : 'neutral',
+          },
+          children,
+        );
+      case 'Card':
+        return h(
+          Card,
+          {
+            key: index,
+            className: 'component-card ms-stack',
+            style: { padding: 'var(--ms-space)' },
           },
           children,
         );
@@ -110,14 +122,6 @@ export function ComponentRenderer(p: {
               flexWrap: node.tag === 'Columns' ? 'wrap' : undefined,
               gap: 12,
               minWidth: 0,
-              ...(node.tag === 'Card'
-                ? {
-                    padding: 16,
-                    border: '1px solid var(--border,#ddd)',
-                    borderRadius: 12,
-                    background: 'var(--stage,transparent)',
-                  }
-                : {}),
             },
           },
           children,
@@ -125,7 +129,7 @@ export function ComponentRenderer(p: {
     }
   };
   return h(
-    'div',
+    Surface,
     { 'data-testid': 'component-renderer', style: { minWidth: 0 } },
     parseComponentTemplate(p.source).map(render),
   );
