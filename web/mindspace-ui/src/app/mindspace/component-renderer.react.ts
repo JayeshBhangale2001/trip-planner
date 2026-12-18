@@ -20,6 +20,10 @@ import {
 } from './lib/component-template';
 import type { FormulaValue } from './lib/formula';
 import { formatFormula } from './lib/formula';
+import {
+  normalizeComponentPresentation,
+  type ComponentPresentation,
+} from './lib/component-library';
 const h = React.createElement;
 /**
  * Error boundary for mounted component subtrees: a render-phase throw inside one
@@ -50,7 +54,10 @@ export function ComponentRenderer(p: {
   open?: (path: string) => void;
   action?: (id: string, label: string, key: number) => React.ReactNode;
   fallback?: string;
+  /** Accessible sizing/focus applied to the mount surface; hosts pass the resolved presentation. */
+  presentation?: ComponentPresentation;
 }) {
+  const presentation = normalizeComponentPresentation(p.presentation);
   const label = (nodes: TemplateNode[]): string =>
     nodes
       .map(
@@ -259,7 +266,27 @@ export function ComponentRenderer(p: {
     { key: p.source, fallback: p.fallback },
     h(
       Surface,
-      { 'data-testid': 'component-renderer', style: { minWidth: 0 } },
+      {
+        'data-testid': 'component-renderer',
+        'data-component-sizing': presentation.sizing,
+        'data-component-focusable': String(presentation.focusable),
+        role: presentation.accessibleLabel ? 'region' : undefined,
+        'aria-label': presentation.accessibleLabel || undefined,
+        tabIndex: presentation.focusable ? 0 : undefined,
+        style: {
+          minWidth: 0,
+          minHeight: presentation.minHeight || undefined,
+          width: presentation.sizing === 'full' ? '100%' : undefined,
+          maxWidth:
+            presentation.sizing === 'compact'
+              ? '24rem'
+              : presentation.sizing === 'standard'
+                ? '42rem'
+                : presentation.sizing === 'wide'
+                  ? '72rem'
+                  : undefined,
+        },
+      },
       parseComponentTemplate(p.source).map(render),
     ),
   );

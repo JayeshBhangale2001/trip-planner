@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   componentManifest,
   componentManifests,
+  componentTemplate,
+  componentTemplates,
+  instantiateComponentTemplate,
+  parseComponentTemplateFile,
   componentRegistry,
   createLibraryComponent,
   lastWorkingVersion,
@@ -213,6 +217,7 @@ describe('component library contract', () => {
       versions: [1],
       lastWorkingVersion: 1,
       sourceLength: d0.source.length,
+      presentation: { sizing: 'auto', minHeight: 0, focusable: false, accessibleLabel: 'Metric' },
     });
     const d = publishLibraryComponent(d0, { ...d0, source: '<Text>New</Text>', properties: [] });
     const m = componentManifest(d);
@@ -245,10 +250,148 @@ describe('component library contract', () => {
         ],
       },
       { ...good, sourceLength: -1 },
+      { ...good, presentation: { sizing: 'huge' } },
+      { ...good, presentation: { minHeight: 2001 } },
+      { ...good, presentation: { minHeight: 1.5 } },
+      { ...good, presentation: { focusable: 'yes' } },
+      { ...good, presentation: { accessibleLabel: 42 } },
+      { ...good, presentation: { tabIndex: 0 } },
     ];
     for (const value of bad)
       expect(() => parseComponentManifest(JSON.stringify(value))).toThrow(/manifest/);
     expect(() => parseComponentManifest('{')).toThrow(/manifest/);
+  });
+  it('accepts a legacy manifest without presentation and applies the defaults', () => {
+    const good = componentManifest(original());
+    const legacy = { ...good } as Record<string, unknown>;
+    delete legacy['presentation'];
+    expect(parseComponentManifest(JSON.stringify(legacy))).toEqual({
+      ...good,
+      presentation: { sizing: 'auto', minHeight: 0, focusable: false, accessibleLabel: '' },
+    });
+  });
+  it('validates accessible sizing/focus presentation and carries it through publish and resolve', () => {
+    const d0 = {
+      ...original(),
+      presentation: {
+        sizing: 'wide' as const,
+        minHeight: 120,
+        focusable: true,
+        accessibleLabel: '  Sales metric  ',
+      },
+    };
+    const parsed = parseComponentFile(JSON.stringify(d0)) as typeof d0;
+    const i = newComponentInstance('a', parsed.id);
+    expect(resolveComponentInstance(parsed, i).presentation).toEqual({
+      sizing: 'wide',
+      minHeight: 120,
+      focusable: true,
+      accessibleLabel: 'Sales metric',
+    });
+    expect(componentManifest(parsed).presentation).toEqual(
+      resolveComponentInstance(parsed, i).presentation,
+    );
+    expect(resolveComponentInstance(original(), newComponentInstance('b', 'metric')).presentation).toEqual({
+      sizing: 'auto',
+      minHeight: 0,
+      focusable: false,
+      accessibleLabel: 'Metric',
+    });
+    const republished = publishLibraryComponent(parsed, {
+      name: parsed.name,
+      source: '<Text>New</Text>',
+      properties: [],
+      fallback: parsed.fallback,
+      disabled: parsed.disabled,
+    });
+    expect(republished.presentation).toEqual(parsed.presentation);
+    const replaced = publishLibraryComponent(republished, {
+      ...republished,
+      presentation: { sizing: 'compact' },
+    });
+    expect(resolveComponentInstance(replaced, newComponentInstance('c', replaced.id)).presentation).toEqual({
+      sizing: 'compact',
+      minHeight: 0,
+      focusable: false,
+      accessibleLabel: 'Metric',
+    });
+    const invalid: unknown[] = [
+      { sizing: 'huge' },
+      { minHeight: -1 },
+      { minHeight: 2001 },
+      { minHeight: 1.5 },
+      { focusable: 'yes' },
+      { accessibleLabel: 'x'.repeat(201) },
+      { accessibleLabel: 42 },
+      { onClick: 'run' },
+      'wide',
+    ];
+    for (const presentation of invalid)
+      expect(() =>
+        parseComponentFile(JSON.stringify({ ...original(), presentation })),
+      ).toThrow(/presentation/);
+  });
+  it('exports reusable templates and instantiates independent typed instances from them', () => {
+    const d = { ...original(), presentation: { sizing: 'compact' as const, focusable: true } };
+    const t = componentTemplate(d, 'metric-card', 'Metric card');
+    expect(t).toEqual(
+      expect.objectContaining({
+        kind: 'mindspace-component-template',
+        id: 'metric-card',
+        definition: 'metric',
+        version: 1,
+        bindings: {},
+        presentation: { sizing: 'compact', minHeight: 0, focusable: true, accessibleLabel: 'Metric' },
+      }),
+    );
+    expect(t.props).toEqual({ Title: 'Metric', Value: 0, Description: 'Configure this component or edit its JSX.' });
+    expect(parseComponentTemplateFile(JSON.stringify(t))).toEqual(t);
+    const a = instantiateComponentTemplate(t, 'a', {
+      props: { Value: 5 },
+      bindings: { Value: 'Count' },
+    });
+    expect(a).toEqual(
+      expect.objectContaining({ definition: 'metric', componentVersion: 1, disabled: false }),
+    );
+    expect(resolveComponentInstance(d, a, { Count: 9 }).values['Value']).toBe(9);
+    expect(resolveComponentInstance(d, a, { Count: 9 }).presentation.sizing).toBe('compact');
+    a.props['Value'] = 7;
+    expect(t.props['Value']).toBe(0);
+    const b = instantiateComponentTemplate(t, 'b');
+    expect(b.props).toEqual(t.props);
+    expect(b.props).not.toBe(t.props);
+    const published = publishLibraryComponent(d, { ...d, source: '<Text>New</Text>', properties: [] });
+    const oldTemplate = componentTemplate(published, 'old-metric', 'Old metric', 1);
+    const pinned = instantiateComponentTemplate(oldTemplate, 'pinned');
+    expect(resolveComponentInstance(published, pinned).source).toBe(d.source);
+    expect(() => componentTemplate(d, 'bad id!')).toThrow(/template identity/);
+    expect(() => componentTemplate(published, 'future', 'Future', 999)).toThrow(/unavailable/);
+    expect(() => instantiateComponentTemplate(t, 'x', { props: { Missing: 1 } })).toThrow(/Undeclared/);
+    expect(() => instantiateComponentTemplate(t, 'x', { props: { Value: 'five' } })).toThrow(/Invalid value/);
+    expect(() => instantiateComponentTemplate(t, 'x', { bindings: { Missing: 'Count' } })).toThrow(/Undeclared/);
+    expect(() => instantiateComponentTemplate(t, 'x', { context: '../Outside.mindpage.json' })).toThrow();
+    const bad: unknown[] = [
+      { ...t, kind: 'other' },
+      { ...t, props: { Value: 'five' } },
+      { ...t, props: { Missing: 1 } },
+      { ...t, presentation: { sizing: 'huge' } },
+      { ...t, version: 0 },
+    ];
+    for (const value of bad)
+      expect(() => parseComponentTemplateFile(JSON.stringify(value))).toThrow(/template/);
+  });
+  it('lists component templates with paths and keeps malformed files as errors', () => {
+    const d = original();
+    const t = componentTemplate(d, 'metric-card', 'Metric card');
+    const listed = componentTemplates({
+      'Templates/Metric.component-template.json': JSON.stringify(t),
+      'Templates/Broken.component-template.json': '{',
+      'Widgets/Metric.component.json': JSON.stringify(d),
+    });
+    expect(listed.templates.map((x) => x.id)).toEqual(['metric-card']);
+    expect(listed.templates[0]!.path).toBe('Templates/Metric.component-template.json');
+    expect(listed.errors).toHaveLength(1);
+    expect(listed.errors[0]!.path).toBe('Templates/Broken.component-template.json');
   });
   it('lists registry manifests with paths and keeps malformed files as errors', () => {
     const d = original();

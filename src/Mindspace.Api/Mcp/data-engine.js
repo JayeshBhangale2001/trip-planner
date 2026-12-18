@@ -6684,7 +6684,9 @@ function prepareDiaryChange(manifestSource, source, revision, change, now) {
 "./component-library":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isComponentFilePath = exports.isComponentInstancePath = exports.isComponentDefinitionPath = void 0;
+exports.isComponentFilePath = exports.isComponentTemplatePath = exports.isComponentInstancePath = exports.isComponentDefinitionPath = void 0;
+exports.normalizeComponentPresentation = normalizeComponentPresentation;
+exports.resolveComponentPresentation = resolveComponentPresentation;
 exports.parseComponentFile = parseComponentFile;
 exports.createLibraryComponent = createLibraryComponent;
 exports.publishLibraryComponent = publishLibraryComponent;
@@ -6699,6 +6701,10 @@ exports.newComponentInstance = newComponentInstance;
 exports.resolveComponentInstance = resolveComponentInstance;
 exports.componentRegistry = componentRegistry;
 exports.componentManifests = componentManifests;
+exports.parseComponentTemplateFile = parseComponentTemplateFile;
+exports.componentTemplate = componentTemplate;
+exports.instantiateComponentTemplate = instantiateComponentTemplate;
+exports.componentTemplates = componentTemplates;
 const component_template_1 = require("./component-template");
 const database_1 = require("./database");
 const formula_1 = require("./formula");
@@ -6706,6 +6712,8 @@ const isComponentDefinitionPath = (p) => p.toLowerCase().endsWith('.component.js
 exports.isComponentDefinitionPath = isComponentDefinitionPath;
 const isComponentInstancePath = (p) => p.toLowerCase().endsWith('.component-instance.json');
 exports.isComponentInstancePath = isComponentInstancePath;
+const isComponentTemplatePath = (p) => p.toLowerCase().endsWith('.component-template.json');
+exports.isComponentTemplatePath = isComponentTemplatePath;
 const isComponentFilePath = (p) => (0, exports.isComponentDefinitionPath)(p) || (0, exports.isComponentInstancePath)(p);
 exports.isComponentFilePath = isComponentFilePath;
 const record = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -6715,6 +6723,40 @@ const key = (v) => typeof v === 'string' &&
 const value = (v) => typeof v === 'boolean' ||
     (typeof v === 'number' && Number.isFinite(v)) ||
     (typeof v === 'string' && v.length <= 10000);
+const componentSizings = ['auto', 'compact', 'standard', 'wide', 'full'];
+const presentationKeys = ['sizing', 'minHeight', 'focusable', 'accessibleLabel'];
+function assertPresentation(v) {
+    if (v === undefined)
+        return;
+    if (!record(v) ||
+        Object.keys(v).some((k) => !presentationKeys.includes(k)) ||
+        (v['sizing'] !== undefined && !componentSizings.includes(String(v['sizing']))) ||
+        (v['minHeight'] !== undefined &&
+            (!Number.isInteger(v['minHeight']) ||
+                Number(v['minHeight']) < 0 ||
+                Number(v['minHeight']) > 2000)) ||
+        (v['focusable'] !== undefined && typeof v['focusable'] !== 'boolean') ||
+        (v['accessibleLabel'] !== undefined &&
+            (typeof v['accessibleLabel'] !== 'string' || v['accessibleLabel'].length > 200)))
+        throw Error('Invalid component presentation.');
+}
+/**
+ * Applies presentation defaults: auto sizing, no minimum height, not focusable,
+ * and the definition name as the accessible label when none is given.
+ */
+function normalizeComponentPresentation(presentation, fallbackLabel = '') {
+    assertPresentation(presentation);
+    const label = presentation?.accessibleLabel?.trim() ?? '';
+    return {
+        sizing: presentation?.sizing ?? 'auto',
+        minHeight: presentation?.minHeight ?? 0,
+        focusable: presentation?.focusable ?? false,
+        accessibleLabel: label || fallbackLabel,
+    };
+}
+function resolveComponentPresentation(d) {
+    return normalizeComponentPresentation(d.presentation, d.name);
+}
 function release(v) {
     if (!record(v) ||
         !Number.isInteger(v['version']) ||
@@ -6785,6 +6827,7 @@ function parseComponentFile(source) {
                 throw Error('Invalid component version history.');
             versions.add(old.version);
         }
+        assertPresentation(d.presentation);
         return d;
     }
     if (v['kind'] !== 'mindspace-component-instance' ||
@@ -6854,6 +6897,11 @@ function publishLibraryComponent(current, draft) {
             ...current.previous,
         ].slice(0, 5),
     };
+    const presentation = draft.presentation ?? current.presentation;
+    if (presentation === undefined)
+        delete next.presentation;
+    else
+        next.presentation = presentation;
     return parseComponentFile(JSON.stringify(next));
 }
 function rollbackLibraryComponent(current, targetVersion) {
@@ -6959,6 +7007,7 @@ function componentManifest(d) {
         versions: [valid.version, ...valid.previous.map((v) => v.version)],
         lastWorkingVersion: lastWorkingVersion(valid)?.version ?? null,
         sourceLength: valid.source.length,
+        presentation: resolveComponentPresentation(valid),
     };
 }
 function parseComponentManifest(source) {
@@ -7015,7 +7064,15 @@ function parseComponentManifest(source) {
     if (v['lastWorkingVersion'] !== null &&
         !versions.includes(Number(v['lastWorkingVersion'])))
         throw Error('Invalid component manifest versions.');
-    return v;
+    let presentation;
+    try {
+        assertPresentation(v['presentation']);
+        presentation = normalizeComponentPresentation(v['presentation']);
+    }
+    catch {
+        throw Error('Invalid component manifest presentation.');
+    }
+    return { ...v, presentation };
 }
 function newComponentInstance(id, definition) {
     return parseComponentFile(JSON.stringify({
@@ -7053,7 +7110,12 @@ function resolveComponentInstance(d, i, context = {}) {
             throw Error('Invalid value for component property ' + p.name);
         values[p.name] = v;
     }
-    return { source: selected.source, version: selected.version, values };
+    return {
+        source: selected.source,
+        version: selected.version,
+        values,
+        presentation: resolveComponentPresentation(d),
+    };
 }
 function componentRegistry(files) {
     const definitions = Object.create(null), errors = [], ambiguous = new Set();
@@ -7089,6 +7151,166 @@ function componentManifests(files) {
         .map(({ path, definition }) => ({ ...componentManifest(definition), path }))
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return { manifests, errors: registry.errors };
+}
+const typedDefault = (type, v) => value(v) &&
+    typeof v ===
+        { text: 'string', number: 'number', checkbox: 'boolean' }[type];
+function parseComponentTemplateFile(source) {
+    if (typeof source !== 'string' || source.length > 750000)
+        throw Error('Component template exceeds 750,000 characters.');
+    let v;
+    try {
+        v = JSON.parse(source);
+    }
+    catch {
+        throw Error('Invalid component template JSON.');
+    }
+    if (!record(v) ||
+        v['schemaVersion'] !== 1 ||
+        v['kind'] !== 'mindspace-component-template' ||
+        !key(v['id']) ||
+        !key(v['definition']) ||
+        typeof v['name'] !== 'string' ||
+        !v['name'].trim() ||
+        v['name'].length > 200 ||
+        !Number.isInteger(v['version']) ||
+        Number(v['version']) < 1 ||
+        !record(v['props']) ||
+        !record(v['bindings']) ||
+        Object.keys(v['props']).length > 50 ||
+        Object.keys(v['bindings']).length > 50)
+        throw Error('Invalid component template.');
+    try {
+        assertPresentation(v['presentation']);
+    }
+    catch {
+        throw Error('Invalid component template presentation.');
+    }
+    if (!Array.isArray(v['properties']) || v['properties'].length > 50)
+        throw Error('Invalid component template properties.');
+    const byName = new Map();
+    for (const prop of v['properties']) {
+        if (!record(prop) ||
+            !key(prop['name']) ||
+            byName.has(String(prop['name'])) ||
+            !['text', 'number', 'checkbox'].includes(String(prop['type'])) ||
+            !typedDefault(String(prop['type']), prop['default']))
+            throw Error('Invalid component template properties.');
+        byName.set(String(prop['name']), prop);
+    }
+    const declared = (bag) => Object.entries(bag).every(([k, val]) => {
+        const prop = byName.get(k);
+        return !!prop && typedDefault(prop.type, val);
+    });
+    if (!declared(v['props']) ||
+        Object.entries(v['bindings']).some(([k, val]) => !byName.has(k) ||
+            typeof val !== 'string' ||
+            !val ||
+            val.length > 200 ||
+            ['__proto__', 'constructor', 'prototype'].includes(val)))
+        throw Error('Invalid component template props or bindings.');
+    if (v['context'] !== undefined &&
+        (typeof v['context'] !== 'string' ||
+            !(0, database_1.safeVaultPath)(v['context']) ||
+            !v['context'].endsWith('.mindpage.json')))
+        throw Error('Component template context must be a native page in this vault.');
+    const t = v;
+    return {
+        ...t,
+        properties: t.properties.map((prop) => ({ ...prop })),
+        props: { ...t.props },
+        bindings: { ...t.bindings },
+        presentation: normalizeComponentPresentation(t.presentation, t.name),
+    };
+}
+/**
+ * Exports a reusable template from a validated definition version. The template
+ * copies that version's typed prop defaults and the definition's resolved
+ * presentation; editing the template or an instance never mutates the definition.
+ */
+function componentTemplate(d, id, name = d.name, version = d.version) {
+    const valid = parseComponentFile(JSON.stringify(d));
+    if (!key(id))
+        throw Error('Invalid component template identity.');
+    if (typeof name !== 'string' || !name.trim() || name.length > 200)
+        throw Error('Invalid component template name.');
+    const selected = releaseCandidates(valid).find((c) => c.version === version);
+    if (!selected || !isWorkingRelease(selected))
+        throw Error('Component template version is unavailable.');
+    return parseComponentTemplateFile(JSON.stringify({
+        schemaVersion: 1,
+        kind: 'mindspace-component-template',
+        id,
+        name: name.trim(),
+        definition: valid.id,
+        version: selected.version,
+        properties: selected.properties,
+        props: Object.fromEntries(selected.properties.map((prop) => [prop.name, prop.default])),
+        bindings: {},
+        presentation: resolveComponentPresentation(valid),
+    }));
+}
+/**
+ * Instantiates a template as an independent instance pinned to the template's
+ * version. Overrides must use props the template declares, with typed values;
+ * omitted props keep the template's copied defaults.
+ */
+function instantiateComponentTemplate(t, instanceId, overrides = {}) {
+    const valid = parseComponentTemplateFile(JSON.stringify(t));
+    if (!key(instanceId))
+        throw Error('Invalid component instance identity.');
+    const byName = new Map(valid.properties.map((prop) => [prop.name, prop]));
+    for (const [k, val] of Object.entries(overrides.props ?? {})) {
+        const prop = byName.get(k);
+        if (!prop)
+            throw Error('Undeclared component template property: ' + k);
+        if (!typedDefault(prop.type, val))
+            throw Error('Invalid value for component property ' + k);
+    }
+    for (const [k, val] of Object.entries(overrides.bindings ?? {})) {
+        if (!byName.has(k))
+            throw Error('Undeclared component template property: ' + k);
+        if (typeof val !== 'string' ||
+            !val ||
+            val.length > 200 ||
+            ['__proto__', 'constructor', 'prototype'].includes(val))
+            throw Error('Invalid component template binding for property ' + k);
+    }
+    const instance = newComponentInstance(instanceId, valid.definition);
+    instance.componentVersion = valid.version;
+    instance.props = { ...valid.props, ...(overrides.props ?? {}) };
+    instance.bindings = { ...valid.bindings, ...(overrides.bindings ?? {}) };
+    if (overrides.context !== undefined)
+        instance.context = overrides.context;
+    if (overrides.disabled !== undefined)
+        instance.disabled = overrides.disabled;
+    return parseComponentFile(JSON.stringify(instance));
+}
+function componentTemplates(files) {
+    const templates = new Map(), errors = [], ambiguous = new Set();
+    const paths = Object.keys(files).filter(exports.isComponentTemplatePath);
+    if (paths.length > 100 || paths.reduce((n, p) => n + files[p].length, 0) > 4000000)
+        throw Error('Component template library exceeds 100 templates or 4,000,000 characters.');
+    for (const path of paths)
+        try {
+            const template = parseComponentTemplateFile(files[path]);
+            if (templates.has(template.id) || ambiguous.has(template.id)) {
+                const first = templates.get(template.id);
+                if (first)
+                    errors.push({ path: first.path, message: 'Duplicate component template: ' + template.id });
+                templates.delete(template.id);
+                ambiguous.add(template.id);
+                throw Error('Duplicate component template: ' + template.id);
+            }
+            templates.set(template.id, { ...template, path });
+        }
+        catch (e) {
+            errors.push({ path, message: e.message });
+        }
+    return {
+        templates: [...templates.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+        errors,
+    };
 }
 
 },

@@ -104,6 +104,7 @@ export function ComponentFileSurface(p: ComponentSurfaceProps) {
     values: Record<string, FormulaValue> = {},
     previewError = '',
     version = 0;
+  let presentation: ReturnType<typeof resolveComponentInstance>['presentation'] | undefined;
   try {
     if (!definition) throw Error('Component definition is missing or has a duplicate identity.');
     const candidate =
@@ -111,7 +112,11 @@ export function ComponentFileSurface(p: ComponentSurfaceProps) {
         ? { ...definition, properties: JSON.parse(schema || JSON.stringify(definition.properties)) }
         : definition;
     parseComponentFile(JSON.stringify(candidate));
-    ({ source, values, version } = resolveComponentInstance(candidate, instance, p.context));
+    ({ source, values, version, presentation } = resolveComponentInstance(
+      candidate,
+      instance,
+      p.context,
+    ));
   } catch (e) {
     previewError = (e as Error).message;
   }
@@ -160,6 +165,7 @@ export function ComponentFileSurface(p: ComponentSurfaceProps) {
           return values[name]!;
         },
         assets: p.assets,
+        presentation,
         open: p.open,
         action: (id, label, key) =>
           h(
