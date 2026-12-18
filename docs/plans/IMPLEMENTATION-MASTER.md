@@ -269,7 +269,7 @@ F1 local validation passed: 527 frontend tests, 137 backend tests, production bu
 
 The owner wants a MyFitnessPal-style Android app, with ChatGPT logging food through MCP. That plan is [FITNESS-PAL.md](FITNESS-PAL.md). It replaces F2–F5 and the composed Gym app (#61) as the fitness product. Those screens stay in the repo until a later, reversible hide. The Explore app (#62) is not the fitness product and is not deleted by this plan.
 
-FP1–FP5 landed in PR #67 (`ce2c89f`), MCP App inline cards in PR #68 (`620c3f4`), and the follow-up Fitness Pal review fixes PR addresses USDA header authentication, duplicate serving labels, snackbar Undo, shared Mindspace theming, Diary equation operators, and `360x800` clearance. Remaining open milestones: N4–N7 in [NOTION-UI.md](NOTION-UI.md), and moving off the free Render Postgres (`mindspace-db`) before 13 Dec 2026.
+FP1–FP5 landed in PR #67 (`ce2c89f`), MCP App inline cards in PR #68 (`620c3f4`), and the follow-up Fitness Pal review fixes PR addresses USDA header authentication, duplicate serving labels, snackbar Undo, shared Mindspace theming, Diary equation operators, and `360x800` clearance. N4–N7 have since landed: N4 in PR #75 (`1e8a8e6`), N5 in PR #76 (`3d1a739`), N6 in PR #80 (`7b4f567`), and N7 in PR #79 (`7129570`) with its inbox remainder in PR #81 (`a1b0af2`). Still open: moving off the free Render Postgres (`mindspace-db`), whose free-plan expiry was 13 Dec 2026 and has passed. The Fitness vault already points its `DATABASE_URL` at a free Neon Postgres (see `ASSUMPTIONS.md`), but the repo docs do not confirm that the Render database itself was migrated or removed, so verify that in the Render dashboard rather than assuming it is done.
 
 ## Generic application platform — active direction
 
