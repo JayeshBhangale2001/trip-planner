@@ -268,7 +268,7 @@ interface ToastNote {
                         </nav>
                         <app-reminders [path]="file.path" /><app-automations [path]="file.path" />
                         @if (appPageFor(file.path)) { <span class="app-pill">App</span> }
-                        @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" (open)="openFile($event)" /> }
+                        @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" /> }
                         <button type="button" class="icon-btn" title="Favorite" [class.active]="bookmarks().includes(file.path)" [attr.aria-pressed]="bookmarks().includes(file.path)" (click)="toggleBookmarkPath(file.path)"><app-icon name="star" /></button>
                         @if (vault.kind() === 'server') {
                           <button type="button" class="icon-btn" title="Share" (click)="shareTick.update((n) => n + 1)"><app-icon name="arrow-up-right" /></button>
@@ -308,7 +308,6 @@ interface ToastNote {
                       @if (isMarkdownPath(file.path)) {
                         <app-page-style [path]="file.path">
                           <app-page-appearance [readonly]="file.mode === 'read'" [path]="file.path" />
-                          <app-style-editor [path]="file.path" />
                         </app-page-style>
                       }
                       @if (editorToolbar() && isMarkdownPath(file.path) && file.mode !== 'read') {
