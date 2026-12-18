@@ -61,6 +61,19 @@ export interface DbResolvedFormat {
   tone: DbFormatTone;
   bold: boolean;
 }
+export type DbSummaryAggregate = 'count' | 'sum' | 'average' | 'min' | 'max';
+export interface DbSummary {
+  id: string;
+  property: string;
+  aggregate: DbSummaryAggregate;
+}
+export interface DbSummaryResult {
+  id: string;
+  property: string;
+  aggregate: DbSummaryAggregate;
+  value: number | null;
+  values: number;
+}
 export interface DbTableLayout {
   engine?: 'table' | 'community';
   widths?: Record<string, number>;
@@ -85,6 +98,7 @@ export interface DbView {
   hidden?: string[];
   search?: string;
   formatRules?: DbFormatRule[];
+  summaries?: DbSummary[];
 }
 export interface DbTemplate {
   id: string;
@@ -134,6 +148,7 @@ export const VIEW_TYPES: ViewType[] = [
   'form',
 ];
 export const FORMAT_TONES: DbFormatTone[] = ['gray', 'blue', 'green', 'red'];
+export const SUMMARY_AGGREGATES: DbSummaryAggregate[] = ['count', 'sum', 'average', 'min', 'max'];
 export const uid = () => crypto.randomUUID();
 export const isDatabasePath = (path: string) => path.toLowerCase().endsWith('.database.json');
 export function newView(type: ViewType = 'table'): DbView {
@@ -318,6 +333,25 @@ export function parseDatabase(source: string): Database {
   )
     throw Error('Invalid conditional formatting rules.');
   if (
+    db.views.some(
+      (v) =>
+        v.summaries !== undefined &&
+        (!Array.isArray(v.summaries) ||
+          v.summaries.length > 50 ||
+          v.summaries.some(
+            (s) =>
+              !s ||
+              typeof s.id !== 'string' ||
+              !s.id ||
+              typeof s.property !== 'string' ||
+              !s.property ||
+              !SUMMARY_AGGREGATES.includes(s.aggregate),
+          ) ||
+          new Set(v.summaries.map((s) => s?.id)).size !== v.summaries.length),
+    )
+  )
+    throw Error('Invalid view summaries.');
+  if (
     db.templates.some(
       (t) =>
         typeof t.name !== 'string' ||
@@ -475,6 +509,32 @@ export function formatRulesForRow(
 export function resolveFormat(rules: DbFormatRule[]): DbResolvedFormat | null {
   const last = rules[rules.length - 1];
   return last ? { tone: last.tone, bold: rules.some((r) => r.bold) } : null;
+}
+/** Summaries run over the rows the caller already selected (the visible rows). Count is that row-set size; numeric aggregates ignore error, empty and non-numeric cells, and are null when no numeric values remain. */
+export function viewSummaries(
+  view: DbView,
+  rows: DbRow[],
+  cell: (row: DbRow, id: string) => Cell,
+): DbSummaryResult[] {
+  return (view.summaries ?? []).map((s) => {
+    if (s.aggregate === 'count')
+      return { id: s.id, property: s.property, aggregate: s.aggregate, value: rows.length, values: rows.length };
+    const nums: number[] = [];
+    for (const row of rows) {
+      const c = cell(row, s.property);
+      if (!c.error && typeof c.value === 'number' && Number.isFinite(c.value)) nums.push(c.value);
+    }
+    const value = !nums.length
+      ? null
+      : s.aggregate === 'sum'
+        ? nums.reduce((a, b) => a + b, 0)
+        : s.aggregate === 'average'
+          ? nums.reduce((a, b) => a + b, 0) / nums.length
+          : s.aggregate === 'min'
+            ? Math.min(...nums)
+            : Math.max(...nums);
+    return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
+  });
 }
 export function visibleRows(
   db: Database,

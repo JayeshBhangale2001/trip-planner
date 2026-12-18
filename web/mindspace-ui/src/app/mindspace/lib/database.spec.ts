@@ -14,8 +14,10 @@ import {
   safeVaultPath,
   resolveFormat,
   serializeDatabase,
+  viewSummaries,
   visibleRows,
   type DbFormatRule,
+  type DbSummary,
 } from './database';
 function setup() {
   const db = newDatabase('Trips');
@@ -235,5 +237,75 @@ describe('conditional formatting rules', () => {
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/conditional formatting/);
     db.views[0]!.formatRules = Array.from({ length: 51 }, (_, i) => fmtRule({ id: 'r' + i }));
     expect(() => parseDatabase(serializeDatabase(db))).toThrow(/conditional formatting/);
+  });
+});
+
+describe('configurable view summaries', () => {
+  const sumRule = (patch: Record<string, unknown> = {}) =>
+    ({ id: 's1', property: 'price', aggregate: 'sum', ...patch }) as DbSummary;
+  function twoRows() {
+    const s = setup();
+    const other = newRow(s.db);
+    other.values['price'] = 5;
+    other.values['qty'] = 2;
+    s.db.rows.push(other);
+    const evaluate = databaseEvaluator(() => s.db);
+    return { ...s, other, cellFor: (r: typeof s.row, id: string) => evaluate('db', s.db, r, id) };
+  }
+  it('roundtrips saved summaries through shared validation', () => {
+    const { db } = setup();
+    db.views[0]!.summaries = [sumRule(), sumRule({ id: 's2', aggregate: 'count' })];
+    expect(parseDatabase(serializeDatabase(db)).views[0]?.summaries).toEqual(db.views[0]!.summaries);
+  });
+  it('computes count/sum/average/min/max over the given (visible) rows', () => {
+    const { db, row, other, cellFor } = twoRows();
+    const view = db.views[0]!;
+    view.summaries = [
+      sumRule({ id: 'c', aggregate: 'count' }),
+      sumRule({ id: 'sum' }),
+      sumRule({ id: 'avg', aggregate: 'average' }),
+      sumRule({ id: 'min', aggregate: 'min' }),
+      sumRule({ id: 'max', aggregate: 'max' }),
+      sumRule({ id: 'tot', property: 'total' }),
+    ];
+    const out = viewSummaries(view, [row, other], cellFor);
+    expect(out.map((r) => [r.id, r.value, r.values])).toEqual([
+      ['c', 2, 2], ['sum', 17, 2], ['avg', 8.5, 2], ['min', 5, 2], ['max', 12, 2], ['tot', 46, 2],
+    ]);
+    // Caller passes the visible set: a filtered subset summaries only that subset.
+    expect(viewSummaries(view, [row], cellFor).find((r) => r.id === 'sum')!.value).toBe(12);
+  });
+  it('ignores error, empty and non-numeric cells; empty numeric aggregate is null', () => {
+    const { db, row, cellFor } = twoRows();
+    db.properties.push({ id: 'bad', name: 'Bad', type: 'formula', formula: 'prop("Missing")' });
+    const titleId = db.properties[0]!.id;
+    const view = db.views[0]!;
+    view.summaries = [
+      sumRule({ id: 'bad', property: 'bad' }),
+      sumRule({ id: 'title', property: titleId }),
+      sumRule({ id: 'none', aggregate: 'average' }),
+    ];
+    const out = viewSummaries(view, [row], cellFor);
+    expect(out.map((r) => [r.id, r.value, r.values])).toEqual([
+      ['bad', null, 0], ['title', null, 0], ['none', 12, 1],
+    ]);
+    expect(viewSummaries(view, [], cellFor).map((r) => r.value)).toEqual([null, null, null]);
+  });
+  it.each([
+    ['bad aggregate', { aggregate: 'median' }],
+    ['empty id', { id: '' }],
+    ['empty property', { property: '' }],
+    ['non-string property', { property: 3 }],
+  ])('rejects a summary with %s', (_label, patch) => {
+    const { db } = setup();
+    db.views[0]!.summaries = [sumRule(patch)];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
+  });
+  it('rejects duplicate summary ids and more than 50 summaries', () => {
+    const { db } = setup();
+    db.views[0]!.summaries = [sumRule(), sumRule()];
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
+    db.views[0]!.summaries = Array.from({ length: 51 }, (_, i) => sumRule({ id: 's' + i }));
+    expect(() => parseDatabase(serializeDatabase(db))).toThrow(/summaries/);
   });
 });

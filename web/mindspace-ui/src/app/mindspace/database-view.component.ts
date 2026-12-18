@@ -41,6 +41,8 @@ import {
   PROPERTY_TYPES,
   resolveFormat,
   serializeDatabase,
+  SUMMARY_AGGREGATES,
+  viewSummaries,
   uid,
   VIEW_TYPES,
   visibleRows,
@@ -50,6 +52,7 @@ import {
   type DbProperty,
   type DbResolvedFormat,
   type DbRow,
+  type DbSummary,
   type DbView,
   type DbTableLayout,
   type PropertyType,
@@ -140,6 +143,7 @@ export class DatabaseViewComponent {
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
   protected readonly formatTones = FORMAT_TONES;
+  protected readonly summaryAggregates = SUMMARY_AGGREGATES;
   protected readonly propertyIcon = propertyIcon;
   protected readonly viewIcon = viewIcon;
   protected readonly statusTone = statusTone;
@@ -195,6 +199,21 @@ export class DatabaseViewComponent {
     return filterConnectedRows(db,visibleRows(db,view,cell),this.rowFilter(),this.filterValues(),cell);
   });
   protected readonly rows=computed(()=>this.filteredView().rows);
+  protected readonly summaries = computed(() => {
+    const view = this.view();
+    return view ? viewSummaries(view, this.rows(), (r, p) => this.cell(r, p)) : [];
+  });
+  protected summaryName(id: string): string {
+    return this.db()?.properties.find((p) => p.id === id)?.name ?? id;
+  }
+  protected summaryText(value: number | null): string {
+    return value === null ? '—' : formatFormula(value);
+  }
+  protected propertySummary(p: DbProperty): string {
+    const configured = this.summaries().filter((s) => s.property === p.id);
+    if (!configured.length) return this.summary(p);
+    return configured.map((s) => `${s.aggregate} ${this.summaryText(s.value)}`).join(' · ');
+  }
   protected readonly selected = computed(() =>
     this.db()?.rows.find((r) => r.id === this.selectedId()),
   );
@@ -819,6 +838,28 @@ export class DatabaseViewComponent {
     this.editView(
       'formatRules',
       (this.view()!.formatRules ?? []).filter((_, i) => i !== index),
+    );
+  }
+  protected addSummary(): void {
+    const first =
+      this.db()?.properties.find((p) => p.type === 'number') ?? this.db()?.properties[0];
+    if (!first) return;
+    const summary: DbSummary = {
+      id: uid(),
+      property: first.id,
+      aggregate: first.type === 'number' ? 'sum' : 'count',
+    };
+    this.editView('summaries', [...(this.view()?.summaries ?? []), summary]);
+  }
+  protected summaryRule(index: number, key: string, event: Event): void {
+    const summaries = structuredClone(this.view()!.summaries ?? []);
+    Object.assign(summaries[index]!, { [key]: this.text(event) });
+    this.editView('summaries', summaries);
+  }
+  protected removeSummary(index: number): void {
+    this.editView(
+      'summaries',
+      (this.view()!.summaries ?? []).filter((_, i) => i !== index),
     );
   }
   protected hide(p: DbProperty, event: Event): void {
