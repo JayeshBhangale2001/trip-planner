@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDatabase, newRow, serializeDatabase } from '../src/app/mindspace/lib/database';
-import { previewDatabaseBulkEdit } from '../src/app/mindspace/lib/database-bulk-edit';
+import { previewDatabaseBulkEdit, previewDatabaseBulkEdits } from '../src/app/mindspace/lib/database-bulk-edit';
 
 async function setup(page: Page, mobile: boolean, community = false) {
   await page.setViewportSize(mobile ? {width:360,height:800} : {width:1440,height:1000});
   const db = newDatabase('Places'), title = db.properties[0]!.id;
-  db.properties.push({id:'cost',name:'Cost',type:'number'});
+  db.properties.push({id:'cost',name:'Cost',type:'number'}); db.properties.push({id:'note',name:'Note',type:'text'});
   if (community) db.views[0]!.layout = {engine:'community'};
   for (const [id,name,cost] of [['a','Srinagar',100],['b','Leh',40]] as const) {
-    const row = newRow(db); row.id = id; row.values = {[title]:name,cost}; db.rows.push(row);
+    const row = newRow(db); row.id = id; row.values = {[title]:name,cost,note:`old-${id}`}; db.rows.push(row);
   }
   const original = serializeDatabase(db);
   let source = original, revision = 1, lose = false, reject = false;
@@ -22,6 +22,13 @@ async function setup(page: Page, mobile: boolean, community = false) {
     if(p==='/api/vaults')return route.fulfill({json:[{...vault,files:2}]});
     if(p==='/api/vault/snapshot')return route.fulfill({json:{...vault,files:[{path:'Welcome.md',text:'# Welcome',revision:1,kind:'file'},{path:'Places.database.json',text:source,revision,kind:'file'}]}});
     if(p==='/api/vault/changes')return route.fulfill({json:{revision,reset:false,files:[]}});
+    if(p==='/api/databases/bulk-edits-preview') {
+      const body=req.postDataJSON();
+      try {
+        const result=previewDatabaseBulkEdits(source,body.ids,body.edits,'2026-11-26T10:00:00Z');
+        return route.fulfill({json:{...result,source:undefined,revision,operations:result.changed?[{kind:'update',path:'Places.database.json',text:result.source,expectedRevision:revision}]:[]}});
+      } catch(e) {return route.fulfill({status:400,json:{title:(e as Error).message}});}
+    }
     if(p==='/api/databases/bulk-preview') {
       const body=req.postDataJSON();
       try {
@@ -115,3 +122,28 @@ for(const mobile of [false,true]) {
     await expect(p.getByLabel('Bulk edit value',{exact:true})).toHaveValue('25');
   });
 }
+
+test('multi-property bulk edit undoes and redoes as one cycle',async({page})=>{
+  const f=await setup(page,false,false),p=f.panel;
+  await p.getByLabel('Bulk edit value',{exact:true}).fill('25');
+  await p.getByRole('button',{name:'Add another property',exact:true}).click();
+  await p.getByLabel('Bulk edit property 2',{exact:true}).selectOption('note');
+  await p.getByLabel('Bulk edit value 2',{exact:true}).fill('reviewed');
+  await p.getByRole('button',{name:'Preview bulk edit',exact:true}).click();
+  await expect(p.getByRole('region',{name:'Bulk edit preview'})).toContainText('2 of 2 records will change');
+  await expect(p.getByRole('region',{name:'Bulk edit preview'})).toContainText('Cost');
+  await expect(p.getByRole('region',{name:'Bulk edit preview'})).toContainText('Note');
+  expect(f.writes).toEqual([]);
+  await p.getByRole('button',{name:'Apply bulk edit',exact:true}).click();
+  await expect(p.getByRole('status')).toContainText('Updated 2 records');
+  expect(JSON.parse(f.source()).rows.map((r:{values:{cost:number,note:string}})=>[r.values.cost,r.values.note])).toEqual([[25,'reviewed'],[25,'reviewed']]);
+  await p.getByRole('button',{name:'Undo last bulk edit',exact:true}).click();
+  await expect(p.getByRole('status')).toHaveText('Bulk edit undone.');
+  expect(f.source()).toBe(f.original);
+  await p.getByRole('button',{name:'Redo bulk edit',exact:true}).click();
+  await expect(p.getByRole('status')).toHaveText('Bulk edit redone.');
+  expect(JSON.parse(f.source()).rows.map((r:{values:{cost:number,note:string}})=>[r.values.cost,r.values.note])).toEqual([[25,'reviewed'],[25,'reviewed']]);
+  await p.getByRole('button',{name:'Undo last bulk edit',exact:true}).click();
+  await expect(p.getByRole('status')).toHaveText('Bulk edit undone.');
+  expect(f.source()).toBe(f.original);
+});
