@@ -68,12 +68,15 @@ import { VaultApi } from './vault-api';
           @if (auth.account()) {
             <details data-testid="connector-credential">
               <summary>Connectors</summary>
-              <p>The mock connector stores one personal secret. It is not shown again, exported, or sent anywhere.</p>
+              <p>The mock connector (contract v1) stores one personal secret. It is not shown again, exported, or sent anywhere. Its external-effect action needs your explicit authorization first; even then the mock sends nothing outside this server.</p>
               <form (submit)="saveConnector($event)">
                 <label>Mock secret<input type="password" name="secret" autocomplete="off" data-testid="connector-secret" aria-label="Mock secret" /></label>
                 <button type="submit">Save mock credential</button>
               </form>
               <button type="button" (click)="tryConnector()">Try mock connector</button>
+              <button type="button" (click)="grantConnector()">Authorize mock send-test</button>
+              <button type="button" (click)="tryMockSendTest()">Try mock send-test</button>
+              <button type="button" (click)="revokeConnector()">Revoke mock send-test</button>
               <button type="button" (click)="disconnectConnector()">Disconnect mock connector</button>
               <p role="status" data-testid="connector-status">{{ connectorStatus() || 'No connector checked yet.' }}</p>
             </details>
@@ -282,6 +285,30 @@ export class VaultSwitcherComponent {
     try {
       const result = await this.api.invokeConnector();
       this.connectorStatus.set(result.detail + ' Length ' + result.secretLength + '.');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
+  protected async grantConnector(): Promise<void> {
+    try {
+      await this.api.grantConnector('send-test');
+      this.connectorStatus.set('Mock send-test authorized');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
+  protected async tryMockSendTest(): Promise<void> {
+    try {
+      const result = await this.api.invokeConnector('send-test');
+      this.connectorStatus.set(result.ok ? result.detail : result.detail + ' (' + (result.errorCode ?? 'failed') + ')');
+    } catch (e) {
+      this.connectorStatus.set((e as Error).message);
+    }
+  }
+  protected async revokeConnector(): Promise<void> {
+    try {
+      await this.api.revokeConnector('send-test');
+      this.connectorStatus.set('Mock send-test authorization revoked');
     } catch (e) {
       this.connectorStatus.set((e as Error).message);
     }

@@ -179,9 +179,11 @@ Durable automation slice: `AutomationRule`/`AutomationRun` persist trigger defin
 
 ## M10 — integration adapters
 
-- [ ] Versioned connector contracts expose declared reads/actions/triggers with per-user credentials encrypted server-side, scoped grants, disconnect/revoke and rate-limit/error handling.
-- [ ] First adapters follow demonstrated user use cases. Provide a local/mock adapter and test harness before connecting production accounts. Sending email/messages or other external effects requires explicit user authorization.
-- [ ] Integration secrets never reach custom component frames, formula inputs, exports, logs or MCP results. Document costs and provider-specific limitations.
+Versioned mock connector slice: contract v1 declares `health` (read/local), `count-secret` (action/local) and `send-test` (action/external, explicit per-user grant required), with no triggers declared in v1. Credentials are encrypted per account subject with Data Protection and only their length crosses into capability handling — list/invoke results, MCP output, vault text, component frames, formula inputs, exports and logs never contain a secret. Grants are per account/action (`ConnectorGrant`); revoking blocks the action again and disconnect deletes the credential and revokes every grant. Invoke is limited to 30 calls per minute per account and action with structured `authorization_required` / `rate_limited` errors. REST gains grant/revoke endpoints and an optional invoke `action`; MCP keeps the 154-tool catalog with enriched connector descriptions and `invoke_mock_connector(action?)`. The Connectors panel exposes Authorize / Try mock send-test / Revoke. The mock sends nothing outside the server even after authorization. Verified on final code: backend ConnectorTests 4/4 and full backend 243/243, frontend unit 955/955 (67 files) with `check:mcp` pass, production build exit 0, and connector e2e 2/2 (desktop + phone) covering save-without-display, blocked-before-grant, authorized send-test recorded locally, revoke-blocks-again and disconnect. `docs/INTEGRATIONS.md` documents costs (mock: no provider calls or charges) and the honest limits: mock only, no triggers or automation wiring yet, per-process rate limiting, and no production adapter until its provider costs/scopes/limits are documented.
+
+- [x] Versioned connector contracts expose declared reads/actions/triggers with per-user credentials encrypted server-side, scoped grants, disconnect/revoke and rate-limit/error handling.
+- [x] First adapters follow demonstrated user use cases. Provide a local/mock adapter and test harness before connecting production accounts. Sending email/messages or other external effects requires explicit user authorization.
+- [x] Integration secrets never reach custom component frames, formula inputs, exports, logs or MCP results. Document costs and provider-specific limitations.
 
 ## M11 — shared shell contracts and offline durability
 

@@ -99,6 +99,8 @@ public static class VaultSchema
         """CREATE INDEX IF NOT EXISTS "IX_AutomationRuns_Subject_VaultId" ON "AutomationRuns" ("Subject", "VaultId");""",
         """CREATE TABLE IF NOT EXISTS "ConnectorCredentials" ("Id" uuid PRIMARY KEY, "Subject" character varying(200) NOT NULL, "Connector" character varying(40) NOT NULL, "Ciphertext" text NOT NULL, "UpdatedAt" timestamp with time zone NOT NULL);""",
         """CREATE UNIQUE INDEX IF NOT EXISTS "IX_ConnectorCredentials_Subject_Connector" ON "ConnectorCredentials" ("Subject", "Connector");""",
+        """CREATE TABLE IF NOT EXISTS "ConnectorGrants" ("Id" uuid PRIMARY KEY, "Subject" character varying(200) NOT NULL, "Connector" character varying(40) NOT NULL, "Action" character varying(80) NOT NULL, "GrantedAt" timestamp with time zone NOT NULL);""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_ConnectorGrants_Subject_Connector_Action" ON "ConnectorGrants" ("Subject", "Connector", "Action");""",
         """ALTER TABLE "Reminders" ADD COLUMN IF NOT EXISTS "Enabled" boolean NOT NULL DEFAULT true;""",
         """CREATE TABLE IF NOT EXISTS "ReminderRuns" ("Id" uuid PRIMARY KEY, "ReminderId" uuid NOT NULL REFERENCES "Reminders" ("Id") ON DELETE CASCADE, "VaultId" uuid NOT NULL, "Subject" text NOT NULL, "Occurrence" character varying(40) NOT NULL, "Outcome" character varying(20) NOT NULL, "CreatedAt" timestamp with time zone NOT NULL);""",
         """CREATE UNIQUE INDEX IF NOT EXISTS "IX_ReminderRuns_ReminderId_Occurrence_Outcome" ON "ReminderRuns" ("ReminderId", "Occurrence", "Outcome");""",
