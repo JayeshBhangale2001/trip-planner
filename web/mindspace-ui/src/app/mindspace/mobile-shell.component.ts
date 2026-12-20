@@ -74,6 +74,7 @@ interface ToastNote {
 @Component({
   selector: 'app-mobile-shell',
   imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, VaultSwitcherComponent, DatabaseViewComponent, ImageViewComponent, IconComponent, EditorComponent, ReadingComponent, PropertiesComponent, PageStyleComponent, StyleEditorComponent, CanvasViewComponent, GraphViewComponent, MindMapComponent],
+  styles: [`:host .tree-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }`],
   template: `
     @if (!vault.ready()) {
       <section class="mobile-app setup mindspace-sign-in" data-testid="mobile-setup">
@@ -455,6 +456,8 @@ interface ToastNote {
                   data-testid="tree-item"
                   [attr.data-path]="row.node.path"
                   [attr.data-kind]="row.node.kind"
+                  [class.active]="row.node.path === path()"
+                  [attr.aria-current]="row.node.path === path() ? 'page' : null"
                   [style.padding-left.px]="16 + row.depth * 16"
                   (pointerdown)="treeDown(row.node, $event)"
                   (pointermove)="treeMove($event)"
@@ -462,7 +465,7 @@ interface ToastNote {
                   (pointercancel)="treeUp()"
                   (click)="treeClick(row.node)"
                 >
-                  <span>{{ row.node.kind === 'folder' ? (expanded().has(row.node.path) ? '▾' : '▸') : '' }} {{ row.node.name }}</span>
+                  <span>{{ row.node.kind === 'folder' ? (expanded().has(row.node.path) ? '▾ ' : '▸ ') + row.node.name : label(row.node.path) }}</span>
                 </button>
               } @empty {
                 <p class="quiet">No pages yet.</p>
@@ -505,7 +508,7 @@ interface ToastNote {
         @if (nodeMenu(); as node) {
           <div class="sheet-backdrop" (click)="nodeMenu.set(null)">
             <div class="sheet" data-testid="node-sheet" (click)="$event.stopPropagation()">
-              <header><strong>{{ node.name }}</strong></header>
+              <header><strong>{{ node.kind === 'folder' ? node.name : label(node.path) }}</strong></header>
               <button type="button" class="sheet-row" (click)="renameTarget.set(node)">Rename</button>
               <button type="button" class="sheet-row" (click)="moveTarget.set(node)">Move</button>
               <button type="button" class="sheet-row" (click)="subpageOf.set(node)">New subpage</button>

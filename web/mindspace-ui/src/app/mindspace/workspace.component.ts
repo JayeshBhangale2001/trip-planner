@@ -186,6 +186,15 @@ interface ToastNote {
             <header class="notion-top">
               <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
               <strong class="board-title">{{ currentBoard === 'home' ? 'Home' : currentBoard === 'inbox' ? 'Inbox' : 'Trash' }}</strong>
+              @if (panes().length) {
+                <div class="tabbar" role="tablist" data-testid="board-tabbar" aria-label="Open pages">
+                  @for (pane of panes(); track pane.id) {
+                    @for (tab of pane.tabs; track tab.id) {
+                      <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" (click)="showBoardTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)"><span>{{ tabTitle(tab) }}</span></button>
+                    }
+                  }
+                </div>
+              }
             </header>
             <div class="notion-board" [attr.data-board]="currentBoard">
               @if (currentBoard === 'home') {
@@ -1057,6 +1066,14 @@ export class WorkspaceComponent {
     this.board.set(board);
     this.pageMenu.set('');
     if (board === 'trash') void this.loadTrash();
+  }
+
+  // S-03: board surfaces (Home/Inbox/Trash) keep the open-tabs strip visible
+  // in the board top bar; picking a tab clears the board and returns to that
+  // document. Document panes stay mounted but hidden underneath.
+  protected showBoardTab(paneId: string, tabId: string): void {
+    this.board.set(null);
+    this.activateTab(paneId, tabId);
   }
 
   protected openInstalled(app: ShellApp): void {
