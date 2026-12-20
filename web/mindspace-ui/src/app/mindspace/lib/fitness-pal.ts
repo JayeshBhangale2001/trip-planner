@@ -2054,3 +2054,165 @@ export function prepareCacheExternalFood(
     ],
   };
 }
+
+export interface ExternalFoodImportItem {
+  name: string;
+  brand?: string;
+  source: 'usda' | 'off';
+  sourceId: string;
+  incomplete?: boolean;
+  basis?: FoodBasis;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  aliases?: string;
+  servingLabel?: string | null;
+  servingGrams?: number | null;
+}
+
+/**
+ * Batch form of prepareCacheExternalFood for MCP imports (e.g. the prepared
+ * USDA / Open Food Facts starter dataset). Every row is validated before any
+ * write is returned, rows already present by (source, sourceId) are reported
+ * as existing instead of duplicated, and duplicates inside one batch collapse
+ * to the first row. New rows keep their real source identity: the USDA FDC id
+ * or the Open Food Facts barcode in sourceId.
+ */
+export function prepareCacheExternalFoods(
+  files: FitnessFilesInput,
+  revisions: { foods: number; servings: number },
+  inputs: ExternalFoodImportItem[],
+  now: string,
+): {
+  status: 'imported';
+  created: number;
+  existing: number;
+  results: { source: 'usda' | 'off'; sourceId: string; foodId: string; status: 'created' | 'existing' }[];
+  operations: FitnessOperation[];
+} {
+  if (!Number.isInteger(revisions.foods) || revisions.foods < 1) throw Error('Current foods revision is required.');
+  if (!Number.isInteger(revisions.servings) || revisions.servings < 1) throw Error('Current servings revision is required.');
+  if (!Number.isFinite(Date.parse(now))) throw Error('Invalid write timestamp.');
+  if (!Array.isArray(inputs) || inputs.length === 0) throw Error('At least one food to import is required.');
+  if (inputs.length > 200) throw Error('Import at most 200 foods per call.');
+
+  const prepared = inputs.map((input, index) => {
+    const label = `Food ${index + 1}`;
+    if (input.source !== 'usda' && input.source !== 'off') {
+      throw Error(`${label}: source must be "usda" or "off".`);
+    }
+    const sourceId = String(input.sourceId ?? '').trim();
+    if (!sourceId || sourceId.length > 64) throw Error(`${label}: sourceId is required.`);
+    const name = String(input.name ?? '').trim().slice(0, 120);
+    if (!name) throw Error(`${label}: name is required.`);
+    const basis: FoodBasis = input.basis === 'per_100_ml' ? 'per_100_ml' : 'per_100_g';
+    const baseLabel = basis === 'per_100_ml' ? '100 ml' : '100 g';
+    const servingLabel = String(input.servingLabel ?? '').trim().slice(0, 40);
+    const servingGrams = Number(input.servingGrams ?? 0);
+    const extraServing =
+      servingLabel && Number.isFinite(servingGrams) && servingGrams > 0 && servingGrams !== 100
+        ? { label: servingLabel, grams: round1(servingGrams) }
+        : servingLabel && servingLabel !== baseLabel && Number.isFinite(servingGrams) && servingGrams === 100
+          ? { label: servingLabel, grams: 100 }
+          : null;
+    return {
+      name,
+      brand: String(input.brand ?? '').trim().slice(0, 80),
+      source: input.source,
+      sourceId,
+      incomplete: Boolean(input.incomplete),
+      basis,
+      baseLabel,
+      calories: round0(num(input.calories, `${label} calories per 100`, 1000)),
+      protein: round1(num(input.protein, `${label} protein per 100`, 100)),
+      carbs: round1(num(input.carbs, `${label} carbs per 100`, 100)),
+      fat: round1(num(input.fat, `${label} fat per 100`, 100)),
+      aliases: String(input.aliases ?? '').trim().slice(0, 500),
+      extraServing,
+    };
+  });
+
+  const foodsDb = readDb(files.foods, 'Foods');
+  const servingsDb = readDb(files.servings, 'Servings');
+  const bySourceId = new Map<string, string>(
+    foodsDb.rows.map((r) => [`${String(r.values['source'] ?? '')}\n${String(r.values['sourceId'] ?? '')}`, r.id]),
+  );
+  const foodIds = new Set(foodsDb.rows.map((r) => r.id));
+  const servingIds = new Set(servingsDb.rows.map((r) => r.id));
+
+  const results: { source: 'usda' | 'off'; sourceId: string; foodId: string; status: 'created' | 'existing' }[] = [];
+  const newFoods: DbRow[] = [];
+  const newServings: DbRow[] = [];
+  let created = 0;
+  let existing = 0;
+
+  for (const item of prepared) {
+    const key = `${item.source}\n${item.sourceId}`;
+    const existingId = bySourceId.get(key);
+    if (existingId) {
+      results.push({ source: item.source, sourceId: item.sourceId, foodId: existingId, status: 'existing' });
+      existing += 1;
+      continue;
+    }
+    const foodId = nextId(item.source, now, foodsDb.rows.length + newFoods.length, foodIds);
+    bySourceId.set(key, foodId);
+    newFoods.push({
+      id: foodId,
+      created: now,
+      updated: now,
+      values: {
+        name: item.name,
+        brand: item.brand,
+        source: item.source,
+        sourceId: item.sourceId,
+        verified: false,
+        incomplete: item.incomplete,
+        basis: item.basis,
+        calories: item.calories,
+        protein: item.protein,
+        carbs: item.carbs,
+        fat: item.fat,
+        aliases: item.aliases,
+      },
+    });
+    newServings.push({
+      id: nextId(`srv-${item.source}`, now, servingsDb.rows.length + newServings.length, servingIds),
+      created: now,
+      updated: now,
+      values: { title: `${item.name} — ${item.baseLabel}`, food: [foodId], label: item.baseLabel, grams: 100 },
+    });
+    if (item.extraServing) {
+      newServings.push({
+        id: nextId(`srv-${item.source}`, now, servingsDb.rows.length + newServings.length, servingIds),
+        created: now,
+        updated: now,
+        values: {
+          title: `${item.name} — ${item.extraServing.label}`,
+          food: [foodId],
+          label: item.extraServing.label,
+          grams: item.extraServing.grams,
+        },
+      });
+    }
+    results.push({ source: item.source, sourceId: item.sourceId, foodId, status: 'created' });
+    created += 1;
+  }
+
+  if (newFoods.length === 0) {
+    return { status: 'imported', created: 0, existing, results, operations: [] };
+  }
+
+  foodsDb.rows = [...foodsDb.rows, ...newFoods];
+  servingsDb.rows = [...servingsDb.rows, ...newServings];
+  return {
+    status: 'imported',
+    created,
+    existing,
+    results,
+    operations: [
+      { kind: 'update', path: FITNESS_FILES.foods, text: serializeDatabase(foodsDb), expectedRevision: revisions.foods },
+      { kind: 'update', path: FITNESS_FILES.servings, text: serializeDatabase(servingsDb), expectedRevision: revisions.servings },
+    ],
+  };
+}

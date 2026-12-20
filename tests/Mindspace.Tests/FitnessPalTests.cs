@@ -238,6 +238,57 @@ public sealed class FitnessPalTests
         Assert.Equal(0, summary.GetProperty("totals").GetProperty("calories").GetDouble());
     }
 
+    [Fact]
+    public async Task Import_external_foods_preserves_source_identity_dedupes_and_replays()
+    {
+        await using var t = await TestVault.Open();
+        var tools = new FitnessPalTools(t.Vault, new CommandService(t.Db));
+        await tools.Init("fp-imp-init");
+
+        const string batch = """
+            [
+              { "name": "Idli, steamed", "source": "usda", "sourceId": "2701234", "calories": 128, "protein": 3.5, "carbs": 26, "fat": 0.4, "aliases": "idli,steamed rice cake", "serving_label": "100 g", "serving_grams": 100 },
+              { "name": "Amul Malai Paneer", "brand": "Amul", "source": "off", "sourceId": "8906005010116", "calories": 265, "protein": 18, "carbs": 3.6, "fat": 20, "aliases": "amul paneer" },
+              { "name": "Idli duplicate", "source": "usda", "sourceId": "2701234", "calories": 128, "protein": 3.5, "carbs": 26, "fat": 0.4 }
+            ]
+            """;
+
+        var imported = await tools.ImportExternalFoods("fp-imp-01", batch);
+        Assert.Equal("imported", imported.GetProperty("status").GetString());
+        Assert.Equal(2, imported.GetProperty("created").GetInt32());
+        Assert.Equal(1, imported.GetProperty("existing").GetInt32());
+        Assert.False(imported.GetProperty("replayed").GetBoolean());
+
+        var foodsFile = await t.Vault.ReadAsync(null, "Fitness/Foods.database.json", default);
+        var rows = JsonDocument.Parse(foodsFile.Text!).RootElement.GetProperty("rows").EnumerateArray().ToArray();
+        var idli = Assert.Single(rows, r => r.GetProperty("values").GetProperty("sourceId").GetString() == "2701234");
+        Assert.Equal("usda", idli.GetProperty("values").GetProperty("source").GetString());
+        Assert.Equal("idli,steamed rice cake", idli.GetProperty("values").GetProperty("aliases").GetString());
+        var paneer = Assert.Single(rows, r => r.GetProperty("values").GetProperty("sourceId").GetString() == "8906005010116");
+        Assert.Equal("off", paneer.GetProperty("values").GetProperty("source").GetString());
+        Assert.Equal("Amul", paneer.GetProperty("values").GetProperty("brand").GetString());
+
+        var servingsFile = await t.Vault.ReadAsync(null, "Fitness/Servings.database.json", default);
+        var servings = JsonDocument.Parse(servingsFile.Text!).RootElement.GetProperty("rows").EnumerateArray().ToArray();
+        Assert.Single(servings, r => r.GetProperty("values").GetProperty("food").EnumerateArray().Any(f => f.GetString() == idli.GetProperty("id").GetString()));
+        Assert.Single(servings, r => r.GetProperty("values").GetProperty("food").EnumerateArray().Any(f => f.GetString() == paneer.GetProperty("id").GetString()));
+
+        var hits = (await tools.SearchFoods("idli")).GetProperty("results");
+        var hit = Assert.Single(hits.EnumerateArray());
+        Assert.Equal("usda", hit.GetProperty("source").GetString());
+
+        var replay = await tools.ImportExternalFoods("fp-imp-01", batch);
+        Assert.True(replay.GetProperty("replayed").GetBoolean());
+        var again = await tools.ImportExternalFoods("fp-imp-02", batch);
+        Assert.Equal(0, again.GetProperty("created").GetInt32());
+        Assert.Equal(3, again.GetProperty("existing").GetInt32());
+
+        var badError = await Assert.ThrowsAnyAsync<Exception>(() => tools.ImportExternalFoods("fp-imp-bad",
+            """[{ "name": "Fine", "source": "usda", "sourceId": "999", "calories": 100, "protein": 1, "carbs": 1, "fat": 1 }, { "name": "Bad", "source": "custom", "sourceId": "1", "calories": 100, "protein": 1, "carbs": 1, "fat": 1 }]"""));
+        Assert.Contains("source must be", badError.Message);
+        Assert.Empty((await tools.SearchFoods("Fine")).GetProperty("results").EnumerateArray());
+    }
+
     private sealed class StubNutritionHandler : HttpMessageHandler
     {
         public int CallCount { get; private set; }
