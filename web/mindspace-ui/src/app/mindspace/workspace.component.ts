@@ -1496,10 +1496,11 @@ export class WorkspaceComponent {
   }
 
   private defaultFileMode(path: string): FileMode {
-    // G-02 narrowed at integration: markdown pages open editable (Visual) by
-    // default. Structured documents, app pages, databases and canvases open
-    // in Read (their hosts/titles render in Read); editing stays one click away.
-    return this.vault.writable() && isMarkdownPath(path) ? 'live' : 'read';
+    // G-02 narrowed at integration: plain markdown pages open editable
+    // (Visual) by default. App pages are markdown too, but their host only
+    // renders in Read, so they (like structured documents, databases and
+    // canvases) open in Read; editing stays one click away.
+    return this.vault.writable() && isMarkdownPath(path) && !this.appPageFor(path) ? 'live' : 'read';
   }
 
   private ensureLive(path: string): void {
