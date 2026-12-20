@@ -186,19 +186,30 @@ interface ToastNote {
             <header class="notion-top">
               <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
               <strong class="board-title">{{ currentBoard === 'home' ? 'Home' : currentBoard === 'inbox' ? 'Inbox' : 'Trash' }}</strong>
+              <nav class="tabbar board-tabbar" role="tablist" aria-label="Open pages" data-testid="board-tabbar" style="flex:1;min-width:0">
+                @for (pane of panes(); track pane.id) {
+                  @for (tab of pane.tabs; track tab.id) {
+                    <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
+                      <span>{{ tabTitle(tab) }}</span>
+                      <span class="tab-close"><span class="dirty-dot"></span><span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span></span>
+                    </button>
+                  }
+                }
+                <span class="tab-spacer"></span>
+              </nav>
             </header>
             <div class="notion-board" [attr.data-board]="currentBoard">
               @if (currentBoard === 'home') {
                 <section aria-label="Recent">
                   <h2>Recent</h2>
                   @for (path of recentFiles(); track path) {
-                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span><small>{{ path }}</small></button>
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ pageDisplayName(path) }}</span><small>{{ path }}</small></button>
                   } @empty { <p class="quiet">Pages you open will show up here.</p> }
                 </section>
                 <section aria-label="Favorite pages">
                   <h2>Favorites</h2>
                   @for (path of bookmarks(); track path) {
-                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span></button>
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ pageDisplayName(path) }}</span></button>
                   } @empty { <p class="quiet">Star a page to keep it here.</p> }
                 </section>
               } @else if (currentBoard === 'inbox') {
@@ -261,7 +272,7 @@ interface ToastNote {
                           <button type="button" [attr.aria-label]="'Browse workspace ' + vault.displayName()" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === ''" (click)="openBreadcrumb(pane.id,'',$event)">{{ vault.displayName() }}</button><span aria-hidden="true">/</span>
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
                             @if (!last) { <button type="button" [attr.aria-label]="'Browse folder ' + crumb.path" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === crumb.path" (click)="openBreadcrumb(pane.id,crumb.path,$event)">{{ crumb.name }}</button><span aria-hidden="true">/</span> }
-                            @else { <strong aria-current="page" [title]="file.path">{{ displayPageName(crumb.name) }}</strong> }
+                            @else { <strong aria-current="page" [title]="file.path">{{ pageDisplayName(file.path) }}</strong> }
                           }
                           @if (breadcrumb()?.pane === pane.id) {
                             <div class="breadcrumb-menu" role="menu" [attr.aria-label]="'Browse ' + (breadcrumb()?.folder || vault.displayName())" (keydown)="breadcrumbKeys($event)">
@@ -289,6 +300,16 @@ interface ToastNote {
                           @if (pageMenu() === pane.id) {
                             <div class="page-menu" role="menu">
                               <button type="button" role="menuitem" (click)="rightOpen.set(true); pageMenu.set('')">Page details</button>
+                              @if (pane.id === activePaneId()) {
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('backlinks'); pageMenu.set('')">Backlinks</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('outgoing'); pageMenu.set('')">Outgoing links</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('outline'); pageMenu.set('')">Outline</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('tags'); pageMenu.set('')">Tags</button>
+                                <button type="button" role="menuitem" (click)="openLocalGraph(); pageMenu.set('')">Local graph</button>
+                                <button type="button" role="menuitem" (click)="setProperties('sidebar'); pageMenu.set('')">Properties</button>
+                              }
+                              <button type="button" role="menuitem" (click)="duplicatePage(file.path)">Duplicate page</button>
+                              <button type="button" role="menuitem" (click)="copyPageLink(file.path)">Copy link</button>
                               <button type="button" role="menuitem" data-testid="ribbon-mind-map" (click)="openMind(file.path); pageMenu.set('')">Mind map</button>
                               <button type="button" role="menuitem" (click)="zen.set(true); pageMenu.set('')">Focus mode</button>
                               <button type="button" role="menuitem" (click)="toggleToolbar(); pageMenu.set('')">Formatting toolbar</button>
@@ -409,13 +430,8 @@ interface ToastNote {
             <button type="button" class="quiet" (click)="toggleReading()">{{ modeLabel() }}</button>
           </footer>
         </section>
-        @if (rightOpen() && !zen()) {
-          <div class="splitter right-panel-divider" title="Resize sidebar" (pointerdown)="startResize('right', $event)">
-            <button type="button" class="right-panel-close" aria-label="Close right panel" title="Close right panel"
-              (pointerdown)="$event.stopPropagation()" (click)="rightOpen.set(false)">
-              <app-icon name="chevron-right" />
-            </button>
-          </div>
+        @if (rightOpen() && !zen() && !board()) {
+          <div class="splitter right-panel-divider" title="Resize panel" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Panel width" aria-valuemin="180" aria-valuemax="560" [attr.aria-valuenow]="rightWidth()" (keydown)="resizeRightKey($event)" (pointerdown)="startResize('right', $event)"></div>
           <aside class="meta" [class.meta-graph]="rightTab() === 'graph'" [style.width.px]="rightWidth()">
             <div class="side-tabs">
               <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
@@ -424,6 +440,8 @@ interface ToastNote {
               <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
               <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
               <button type="button" title="Properties" [class.active]="propertiesMode() === 'sidebar' && rightTab() === 'properties'" (click)="setProperties('sidebar')"><app-icon name="info" /></button>
+              <span class="tab-spacer"></span>
+              <button type="button" class="panel-close-btn" aria-label="Close right panel" title="Close right panel (Esc)" (click)="rightOpen.set(false)"><app-icon name="chevron-right" /></button>
             </div>
             @if (propertiesMode() === 'sidebar' && rightTab() === 'properties') {
               <section class="side-properties">
@@ -963,6 +981,7 @@ export class WorkspaceComponent {
       }
     }
     if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
+    if (event.key === 'Escape' && this.rightOpen()) { this.rightOpen.set(false); return; }
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
     const key = event.key.toLowerCase();
@@ -1017,10 +1036,23 @@ export class WorkspaceComponent {
     return tab?.kind === 'mind' ? tab : null;
   }
 
+  // INTEGRATOR-OWNED region patch (conflict map): G-08 workspace display binding.
+  // Database record pages are stored as <rowId>.md (e.g. r1.md) with the record
+  // Name as the first heading, so tabs/breadcrumbs would show the row id. The
+  // peek header itself lives in database-view (Slice 4) and already titles from
+  // the row; this fixes workspace-side naming only, after Slice 4 lands.
+  protected pageDisplayName(path: string): string {
+    const name = displayPageName(path);
+    if (/^r\d+$/i.test(name) && isMarkdownPath(path)) {
+      const heading = this.vault.text(path).split('\n').find((line) => line.startsWith('# '))?.slice(2).trim();
+      if (heading) return heading;
+    }
+    return name;
+  }
   protected tabTitle(tab: WorkspaceTab): string {
     if (tab.kind === 'graph') return tab.scope === 'local' ? 'Local graph' : 'Graph';
     if (tab.kind === 'mind') return `Mind · ${displayPageName(tab.path)}`;
-    return displayPageName(tab.path);
+    return this.pageDisplayName(tab.path);
   }
 
   protected modeLabel(): string {
@@ -1045,6 +1077,12 @@ export class WorkspaceComponent {
     this.leftWidth.set(event.key==='Home'?220:event.key==='End'?400:Math.min(400,Math.max(220,this.leftWidth()+(event.key==='ArrowRight'?16:-16))));
     localStorage.setItem('mindspace-left-width',String(this.leftWidth()));
   }
+  protected resizeRightKey(event: KeyboardEvent): void {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    this.rightWidth.set(event.key==='Home'?180:event.key==='End'?560:Math.min(560,Math.max(180,this.rightWidth()+(event.key==='ArrowLeft'?16:-16))));
+    localStorage.setItem('mindspace-right-width',String(this.rightWidth()));
+  }
   protected showBoard(board: 'home' | 'inbox' | 'trash'): void {
     if (board === 'inbox' && !(this.board() === 'inbox' && this.inboxSnapshot())) {
       const mentions = this.unseenMentions();
@@ -1055,6 +1093,7 @@ export class WorkspaceComponent {
       this.inboxSnapshot.set(null);
     }
     this.board.set(board);
+    this.rightOpen.set(false);
     this.pageMenu.set('');
     if (board === 'trash') void this.loadTrash();
   }
@@ -1152,6 +1191,25 @@ export class WorkspaceComponent {
       await this.loadTrash();
     } catch (error) {
       this.trashError.set((error as Error).message);
+    }
+  }
+
+  // INTEGRATOR-OWNED region patch (conflict map): Page-actions backing helpers.
+  protected async duplicatePage(path: string): Promise<void> {
+    this.pageMenu.set('');
+    const created = await this.vault.duplicatePath(path);
+    if (created) this.openFile(created);
+    else this.vault.error.set('Could not duplicate that page.');
+  }
+
+  protected async copyPageLink(path: string): Promise<void> {
+    this.pageMenu.set('');
+    try {
+      const route = buildVaultRoute(this.vault.name(), path);
+      const url = this.router.serializeUrl(this.router.createUrlTree(route.commands, { queryParams: route.queryParams }));
+      await navigator.clipboard.writeText(location.origin + url);
+    } catch {
+      this.vault.error.set('Could not copy that link.');
     }
   }
 
@@ -1478,6 +1536,7 @@ export class WorkspaceComponent {
 
   protected activateTab(paneId: string, tabId: string): void {
     this.closeHoverPreview();
+    this.board.set(null);
     this.activePaneId.set(paneId);
     const pane = this.panes().find((item) => item.id === paneId);
     const tab = pane?.tabs.find((item) => item.id === tabId);
