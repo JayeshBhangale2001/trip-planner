@@ -13,6 +13,7 @@ interface VaultChoice {
 }
 interface Connection {
   id: string;
+  clientName?: string;
   scope: string;
   refreshExpiresAt: string;
   vaultIdsJson: string;
@@ -22,7 +23,7 @@ interface Connection {
   imports: [AccountSignInComponent, RouterLink],
   template: `<main>
     <a routerLink="/">← Mindspace</a>
-    <h1>{{ manage ? 'Connected apps' : 'Connect Mindspace to ChatGPT' }}</h1>
+    <h1>{{ manage ? 'Connected apps' : 'Connect Mindspace to ' + clientName() }}</h1>
     @if (error()) {
       <p role="alert">{{ error() }}</p>
     }
@@ -38,19 +39,19 @@ interface Connection {
     } @else if (valid() && manage) {
       @for (connection of connections(); track connection.id) {
         <section>
-          <h2>ChatGPT</h2>
+          <h2>{{ connection.clientName || 'ChatGPT' }}</h2>
           <p>{{ permissions(connection.scope) }}</p>
           <p>Approved vaults: {{ names(connection.vaultIdsJson) }}</p>
           <p>Expires {{ date(connection.refreshExpiresAt) }}</p>
           <button [disabled]="busy()" (click)="disconnect(connection.id)">
-            Disconnect ChatGPT
+            Disconnect {{ connection.clientName || 'ChatGPT' }}
           </button>
         </section>
       } @empty {
         <p>No connected apps.</p>
       }
     } @else if (valid() && auth.account()) {
-      <p>ChatGPT can access only the vaults you select, using your current permissions.</p>
+      <p>{{ clientName() }} can access only the vaults you select, using your current permissions.</p>
       <p>Signed in as {{ accountName() }}</p>
       <p>Requested permissions: {{ permissions(scope()) }}</p>
       @if (scope().includes('vault:manage')) {
@@ -72,7 +73,7 @@ interface Connection {
         }
       </fieldset>
       <button [disabled]="busy() || !selected().size" (click)="approve()">
-        {{ busy() ? 'Connecting…' : 'Allow ChatGPT' }}
+        {{ busy() ? 'Connecting…' : 'Allow ' + clientName() }}
       </button>
       <button [disabled]="busy()" (click)="cancel()">Cancel</button
       ><button [disabled]="busy()" (click)="switchAccount()">Use a different account</button>
@@ -138,6 +139,7 @@ export class ChatgptConnectionComponent {
   protected readonly valid = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly clientName = signal('ChatGPT');
   protected readonly scope = signal('');
   protected readonly vaults = signal<VaultChoice[]>([]);
   protected readonly allowWrite = signal(false);
@@ -171,7 +173,10 @@ export class ChatgptConnectionComponent {
           throw Error(
             'Invalid connection request, or ChatGPT connections are not enabled on this server.',
           );
-        this.scope.set((await result.json()).scope);
+        const requestInfo = await result.json();
+        this.scope.set(requestInfo.scope ?? '');
+        if (typeof requestInfo.clientName === 'string' && requestInfo.clientName.trim())
+          this.clientName.set(requestInfo.clientName);
       }
       if (!this.manage && !isNativeApp()) await this.config.useAccountServer(location.origin);
       this.valid.set(true);

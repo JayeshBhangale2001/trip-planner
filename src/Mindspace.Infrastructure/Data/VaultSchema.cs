@@ -63,6 +63,8 @@ public static class VaultSchema
         """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_AccessHash" ON "OAuthGrants" ("AccessHash");""",
         """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_RefreshHash" ON "OAuthGrants" ("RefreshHash");""",
         """CREATE INDEX IF NOT EXISTS "IX_OAuthGrants_Subject" ON "OAuthGrants" ("Subject");""",
+        """CREATE TABLE IF NOT EXISTS "OAuthClients" ("Id" uuid PRIMARY KEY, "ClientId" text NOT NULL, "ClientName" text NOT NULL, "RedirectUrisJson" text NOT NULL, "Scope" text NOT NULL, "GrantTypesJson" text NOT NULL, "ResponseTypesJson" text NOT NULL, "TokenEndpointAuthMethod" text NOT NULL, "CreatedAt" timestamp with time zone NOT NULL);""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_OAuthClients_ClientId" ON "OAuthClients" ("ClientId");""",
         """
         CREATE TABLE IF NOT EXISTS "PersonalAccessTokens" (
             "Id" uuid NOT NULL,

@@ -599,6 +599,102 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         return JsonDocument.Parse(data).RootElement.Clone();
     }
 
+
+    private const string WabiCallback = "https://wabi.example.test/oauth/callback";
+    private async Task<JsonElement> RegisterClient(object metadata)
+    {
+        using var response = await client.PostAsJsonAsync("/oauth/register", metadata);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+    private Task<HttpResponseMessage> DynamicExchange(string clientId, string code, string redirect = WabiCallback, string verifier = Verifier) =>
+        client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", clientId }, { "grant_type", "authorization_code" }, { "code", code }, { "redirect_uri", redirect }, { "code_verifier", verifier }, { "resource", Issuer + "/mcp" } }));
+    private Task<HttpResponseMessage> DynamicRefresh(string clientId, string token) =>
+        client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string> { { "client_id", clientId }, { "grant_type", "refresh_token" }, { "refresh_token", token }, { "resource", Issuer + "/mcp" } }));
+
+    [Fact]
+    public async Task Dynamic_registration_enables_pkce_flow_for_a_new_client()
+    {
+        var metadata = await client.GetFromJsonAsync<JsonElement>("/.well-known/oauth-authorization-server");
+        Assert.Equal(Issuer + "/oauth/register", metadata.GetProperty("registration_endpoint").GetString());
+        client.DefaultRequestHeaders.Authorization = null;
+        var registered = await RegisterClient(new {
+            client_name = "Wabi", redirect_uris = new[] { WabiCallback },
+            grant_types = new[] { "authorization_code", "refresh_token" }, response_types = new[] { "code" },
+            token_endpoint_auth_method = "none", scope = "vault:read vault:write"
+        });
+        var dynamicId = registered.GetProperty("client_id").GetString()!;
+        Assert.StartsWith("mscc_", dynamicId);
+        Assert.Equal("Wabi", registered.GetProperty("client_name").GetString());
+        Assert.Equal(WabiCallback, registered.GetProperty("redirect_uris")[0].GetString());
+
+        var vault = await Vault("alice");
+        var request = new AuthorizationRequest(dynamicId, WabiCallback, "code", OAuthService.Challenge(Verifier), "S256", "vault:read vault:write", "wabi-state", Issuer + "/mcp");
+        using var approval = await client.PostAsJsonAsync("/api/oauth/authorize", new { request, vaultIds = new[] { vault.id } });
+        approval.EnsureSuccessStatusCode();
+        var redirect = (await approval.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("redirect").GetString()!;
+        var q = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(redirect).Query);
+        Assert.Equal("wabi-state", q["state"]); Assert.Equal(Issuer, q["iss"]);
+        var code = q["code"].ToString();
+
+        using var wrongRedirectExchange = await DynamicExchange(dynamicId, code, Callback);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongRedirectExchange.StatusCode);
+
+        using var exchange = await DynamicExchange(dynamicId, code);
+        Assert.Equal(HttpStatusCode.OK, exchange.StatusCode);
+        var tokens = await exchange.Content.ReadFromJsonAsync<JsonElement>();
+        var token = tokens.GetProperty("access_token").GetString()!;
+        Assert.Equal("vault:read vault:write", tokens.GetProperty("scope").GetString());
+
+        var profile = await Mcp(token, "get_profile");
+        Assert.False(Error(profile));
+        Assert.Equal("alice", profile.GetProperty("result").GetProperty("structuredContent").GetProperty("id").GetString());
+        Assert.False(Error(await Mcp(token, "list_vaults")));
+
+        using var refreshResponse = await DynamicRefresh(dynamicId, tokens.GetProperty("refresh_token").GetString()!);
+        Assert.Equal(HttpStatusCode.OK, refreshResponse.StatusCode);
+
+        var requestInfo = await client.GetFromJsonAsync<JsonElement>("/oauth/request?client_id=" + Uri.EscapeDataString(dynamicId) + "&redirect_uri=" + Uri.EscapeDataString(WabiCallback) + "&response_type=code&code_challenge=" + OAuthService.Challenge(Verifier) + "&code_challenge_method=S256&scope=vault%3Aread&state=x&resource=" + Uri.EscapeDataString(Issuer + "/mcp"));
+        Assert.Equal("Wabi", requestInfo.GetProperty("clientName").GetString());
+    }
+
+    [Fact]
+    public async Task Dynamic_registration_rejects_unsafe_metadata_and_unregistered_clients()
+    {
+        client.DefaultRequestHeaders.Authorization = null;
+        using var http = await client.PostAsJsonAsync("/oauth/register", new { redirect_uris = new[] { "http://wabi.example.test/callback" } });
+        Assert.Equal(HttpStatusCode.BadRequest, http.StatusCode);
+        Assert.Equal("invalid_client_metadata", (await http.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        using var fragment = await client.PostAsJsonAsync("/oauth/register", new { redirect_uris = new[] { "https://wabi.example.test/callback#frag" } });
+        Assert.Equal(HttpStatusCode.BadRequest, fragment.StatusCode);
+        using var badScope = await client.PostAsJsonAsync("/oauth/register", new { redirect_uris = new[] { WabiCallback }, scope = "vault:admin" });
+        Assert.Equal(HttpStatusCode.BadRequest, badScope.StatusCode);
+        using var badAuth = await client.PostAsJsonAsync("/oauth/register", new { redirect_uris = new[] { WabiCallback }, token_endpoint_auth_method = "client_secret_basic" });
+        Assert.Equal(HttpStatusCode.BadRequest, badAuth.StatusCode);
+        using var badGrants = await client.PostAsJsonAsync("/oauth/register", new { redirect_uris = new[] { WabiCallback }, grant_types = new[] { "implicit" } });
+        Assert.Equal(HttpStatusCode.BadRequest, badGrants.StatusCode);
+        using var missing = await client.PostAsJsonAsync("/oauth/register", new { client_name = "No redirects" });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+
+        User("alice");
+        var unknown = new AuthorizationRequest("not-registered", WabiCallback, "code", OAuthService.Challenge(Verifier), "S256", "vault:read", "x", Issuer + "/mcp");
+        using var denied = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = unknown, vaultIds = Array.Empty<Guid>() });
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        Assert.Equal("invalid_client", (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        var readOnly = await RegisterClient(new { client_name = "Reader", redirect_uris = new[] { WabiCallback }, scope = "vault:read" });
+        var vault = await Vault("alice");
+        var readOnlyId = readOnly.GetProperty("client_id").GetString()!;
+        var escalating = new AuthorizationRequest(readOnlyId, WabiCallback, "code", OAuthService.Challenge(Verifier), "S256", "vault:read vault:write", "x", Issuer + "/mcp");
+        using var escalation = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = escalating, vaultIds = new[] { vault.id } });
+        Assert.Equal(HttpStatusCode.BadRequest, escalation.StatusCode);
+        Assert.Equal("invalid_scope", (await escalation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        var wrongRedirect = new AuthorizationRequest(readOnlyId, Callback, "code", OAuthService.Challenge(Verifier), "S256", "vault:read", "x", Issuer + "/mcp");
+        using var wrong = await client.PostAsJsonAsync("/api/oauth/authorize", new { request = wrongRedirect, vaultIds = new[] { vault.id } });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+    }
+
     public async Task DisposeAsync() { client.Dispose(); await factory.DisposeAsync(); var databaseFile=connection.DataSource;await connection.DisposeAsync();System.IO.File.Delete(databaseFile); }
     private sealed class Identity : HttpMessageHandler
     {
