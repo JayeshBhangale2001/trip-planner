@@ -334,7 +334,7 @@ interface ToastNote {
                   @if (isDocumentPath(file.path)) {
                     <div class="pane-body" style="overflow:auto"><app-connected-document [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openFile($event.target)" /></div>
                   } @else if (isDatabasePath(file.path)) {
-                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" /></div>
+                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openDatabaseLink($event)" /></div>
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
                       <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
@@ -1407,6 +1407,19 @@ export class WorkspaceComponent {
       appView: isFullscreenAppQuery((n) => this.route.snapshot.queryParamMap.get(n)) ? APP_VIEW_FULL : undefined,
     });
     void this.router.navigate(route.commands, {queryParams:route.queryParams, replaceUrl});
+  }
+
+  // INTEGRATOR-OWNED region patch (conflict map), Slice 4 step: a record page
+  // opened from a database link must open editable (live), even if its tab
+  // already exists in Read. Fresh markdown tabs already default to live
+  // (G-02 narrowed at integration); this covers the existing-tab case.
+  // The live P-03 properties header for full record pages remains the
+  // recorded follow-up: recordPageContent still writes interim snapshot
+  // lines, which the peek header already supersedes inside the database.
+  protected openDatabaseLink(link: { target: string; path?: string }): Promise<void> {
+    return this.openTarget(link).then(() => {
+      if (link.path) this.ensureLive(link.path);
+    });
   }
 
   protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {

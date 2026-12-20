@@ -881,18 +881,18 @@ test('notion-open: peek Open page expands to a full editable record page; nested
   expect(recordText).toContain('database: Trips.database.json');
   expect(recordText).toContain('**Price:** 25');
   expect(recordText).toContain('|Open page]]');
-  await expect(page.getByTestId('note-view')).toContainText('Himachal');
-  await expect(page.getByTestId('note-view')).toContainText('Price');
-  await page.getByTestId('file-mode-edit').click();
+  // Integration ruling (G-02 narrowed + integrator (a)): a record page opened
+  // from a database opens editable (Visual), not Read.
   await expect(page.getByTestId('visual-editor')).toContainText('Himachal');
+  await expect(page.getByTestId('visual-editor')).toContainText('Price');
   await expect(page.getByTestId('visual-editor')).toContainText('25');
   await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();
   await expect(page.getByTestId('note-view')).toContainText('Himachal');
+  await expect(page.getByTestId('note-view')).toContainText('Price');
   await page.getByTestId('note-view').locator('a', { hasText: 'Open page' }).first().click();
-  await expect(page.getByTestId('note-view')).toContainText('Untitled page');
-  await page.getByTestId('file-mode-edit').click();
   await expect(page.getByTestId('visual-editor')).toContainText('Back to Himachal');
   await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(page.getByTestId('note-view')).toContainText('Untitled page');
   await page.getByTestId('note-view').locator('a', { hasText: 'Back to Himachal' }).first().click();
   await expect(page.getByTestId('note-view')).toContainText('Himachal');
   await page.getByTestId('note-view').locator('a', { hasText: 'Back to database' }).first().click();
@@ -908,8 +908,6 @@ test('notion-open: Open pages in Full page opens the record directly as a full p
   const storedDb = () => JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
   await expect.poll(() => storedDb().rows[0]!.page ?? '').toMatch(/\.md$/);
   await expect(page.getByRole('dialog', { name: 'Edit record' })).toHaveCount(0);
-  await expect(page.getByTestId('note-view')).toContainText('Himachal');
-  await page.getByTestId('file-mode-edit').click();
   await expect(page.getByTestId('visual-editor')).toContainText('Himachal');
 });
 
