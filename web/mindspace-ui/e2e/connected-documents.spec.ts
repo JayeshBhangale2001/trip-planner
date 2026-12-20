@@ -228,6 +228,7 @@ for (const mobile of [false, true]) {
     const a = await setup(page, mobile);
     await a.open('Places.database.json');
     await page.getByTestId('file-mode-edit').click();
+    await page.locator('summary[aria-label="Database actions"]').click();
     await page.getByText('Table layout', { exact: true }).click();
     await page.getByLabel('Row density', { exact: true }).selectOption('tall');
     await expect
@@ -315,6 +316,7 @@ test('Community grid virtualizes ten thousand records', async ({ page }) => {
   const a = await setup(page, false, 10000);
   const start = Date.now();
   await a.open('Places.database.json');
+  await page.locator('summary[aria-label="Database actions"]').click();
   await page.getByText('Table layout', { exact: true }).click();
   await page.getByLabel('Grid engine').selectOption('community');
   const grid = page.getByTestId('community-grid');

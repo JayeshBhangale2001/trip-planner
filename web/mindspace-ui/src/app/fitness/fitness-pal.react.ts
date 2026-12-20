@@ -12,6 +12,7 @@ import {
   type FpMeal,
 } from '../mindspace/lib/fitness-pal';
 import { localDiaryDate, shiftDiaryDate } from '../mindspace/lib/diary-app';
+import { loadSessionJson, saveSessionJson } from '../mindspace/lib/app-page-state';
 import { FITNESS_PAL_CSS } from './ui/fitness-pal.css';
 import {
   Badge,
@@ -59,6 +60,7 @@ export interface FitnessPalProps {
   syncingQueue: boolean;
   error: string;
   status: string;
+  statusSeq?: number;
   canUndo: boolean;
   files: {
     foods?: string;
@@ -148,6 +150,7 @@ export interface FitnessPalProps {
   onRetry: () => void;
   onForget: () => void;
   onUndo: () => void;
+  onDismissStatus?: () => void;
   onSheetChange?: (hasOverlay: boolean) => void;
   closeSignal?: number;
 }
@@ -378,24 +381,112 @@ function MacroDonut({ protein, carbs, fat, calories }: { protein: number; carbs:
   );
 }
 
-export function FitnessPalApp(p: FitnessPalProps) {
-  const [addSheetMeal, setAddSheetMeal] = React.useState<FpMeal | null>(null);
-  const [addTab, setAddTab] = React.useState<'all' | 'recent' | 'favorites' | 'custom'>('all');
-  const [searchQuery, setSearchQuery] = React.useState('');
-  const [selectedFood, setSelectedFood] = React.useState<FoodItem | null>(null);
-  const [editingEntry, setEditingEntry] = React.useState<DiaryRow | null>(null);
-  const [servingUnit, setServingUnit] = React.useState('100 g');
-  const [servingQty, setServingQty] = React.useState(1);
+/** In-progress Fitness Pal drafts kept per tab, so leaving the app (Exit,
+ *  Back, tab hide) and returning restores the edit instead of losing it. */
+interface FpDraftsSnapshot {
+  goalDraft: Record<string, string>;
+  weightDraft: string;
+  exerciseDraft: Record<string, string>;
+  customDraft: Record<string, string>;
+  estimateDraft: Record<string, string>;
+  recipeDraft: Record<string, string>;
+  searchQuery: string;
+  servingQty: number;
+  servingUnit: string;
+  addTab: string;
+  progressRange: string;
+  barcodeInput: string;
+  goalsOpen: boolean;
+  weightOpen: boolean;
+  exerciseOpen: boolean;
+  customFoodOpen: boolean;
+  estimateOpen: boolean;
+  barcodeOpen: boolean;
+  recipesOpen: boolean;
+  addSheetMeal: FpMeal | null;
+  selectedFood: FoodItem | null;
+  editingEntry: DiaryRow | null;
+}
 
-  const [goalsOpen, setGoalsOpen] = React.useState(false);
-  const [weightOpen, setWeightOpen] = React.useState(false);
-  const [exerciseOpen, setExerciseOpen] = React.useState(false);
-  const [customFoodOpen, setCustomFoodOpen] = React.useState(false);
-  const [estimateOpen, setEstimateOpen] = React.useState(false);
-  const [barcodeOpen, setBarcodeOpen] = React.useState(false);
-  const [recipesOpen, setRecipesOpen] = React.useState(false);
+const FP_SNACKBAR_MS = 10_000;
+
+function fpDraftsKey(vaultName: string): string {
+  return `mindspace-fp-drafts:${vaultName}`;
+}
+
+function loadFpDrafts(vaultName: string): FpDraftsSnapshot | null {
+  try {
+    return loadSessionJson<FpDraftsSnapshot>(sessionStorage, fpDraftsKey(vaultName));
+  } catch {
+    return null;
+  }
+}
+
+function fpDraftStrings(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+
+function fpDraftFood(value: unknown): FoodItem | null {
+  if (!value || typeof value !== 'object') return null;
+  const f = value as FoodItem;
+  return typeof f.id === 'string' && typeof f.name === 'string' &&
+    ['calories', 'protein', 'carbs', 'fat'].every((k) => typeof f[k as keyof FoodItem] === 'number')
+    ? f
+    : null;
+}
+
+function fpDraftEntry(value: unknown): DiaryRow | null {
+  if (!value || typeof value !== 'object') return null;
+  const r = value as DiaryRow;
+  return typeof r.id === 'string' && typeof r.quantity === 'number' && typeof r.unit === 'string' ? r : null;
+}
+
+export function FitnessPalApp(p: FitnessPalProps) {
+  const [storedDrafts] = React.useState(() => loadFpDrafts(p.vaultName));
+  const [addSheetMeal, setAddSheetMeal] = React.useState<FpMeal | null>(() =>
+    storedDrafts && storedDrafts.addSheetMeal && FP_MEALS.includes(storedDrafts.addSheetMeal)
+      ? storedDrafts.addSheetMeal
+      : null,
+  );
+  const [addTab, setAddTab] = React.useState<'all' | 'recent' | 'favorites' | 'custom'>(() =>
+    storedDrafts && ['all', 'recent', 'favorites', 'custom'].includes(storedDrafts.addTab)
+      ? (storedDrafts.addTab as 'all' | 'recent' | 'favorites' | 'custom')
+      : 'all',
+  );
+  const [searchQuery, setSearchQuery] = React.useState(() =>
+    typeof storedDrafts?.searchQuery === 'string' ? storedDrafts.searchQuery : '',
+  );
+  const [selectedFood, setSelectedFood] = React.useState<FoodItem | null>(() =>
+    fpDraftFood(storedDrafts?.selectedFood),
+  );
+  const [editingEntry, setEditingEntry] = React.useState<DiaryRow | null>(() =>
+    fpDraftEntry(storedDrafts?.editingEntry),
+  );
+  const [servingUnit, setServingUnit] = React.useState(() =>
+    typeof storedDrafts?.servingUnit === 'string' && storedDrafts.servingUnit ? storedDrafts.servingUnit : '100 g',
+  );
+  const [servingQty, setServingQty] = React.useState(() =>
+    typeof storedDrafts?.servingQty === 'number' && storedDrafts.servingQty > 0 ? storedDrafts.servingQty : 1,
+  );
+
+  const [goalsOpen, setGoalsOpen] = React.useState(() => storedDrafts?.goalsOpen === true);
+  const [weightOpen, setWeightOpen] = React.useState(() => storedDrafts?.weightOpen === true);
+  const [exerciseOpen, setExerciseOpen] = React.useState(() => storedDrafts?.exerciseOpen === true);
+  const [customFoodOpen, setCustomFoodOpen] = React.useState(() => storedDrafts?.customFoodOpen === true);
+  const [estimateOpen, setEstimateOpen] = React.useState(() => storedDrafts?.estimateOpen === true);
+  const [barcodeOpen, setBarcodeOpen] = React.useState(() => storedDrafts?.barcodeOpen === true);
+  const [recipesOpen, setRecipesOpen] = React.useState(() => storedDrafts?.recipesOpen === true);
   const [diaryMenuOpen, setDiaryMenuOpen] = React.useState(false);
-  const [progressRange, setProgressRange] = React.useState<'1W' | '1M' | '3M' | '1Y'>('1M');
+  const [progressRange, setProgressRange] = React.useState<'1W' | '1M' | '3M' | '1Y'>(() =>
+    storedDrafts && ['1W', '1M', '3M', '1Y'].includes(storedDrafts.progressRange)
+      ? (storedDrafts.progressRange as '1W' | '1M' | '3M' | '1Y')
+      : '1M',
+  );
   const [localError, setLocalError] = React.useState('');
 
   // Pull-to-refresh state
@@ -404,16 +495,26 @@ export function FitnessPalApp(p: FitnessPalProps) {
   const [refreshing, setRefreshing] = React.useState(false);
 
   // Barcode & USDA state
-  const [barcodeInput, setBarcodeInput] = React.useState('');
+  const [barcodeInput, setBarcodeInput] = React.useState(() =>
+    typeof storedDrafts?.barcodeInput === 'string' ? storedDrafts.barcodeInput : '',
+  );
   const [barcodeBusy, setBarcodeBusy] = React.useState(false);
   const [pendingPickFoodId, setPendingPickFoodId] = React.useState<string | null>(null);
   const [usdaResults, setUsdaResults] = React.useState<UsdaResult[]>([]);
   const [usdaStatus, setUsdaStatus] = React.useState('');
 
   // Form drafts
-  const [goalDraft, setGoalDraft] = React.useState({ calories: '', protein: '', carbs: '', fat: '' });
-  const [weightDraft, setWeightDraft] = React.useState('');
-  const [exerciseDraft, setExerciseDraft] = React.useState({ name: '', minutes: '30', calories: '' });
+  const [goalDraft, setGoalDraft] = React.useState({
+    calories: '', protein: '', carbs: '', fat: '',
+    ...fpDraftStrings(storedDrafts?.goalDraft),
+  });
+  const [weightDraft, setWeightDraft] = React.useState(() =>
+    typeof storedDrafts?.weightDraft === 'string' ? storedDrafts.weightDraft : '',
+  );
+  const [exerciseDraft, setExerciseDraft] = React.useState({
+    name: '', minutes: '30', calories: '',
+    ...fpDraftStrings(storedDrafts?.exerciseDraft),
+  });
   const [customDraft, setCustomDraft] = React.useState({
     name: '',
     brand: '',
@@ -423,6 +524,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
     fat: '',
     servingLabel: '1 serving',
     servingGrams: '100',
+    ...fpDraftStrings(storedDrafts?.customDraft),
   });
   const [estimateDraft, setEstimateDraft] = React.useState({
     text: '',
@@ -430,6 +532,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
     protein: '',
     carbs: '',
     fat: '',
+    ...fpDraftStrings(storedDrafts?.estimateDraft),
   });
   const [recipeDraft, setRecipeDraft] = React.useState({
     name: '',
@@ -437,6 +540,7 @@ export function FitnessPalApp(p: FitnessPalProps) {
     foodId: 'food-paneer',
     quantity: '100',
     unit: 'g',
+    ...fpDraftStrings(storedDrafts?.recipeDraft),
   });
 
   const hasSheetOpen = !!(
@@ -456,6 +560,127 @@ export function FitnessPalApp(p: FitnessPalProps) {
   React.useEffect(() => {
     p.onSheetChange?.(hasSheetOpen);
   }, [hasSheetOpen]);
+
+  // ---- Draft persistence: every edit is kept per tab, so exiting the app,
+  // browser Back, hiding the tab or navigating away and back restores the
+  // in-progress food log / form instead of losing it.
+  const fpDraftsSnapshotRef = React.useRef<FpDraftsSnapshot | null>(null);
+  fpDraftsSnapshotRef.current = {
+    goalDraft, weightDraft, exerciseDraft, customDraft, estimateDraft, recipeDraft,
+    searchQuery, servingQty, servingUnit, addTab,
+    progressRange, barcodeInput,
+    goalsOpen, weightOpen, exerciseOpen, customFoodOpen, estimateOpen, barcodeOpen, recipesOpen,
+    addSheetMeal, selectedFood, editingEntry,
+  };
+  React.useEffect(() => {
+    if (fpDraftsSnapshotRef.current) {
+      saveSessionJson(sessionStorage, fpDraftsKey(p.vaultName), fpDraftsSnapshotRef.current);
+    }
+  }, [
+    goalDraft, weightDraft, exerciseDraft, customDraft, estimateDraft, recipeDraft,
+    searchQuery, servingQty, servingUnit, addTab, progressRange, barcodeInput,
+    goalsOpen, weightOpen, exerciseOpen, customFoodOpen, estimateOpen, barcodeOpen, recipesOpen,
+    addSheetMeal, selectedFood, editingEntry, p.vaultName,
+  ]);
+  React.useEffect(() => {
+    const save = () => {
+      if (fpDraftsSnapshotRef.current) {
+        saveSessionJson(sessionStorage, fpDraftsKey(p.vaultName), fpDraftsSnapshotRef.current);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') save();
+    };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [p.vaultName]);
+
+  // ---- Status snackbar queue: one toast at a time, at least ~10s, pausable
+  // on hover/focus/touch, with Undo + close. Errors keep their own banner.
+  const [snackQueue, setSnackQueue] = React.useState<
+    { id: number; text: string; canUndo: boolean }[]
+  >([]);
+  const snackQueueRef = React.useRef(snackQueue);
+  const snackSeenSeq = React.useRef(-1);
+  const snackSeenText = React.useRef('');
+  const snackIdSeq = React.useRef(0);
+  const snackTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snackDeadline = React.useRef(0);
+  const snackRemaining = React.useRef(FP_SNACKBAR_MS);
+  const snackPaused = React.useRef(false);
+
+  React.useEffect(() => {
+    const seq = p.statusSeq ?? 0;
+    // New sequence = new save message (even when the text repeats); a text
+    // change without a sequence covers hosts that render this view directly.
+    const isNew =
+      seq !== snackSeenSeq.current || (p.status !== '' && p.status !== snackSeenText.current);
+    snackSeenSeq.current = seq;
+    if (!p.status) {
+      snackSeenText.current = '';
+      return;
+    }
+    if (!isNew) return;
+    snackSeenText.current = p.status;
+    const item = { id: ++snackIdSeq.current, text: p.status, canUndo: p.canUndo };
+    snackQueueRef.current = [...snackQueueRef.current, item];
+    setSnackQueue(snackQueueRef.current);
+  }, [p.status, p.statusSeq]);
+
+  const dismissVisibleSnack = () => {
+    if (snackTimer.current) clearTimeout(snackTimer.current);
+    snackTimer.current = null;
+    const rest = snackQueueRef.current.slice(1);
+    snackQueueRef.current = rest;
+    setSnackQueue(rest);
+    snackRemaining.current = FP_SNACKBAR_MS;
+    snackPaused.current = false;
+    if (!rest.length) p.onDismissStatus?.();
+  };
+  const snackDismissRef = React.useRef(dismissVisibleSnack);
+  snackDismissRef.current = dismissVisibleSnack;
+
+  const armSnackTimer = () => {
+    if (snackTimer.current) clearTimeout(snackTimer.current);
+    snackDeadline.current = Date.now() + snackRemaining.current;
+    snackTimer.current = setTimeout(() => snackDismissRef.current(), snackRemaining.current);
+  };
+  const pauseSnack = () => {
+    snackPaused.current = true;
+    if (snackTimer.current) clearTimeout(snackTimer.current);
+    snackTimer.current = null;
+    if (snackDeadline.current) {
+      snackRemaining.current = Math.max(0, snackDeadline.current - Date.now());
+    }
+  };
+  const resumeSnack = () => {
+    if (!snackPaused.current) return;
+    snackPaused.current = false;
+    armSnackTimer();
+  };
+
+  const snackVisible = snackQueue[0] ?? null;
+  const snackHasError = !!(p.error || localError);
+  React.useEffect(() => {
+    if (!snackVisible || snackHasError) {
+      if (snackTimer.current) clearTimeout(snackTimer.current);
+      snackTimer.current = null;
+      return;
+    }
+    if (snackPaused.current) return;
+    snackRemaining.current = FP_SNACKBAR_MS;
+    armSnackTimer();
+    return () => {
+      if (snackTimer.current) clearTimeout(snackTimer.current);
+      snackTimer.current = null;
+    };
+    // armSnackTimer is ref-based; re-arm only when the visible toast changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snackVisible?.id, snackHasError]);
 
   // Android back closes top-most sheet/detail first
   const lastCloseSignal = React.useRef(p.closeSignal ?? 0);
@@ -663,17 +888,53 @@ export function FitnessPalApp(p: FitnessPalProps) {
         ),
     );
 
-  const statusSnackbar = !(p.error || localError) && p.status &&
+  const statusSnackbar = !snackHasError && snackVisible &&
     h(
       'div',
       {
         className: 'fp-snackbar',
         role: 'status',
         'data-testid': 'fp-snackbar',
+        onMouseEnter: pauseSnack,
+        onMouseLeave: resumeSnack,
+        onFocus: pauseSnack,
+        onBlur: resumeSnack,
+        onTouchStart: pauseSnack,
+        onTouchEnd: resumeSnack,
       },
-      h('span', null, p.status),
-      p.canUndo &&
-        h(Button, { size: 'sm', variant: 'outline', onClick: p.onUndo, disabled: locked }, 'Undo'),
+      h('span', { className: 'fp-snackbar-text' }, snackVisible.text),
+      h(
+        'span',
+        { style: { display: 'flex', gap: '6px', alignItems: 'center', flex: 'none' } },
+        snackVisible.canUndo &&
+          h(
+            Button,
+            {
+              size: 'sm',
+              variant: 'outline',
+              disabled: locked,
+              onClick: () => {
+                p.onUndo();
+                dismissVisibleSnack();
+              },
+            },
+            'Undo',
+          ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'fp-snackbar-close',
+            'data-testid': 'fp-snackbar-close',
+            'aria-label': 'Dismiss notification',
+            onClick: (e: React.MouseEvent) => {
+              e.stopPropagation();
+              dismissVisibleSnack();
+            },
+          },
+          '✕',
+        ),
+      ),
     );
 
   // ---------------- DASHBOARD ----------------

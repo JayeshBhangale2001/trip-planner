@@ -47,7 +47,7 @@
     <div class="db-viewbar">
       <nav class="db-views" aria-label="Database views">
         @for (v of database.views; track v.id) {
-          <button type="button" [class.active]="view()?.id === v.id" (click)="activeView.set(v.id)">
+          <button type="button" [class.active]="view()?.id === v.id" (click)="selectView(v.id)">
             <app-icon [name]="viewIcon(v.type)" />{{ v.name }}
           </button>
         }
@@ -96,6 +96,17 @@
             <app-icon name="more" />
           </summary>
           <div class="db-more-menu">
+            <button type="button" data-testid="copy-selected" (click)="copySelected()">Copy selected</button>
+      @if (view()?.type === 'table') {
+        <details class="table-layout-menu"><summary>Table layout</summary><div>
+          <label>Grid engine <select aria-label="Grid engine" [value]="gridEngine()" (change)="setLayout({engine:$any(text($event))})"><option value="table">Document table</option><option value="community">AG Grid Community (virtualized)</option></select></label>
+          <label><input type="checkbox" aria-label="Wrap table text" [checked]="layout().wrap !== false" (change)="setLayout({wrap:checked($event)})" /> Wrap text and headers</label>
+          <label>Row density <select aria-label="Row density" [value]="layout().density || 'comfortable'" (change)="setLayout({density:$any(text($event))})"><option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="tall">Tall</option></select></label>
+          <label>Save layout <select aria-label="Layout scope" [value]="layoutScope()" [disabled]="!canShareLayout()" (change)="setLayoutScope($any(text($event)))"><option value="local">This device only</option><option value="shared">Everyone with this view</option></select></label><p>{{ !canShareLayout() ? 'Layout changes are personal on this device.' : layoutScope() === 'local' ? 'Layout changes stay on this device.' : 'Layout changes are saved with this view.' }}</p><button type="button" (click)="clearPersonalLayout()" [disabled]="!hasPersonalLayout()">Reset this device's layout</button>
+          @for (p of properties(); track p.id) { <div class="column-layout-row"><span>{{p.name}}</span><button type="button" (click)="autoFit(p)" [attr.aria-label]="'Auto fit ' + p.name">Fit</button><button type="button" (click)="pinColumn(p.id)" [attr.aria-pressed]="layout().pinned?.includes(p.id)">Pin</button><button type="button" (click)="moveColumn(p.id,-1)" [attr.aria-label]="'Move ' + p.name + ' left'">←</button><button type="button" (click)="moveColumn(p.id,1)" [attr.aria-label]="'Move ' + p.name + ' right'">→</button></div> }
+          <button type="button" (click)="setLayout({widths:{},rowHeights:{},wrap:true,density:'comfortable',pinned:[],order:[]})">Reset layout</button>
+        </div></details>
+      }
             <button type="button" (click)="exportCsv()">Export CSV</button>
             <label class="upload"
               >Import CSV<input
@@ -553,35 +564,24 @@
           </div>
         </details>
       </div>
-      @if (current.type === 'table') {
-        <details class="table-layout-menu"><summary>Table layout</summary><div>
-          <label>Grid engine <select aria-label="Grid engine" [value]="gridEngine()" (change)="setLayout({engine:$any(text($event))})"><option value="table">Document table</option><option value="community">AG Grid Community (virtualized)</option></select></label>
-          <label><input type="checkbox" aria-label="Wrap table text" [checked]="layout().wrap !== false" (change)="setLayout({wrap:checked($event)})" /> Wrap text and headers</label>
-          <label>Row density <select aria-label="Row density" [value]="layout().density || 'comfortable'" (change)="setLayout({density:$any(text($event))})"><option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="tall">Tall</option></select></label>
-          <label>Save layout <select aria-label="Layout scope" [value]="layoutScope()" [disabled]="!canShareLayout()" (change)="setLayoutScope($any(text($event)))"><option value="local">This device only</option><option value="shared">Everyone with this view</option></select></label><p>{{ !canShareLayout() ? 'Layout changes are personal on this device.' : layoutScope() === 'local' ? 'Layout changes stay on this device.' : 'Layout changes are saved with this view.' }}</p><button type="button" (click)="clearPersonalLayout()" [disabled]="!hasPersonalLayout()">Reset this device's layout</button>
-          @for (p of properties(); track p.id) { <div class="column-layout-row"><span>{{p.name}}</span><button type="button" (click)="autoFit(p)" [attr.aria-label]="'Auto fit ' + p.name">Fit</button><button type="button" (click)="pinColumn(p.id)" [attr.aria-pressed]="layout().pinned?.includes(p.id)">Pin</button><button type="button" (click)="moveColumn(p.id,-1)" [attr.aria-label]="'Move ' + p.name + ' left'">←</button><button type="button" (click)="moveColumn(p.id,1)" [attr.aria-label]="'Move ' + p.name + ' right'">→</button></div> }
-          <button type="button" (click)="setLayout({widths:{},rowHeights:{},wrap:true,density:'comfortable',pinned:[],order:[]})">Reset layout</button>
-        </div></details>
-      }
       @if(database.trashedRows?.length){<details class="database-trash"><summary>Deleted records ({{database.trashedRows?.length}})</summary>@for(row of database.trashedRows;track row.id){<button type="button" [disabled]="blocked()" (click)="restoreRow(row.id)">Restore {{title(row)}}</button>}</details>}
       @switch (current.type) {
         @case ('table') {
-          <div class="row-selection-bar" style="display:flex;align-items:center;gap:8px">
-            <button type="button" data-testid="copy-selected" style="min-height:36px" (click)="copySelected()">Copy selected</button>
-            <p role="status" data-testid="selection-status">{{ copyStatus() }}</p>
-          </div>
+          @if (copyStatus()) {
+            <p class="selection-status" role="status" data-testid="selection-status">{{ copyStatus() }}</p>
+          }
           <app-database-bulk-edit [path]="path()" [database]="database" [ids]="bulkIds()" [readonly]="readonly()" [blocked]="saving() || retry()" (busyChange)="bulkBusy.set($event)" />
           @if (gridEngine() === 'community') {
             <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [cellFormats]="cellFormats()" [rowFormats]="rowFormats()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)" (scroll)="onTableScroll($event)">
             <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
-              <colgroup><col style="width:88px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
+              <colgroup><col style="width:44px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
                 <tr>
                   <th class="record-open-head"><span class="sr-only">Open record</span></th>
                   @for (p of properties(); track p.id) {
-                    <th [attr.data-column]="p.id" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
+                    <th [attr.data-column]="p.id" [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
                       <span class="column-resizer" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="'Resize ' + p.name" [attr.aria-valuenow]="columnWidth(p)" aria-valuemin="100" aria-valuemax="600" (pointerdown)="resizeColumn(p,$event)" (keydown)="columnKey(p,$event)" (dblclick)="autoFit(p)"></span>
                       <button type="button" (click)="editProperty(p.id)">
                         <app-icon [name]="propertyIcon(p.type)" />{{ p.name }}
@@ -597,25 +597,27 @@
                 @for (row of tableRows(); track row.id) {
                   <tr [attr.data-row-id]="row.id" [style.height.px]="layout().rowHeights?.[row.id]" [attr.aria-selected]="marked().includes(row.id)" [attr.data-format-tone-row]="rowFormat(row)?.tone ?? null" [style.background]="rowFormatVar(row)" [style.font-weight]="rowFormatWeight(row)">
                     <td>
-                      <input type="checkbox" class="row-select" style="width:36px;height:36px" [checked]="marked().includes(row.id)" [attr.aria-label]="'Select record ' + title(row)" (change)="setMarked(row.id, $any($event.target).checked)" />
-                      <button
-                        type="button"
-                        (click)="openRow(row.id)"
-                        [attr.aria-label]="'Open record ' + title(row)"
-                      >
-                        <app-icon name="arrow-up-right" />
-                      </button>
+                      <span class="row-gutter">
+                        <input type="checkbox" class="row-select" [checked]="marked().includes(row.id)" [attr.aria-label]="'Select record ' + title(row)" (change)="setMarked(row.id, $any($event.target).checked)" />
+                        <button
+                          type="button"
+                          (click)="openRow(row.id)"
+                          [attr.aria-label]="'Open record ' + title(row)"
+                        >
+                          <app-icon name="arrow-up-right" />
+                        </button>
+                      </span>
                     </td>
                     @for (p of properties(); track p.id) {
-                      <td [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
+                      <td [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
                         @if (isActiveCell(row, p)) {
                           <span data-active-cell>
                             @if (p.type === 'select' || p.type === 'status') {
                               <select class="status-value" [attr.data-tone]="statusTone(display(row, p))" [ngModelOptions]="{ standalone: true }" [attr.aria-label]="p.name" [ngModel]="row.values[p.id] || ''" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)" [disabled]="blocked()"><option value="">None</option>@for (option of p.options || []; track option) {<option [value]="option">{{ option }}</option>}</select>
                             } @else if (p.type === 'text' || p.type === 'title') {
-                              <textarea [attr.rows]="p.editor === 'multiline' ? 3 : 1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)"></textarea>
+                              <textarea [attr.rows]="p.editor === 'multiline' ? 3 : 1" [attr.aria-label]="p.name" [value]="format(row.values[p.id] ?? null)" (input)="captureCellDraft(row, p, $event)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)"></textarea>
                             } @else {
-                              <input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [attr.step]="p.type === 'number' ? 'any' : null" [value]="format(row.values[p.id] ?? null)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)" [disabled]="blocked()" />
+                              <input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [attr.step]="p.type === 'number' ? 'any' : null" [value]="format(row.values[p.id] ?? null)" (input)="captureCellDraft(row, p, $event)" (change)="commitCell(row, p, $event)" (keydown)="cellEditorKeys(row, p, $event)" [disabled]="blocked()" />
                             }
                           </span>
                         } @else if (p.type === 'button') {

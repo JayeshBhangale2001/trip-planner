@@ -62,8 +62,10 @@ for (const mobile of [false, true]) {
       await table.press('ArrowDown');
     }
     await expect(page.getByTestId('selection-status')).toHaveText('1 selected');
+    await page.locator('summary[aria-label="Database actions"]').click();
     await page.getByTestId('copy-selected').click();
     await expect(page.getByTestId('selection-status')).toHaveText('Copied 1 records');
+    await page.locator('summary[aria-label="Database actions"]').click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain('Srinagar');
     expect(copied).not.toContain('Leh');

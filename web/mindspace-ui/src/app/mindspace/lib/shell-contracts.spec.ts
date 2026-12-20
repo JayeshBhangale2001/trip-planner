@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildVaultRoute, draftWriteCommand, isShellCommand, normalizeOpenRequest,
-  openRequestRoute, parseVaultRoutePaths
+  APP_VIEW_FULL, APP_VIEW_QUERY, buildVaultRoute, draftWriteCommand, isFullscreenAppQuery,
+  isShellCommand, normalizeOpenRequest, openRequestRoute, parseVaultRoutePaths
 } from './shell-contracts';
 
 describe('parseVaultRoutePaths', () => {
@@ -24,6 +24,14 @@ describe('buildVaultRoute', () => {
     expect(built.commands).toEqual(['/v', 'Mindspace', 'Notes', 'Day.md']);
     expect(parseVaultRoutePaths(built.commands)).toEqual({ vault: 'Mindspace', file: 'Notes/Day.md' });
     expect(built.queryParams).toEqual({ heading: 'Morning' });
+  });
+
+  it('round-trips the full-screen app view flag', () => {
+    const built = buildVaultRoute('Mindspace', 'Apps/Fitness Pal.md', { appView: APP_VIEW_FULL });
+    expect(built.queryParams).toEqual({ [APP_VIEW_QUERY]: APP_VIEW_FULL });
+    expect(isFullscreenAppQuery((n) => built.queryParams[n] ?? null)).toBe(true);
+    expect(isFullscreenAppQuery(() => null)).toBe(false);
+    expect(buildVaultRoute('Mindspace', 'Apps/Fitness Pal.md').queryParams).toEqual({});
   });
 
   it('keeps the mobile edit flag and drops empty segments', () => {

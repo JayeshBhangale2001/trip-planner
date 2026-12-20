@@ -72,6 +72,12 @@ import { takeColumnFocus } from './lib/formula-diagnostics';
 import { dirname, joinPath, isImagePath } from './lib/paths';
 import { moveRowSelection, selectionText } from './lib/row-selection';
 import {
+  loadPageState,
+  pageStateKey,
+  savePageState,
+  type DatabasePageState,
+} from './lib/app-page-state';
+import {
   activeCellKey,
   buildRowPrefix,
   capPreviewLabels,
@@ -111,6 +117,9 @@ export class DatabaseViewComponent {
   protected readonly copyStatus = signal('');
   /** The one grid cell (row + property) hosting an inline editor, if any. */
   protected readonly activeCell = signal('');
+  /** Uncommitted text typed into the active cell editor, kept across exit/back. */
+  private cellDraft: { rowId: string; propertyId: string; text: string } | null = null;
+  private lastStateSaveAt = 0;
   /** A cell activation requested while editing was transiently blocked; opens when the block clears. */
   protected readonly pendingCell = signal<{ rowId: string; propertyId: string } | null>(null);
   protected readonly tableScroll = signal({ top: 0, height: 640 });
@@ -159,8 +168,8 @@ export class DatabaseViewComponent {
   protected readonly formValues = signal<Record<string,string>>({});
   protected readonly formStatus = signal('');
   protected readonly formProperties = computed(() => this.properties().filter(p=>!calculated(p)&&!['button','document'].includes(p.type)));
-  protected setForm(id:string,value:string):void{this.formValues.update(all=>({...all,[id]:value}));}
-  protected async submitForm(event:Event):Promise<void>{event.preventDefault();if(!this.vault.writable()||this.saving()||this.retry())return;const db=this.db();if(!db)return;try{const row=newRow(db);for(const p of this.formProperties())row.values[p.id]=parseCell(p,this.formValues()[p.id]??'');const title=db.properties.find(p=>p.type==='title')!;if(!formatFormula(row.values[title.id]??null).trim())throw Error('A record name is required.');validateDatabaseRow(db,row);const next=structuredClone(db);next.rows.push(row);parseDatabase(serializeDatabase(next));const source=serializeDatabase(next);this.saving.set(true);await this.vault.writeText(this.path(),source,'database-form');if(this.vault.text(this.path())!==source)throw Error('Could not submit. Your inputs are retained.');this.db.set(next);this.lastSource=source;this.formValues.set({});this.formStatus.set('Record created');}catch(e){this.formStatus.set((e as Error).message);}finally{this.saving.set(false);}}
+  protected setForm(id:string,value:string):void{this.formValues.update(all=>({...all,[id]:value}));this.savePageStateNow();}
+  protected async submitForm(event:Event):Promise<void>{event.preventDefault();if(!this.vault.writable()||this.saving()||this.retry())return;const db=this.db();if(!db)return;try{const row=newRow(db);for(const p of this.formProperties())row.values[p.id]=parseCell(p,this.formValues()[p.id]??'');const title=db.properties.find(p=>p.type==='title')!;if(!formatFormula(row.values[title.id]??null).trim())throw Error('A record name is required.');validateDatabaseRow(db,row);const next=structuredClone(db);next.rows.push(row);parseDatabase(serializeDatabase(next));const source=serializeDatabase(next);this.saving.set(true);await this.vault.writeText(this.path(),source,'database-form');if(this.vault.text(this.path())!==source)throw Error('Could not submit. Your inputs are retained.');this.db.set(next);this.lastSource=source;this.formValues.set({});this.formStatus.set('Record created');this.savePageStateNow();}catch(e){this.formStatus.set((e as Error).message);this.savePageStateNow();}finally{this.saving.set(false);}}
   protected readonly month = signal(new Date().toISOString().slice(0, 7));
   protected readonly types = PROPERTY_TYPES.filter((t) => t !== 'title');
   protected readonly viewTypes = VIEW_TYPES;
@@ -365,6 +374,7 @@ export class DatabaseViewComponent {
       },
     );
     inject(DestroyRef).onDestroy(unregister);
+    inject(DestroyRef).onDestroy(() => this.savePageStateNow());
     effect(() => {
       const path = this.path(),
         name = this.vault.name(),
@@ -410,6 +420,7 @@ export class DatabaseViewComponent {
         this.invalid.set(true);
         this.error.set((e as Error).message);
       }
+      if (changed) this.restorePageState();
     });
     effect(() => {
       const pending = this.pendingCell();
@@ -427,6 +438,103 @@ export class DatabaseViewComponent {
       this.activeCell.set(activeCellKey(row.id, property.id));
       this.focusActiveCell();
     });
+  }
+  private dbStateKey(): string {
+    return pageStateKey(this.vault.name(), this.path());
+  }
+  /** Read the live editor DOM value (typing that has not fired `input` yet). */
+  private captureLiveCellDraft(): void {
+    const key = this.activeCell();
+    if (!key) return;
+    const split = key.indexOf('\0');
+    if (split < 0) return;
+    const el = this.host.nativeElement.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      '[data-active-cell] input, [data-active-cell] textarea',
+    );
+    if (el) {
+      this.cellDraft = { rowId: key.slice(0, split), propertyId: key.slice(split + 1), text: el.value };
+    }
+  }
+  /**
+   * Persist ephemeral page state (selected view, marked rows, table scroll,
+   * unsubmitted form, in-progress cell edit) in sessionStorage so Exit/Back/
+   * route-leave/tab-hide restores it in this tab. Never throws. A failed
+   * vault save keeps its existing persistent error/retry UI and this draft.
+   */
+  protected savePageStateNow(throttleMs = 0): void {
+    const now = Date.now();
+    if (throttleMs && now - this.lastStateSaveAt < throttleMs) return;
+    this.lastStateSaveAt = now;
+    this.captureLiveCellDraft();
+    const state: DatabasePageState = {};
+    const viewId = this.view()?.id || this.activeView();
+    if (viewId) state.viewId = viewId;
+    const marked = this.marked();
+    if (marked.length) state.marked = [...marked];
+    const scrollTop = Math.round(this.tableScroll().top);
+    if (scrollTop > 0) state.scrollTop = scrollTop;
+    const formValues = this.formValues();
+    if (Object.keys(formValues).length) state.formValues = { ...formValues };
+    if (this.cellDraft) state.activeCell = { ...this.cellDraft };
+    savePageState(sessionStorage, this.dbStateKey(), {
+      database: Object.keys(state).length ? state : undefined,
+    });
+  }
+  private restorePageState(): void {
+    const parsed = this.db();
+    if (!parsed) return;
+    const saved = loadPageState(sessionStorage, this.dbStateKey())?.database;
+    if (!saved) return;
+    if (saved.viewId && parsed.views.some((v) => v.id === saved.viewId)) {
+      this.activeView.set(saved.viewId);
+    }
+    if (saved.marked?.length) {
+      const visible = new Set(parsed.rows.map((r) => r.id));
+      const restored = saved.marked.filter((id) => visible.has(id));
+      if (restored.length) {
+        this.marked.set(restored);
+        this.markAnchor.set(restored[restored.length - 1]!);
+        this.copyStatus.set(restored.length + ' selected');
+      }
+    }
+    if (saved.formValues && Object.keys(saved.formValues).length) {
+      this.formValues.set({ ...saved.formValues });
+    }
+    if (saved.scrollTop) {
+      const top = saved.scrollTop;
+      this.tableScroll.set({ top, height: this.tableScroll().height });
+      setTimeout(() => {
+        const el = this.host.nativeElement.querySelector<HTMLElement>('[data-testid="database-table"]');
+        if (el) el.scrollTop = top;
+      }, 0);
+    }
+    const draft = saved.activeCell;
+    if (draft) {
+      const row = parsed.rows.find((r) => r.id === draft.rowId);
+      const property = parsed.properties.find((q) => q.id === draft.propertyId);
+      if (row && property && !calculated(property) && !['document', 'button', 'relation', 'multi-select', 'checkbox'].includes(property.type)) {
+        this.cellDraft = { ...draft };
+        this.activeCell.set(activeCellKey(row.id, property.id));
+        this.focusActiveCell();
+      } else {
+        this.cellDraft = null;
+      }
+    }
+  }
+  protected selectView(id: string): void {
+    this.activeView.set(id);
+    this.savePageStateNow();
+  }
+  protected captureCellDraft(row: DbRow, p: DbProperty, event: Event): void {
+    const target = event.target as HTMLInputElement | HTMLTextAreaElement;
+    this.cellDraft = { rowId: row.id, propertyId: p.id, text: target.value };
+    this.savePageStateNow();
+  }
+  @HostListener('window:pagehide') protected onDatabasePageHide(): void {
+    this.savePageStateNow();
+  }
+  @HostListener('document:visibilitychange') protected onDatabaseVisibility(): void {
+    if (document.visibilityState === 'hidden') this.savePageStateNow();
   }
   protected cell(row: DbRow, property: string) {
     const db = this.db();
@@ -731,7 +839,7 @@ export class DatabaseViewComponent {
       db.views.push(v);
       id = v.id;
     });
-    if (id) this.activeView.set(id);
+    if (id) { this.activeView.set(id); this.savePageStateNow(); }
     (event.target as HTMLSelectElement).value = '';
   }
   protected editView(key: string, value: unknown): void {
@@ -755,7 +863,7 @@ export class DatabaseViewComponent {
   protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
   protected readonly tablePrefix = computed(() => {
     const layout = this.layout();
-    const base = layout.density === 'compact' ? 32 : layout.density === 'tall' ? 64 : 44;
+    const base = layout.density === 'compact' ? 34 : layout.density === 'tall' ? 64 : 38;
     return buildRowPrefix(this.rows().map((r) => layout.rowHeights?.[r.id] ?? base));
   });
   protected readonly tableWindowState = computed(() =>
@@ -773,6 +881,7 @@ export class DatabaseViewComponent {
   protected onTableScroll(event: Event): void {
     const el = event.currentTarget as HTMLElement;
     this.tableScroll.set({ top: el.scrollTop, height: el.clientHeight || 640 });
+    this.savePageStateNow(400);
   }
   @HostListener('window:resize') protected onTableResize(): void {
     const el = this.host.nativeElement.querySelector<HTMLElement>('[data-testid="database-table"]');
@@ -800,6 +909,14 @@ export class DatabaseViewComponent {
         '[data-active-cell] input, [data-active-cell] textarea, [data-active-cell] select',
       );
       if (!el) return;
+      const draft = this.cellDraft;
+      if (
+        draft &&
+        this.activeCell() === activeCellKey(draft.rowId, draft.propertyId) &&
+        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
+      ) {
+        el.value = draft.text;
+      }
       el.focus();
       try {
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
@@ -815,6 +932,7 @@ export class DatabaseViewComponent {
   }
   protected commitCell(row: DbRow, p: DbProperty, event: Event): void {
     if (this.setCell(row, p, event)) {
+      this.cellDraft = null;
       this.pendingCell.set(null);
       this.activeCell.set('');
       this.focusCellPreview(row, p);
@@ -822,6 +940,7 @@ export class DatabaseViewComponent {
     // Rejected values keep the editor open with the typed text for fixing.
   }
   protected cancelActiveCell(row: DbRow, p: DbProperty): void {
+    this.cellDraft = null;
     this.pendingCell.set(null);
     this.activeCell.set('');
     this.focusCellPreview(row, p);
@@ -835,6 +954,7 @@ export class DatabaseViewComponent {
     if (event.key === 'Tab') {
       event.preventDefault();
       if (!this.setCell(row, p, event)) return;
+      this.cellDraft = null;
       this.pendingCell.set(null);
       this.activeCell.set('');
       const following = this.properties().slice(this.properties().findIndex((q) => q.id === p.id) + 1);
@@ -922,8 +1042,8 @@ export class DatabaseViewComponent {
     header.scrollIntoView({ block: 'center', inline: 'center' });
     header.focus();
   }
-  protected tableWidth(): number { return 88 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
-  protected pinOffset(id: string): number { let x = 88; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
+  protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
+  protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
   protected setLayout(patch: Partial<DbTableLayout>, target: 'local' | 'shared' = layoutWriteTarget(this.layoutScope(), this.canShareLayout())): void {
     const next = {...this.layout(), ...patch};
     if (target === 'local') {
@@ -1326,6 +1446,7 @@ export class DatabaseViewComponent {
     this.marked.set(ids);
     this.markAnchor.set(id);
     this.copyStatus.set(ids.length + ' selected');
+    this.savePageStateNow();
   }
   protected tableKeys(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
@@ -1341,6 +1462,7 @@ export class DatabaseViewComponent {
     this.marked.set(next.ids);
     this.markAnchor.set(next.anchor);
     this.copyStatus.set(next.ids.length + ' selected');
+    this.savePageStateNow();
     const focusedId = event.shiftKey ? (event.key === 'ArrowDown' ? next.ids.at(-1) : next.ids[0]) : next.ids[0];
     const rowIndex = this.rows().findIndex((r) => r.id === focusedId);
     const row = rowIndex >= 0 ? this.rows()[rowIndex] : undefined;

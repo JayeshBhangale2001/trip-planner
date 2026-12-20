@@ -45,7 +45,11 @@ import { type MindActivation } from './lib/mindmap';
 import { searchDocuments } from './lib/search';
 import { buildTree, type TreeNode } from './lib/tree';
 import { storageKeys } from './lib/storage';
-import { buildVaultRoute, normalizeOpenRequest } from './lib/shell-contracts';
+import { APP_VIEW_FULL, APP_VIEW_QUERY, buildVaultRoute, isFullscreenAppQuery, normalizeOpenRequest } from './lib/shell-contracts';
+import {
+  createToastQueue, dismissVisibleToast, enqueueToast, pauseToastTimer, resumeToastTimer,
+  startToastTimer, toastBudgetMs, toastTimerRemaining, type ToastQueueState, type ToastTimer,
+} from './lib/toast-queue';
 import { PlatformService } from './platform.service';
 import { parseThemeChoice, resolveTheme, type ResolvedTheme, type ThemeChoice } from './lib/theme';
 import { DEFAULT_VAULT } from './vault-api';
@@ -57,6 +61,14 @@ type Screen = 'setup' | 'home' | 'search' | 'inbox' | 'page' | 'graph' | 'mind' 
 interface TreeRow {
   node: TreeNode;
   depth: number;
+}
+
+interface ToastNote {
+  id: number;
+  text: string;
+  hint: boolean;
+  key?: string;
+  persistent?: boolean;
 }
 
 @Component({
@@ -81,6 +93,9 @@ interface TreeRow {
             <span class="page-crumb" data-testid="page-crumb">{{ parentBreadcrumb() }}</span>
             <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" data-testid="page-top-star" (click)="toggleBookmark()"><app-icon name="star" /></button>
             <button type="button" class="icon-hit" aria-label="Page actions" data-testid="page-actions" (click)="pageMenu.set(true)"><app-icon name="more" /></button>
+            @if (appPageFor(path()) && !appFullscreen()) {
+              <button type="button" class="icon-hit" data-testid="app-expand" title="Open app full screen" aria-label="Open app full screen" (click)="enterAppFullscreen()"><app-icon name="maximize" /></button>
+            }
           } @else {
             <button type="button" class="vault-chip" data-testid="vault-switcher" (click)="vaultSheet.set(true)">
               <span class="vault-avatar" aria-hidden="true">{{ vaultInitial() }}</span>
@@ -302,7 +317,21 @@ interface TreeRow {
               <app-file-mode [path]="current" [mode]="editing() ? (sourceMode() ? 'source' : 'live') : 'read'" [writable]="vault.writable()" (change)="setFileMode($event)" />
             }
             @if (appPageFor(current) && !editing()) {
-              <section class="page app-page-host" data-testid="app-page-host">
+              <section class="page app-page-host" [class.app-fullscreen]="appFullscreen()" data-testid="app-page-host">
+                @if (appFullscreen()) {
+                  <header class="app-fullscreen-bar" data-testid="app-fullscreen-bar">
+                    <span class="app-fullscreen-title">{{ appPageFor(current)?.title ?? displayPageName(stem(current)) }}</span>
+                    <span class="app-fullscreen-spacer"></span>
+                    <details class="app-actions-menu">
+                      <summary aria-label="App actions" title="App actions"><app-icon name="more" /></summary>
+                      <div class="app-actions-pop" role="menu">
+                        <a data-testid="app-open-new-tab" [href]="appTabUrl()" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+                        <button type="button" (click)="exitAppFullscreen()">Exit full screen</button>
+                      </div>
+                    </details>
+                    <button type="button" class="icon-hit" data-testid="app-exit" aria-label="Exit app" title="Exit app" (click)="exitAppFullscreen()"><app-icon name="x" /></button>
+                  </header>
+                }
                 @switch (appPageFor(current)?.kind) {
                   @case ('fitness-pal') { <app-fitness-pal /> }
                   @case ('diary') { <app-diary-app /> }
@@ -566,9 +595,36 @@ interface TreeRow {
                 <button type="button" class="sheet-row" (click)="go('mind'); pageMenu.set(false)">Mind map</button>
               }
               <button type="button" class="sheet-row" (click)="toggleBookmark(); pageMenu.set(false)">{{ bookmarked() ? 'Remove favourite' : 'Add favourite' }}</button>
+              @if (appPageFor(path())) {
+                <a class="sheet-row" data-testid="app-open-new-tab" [href]="appTabUrl()" target="_blank" rel="noopener noreferrer">Open app in new tab</a>
+                @if (!appFullscreen()) {
+                  <button type="button" class="sheet-row" (click)="enterAppFullscreen(); pageMenu.set(false)">Open app full screen</button>
+                }
+              }
             </div>
           </div>
         }
+
+        <div class="toast-stack mobile-toast-stack">
+          @if (visibleToast(); as toast) {
+            <div
+              class="toast toast-card app-toast"
+              role="status"
+              data-testid="app-toast"
+              (click)="dismissToast(toast)"
+              (mouseenter)="pauseToast()"
+              (mouseleave)="resumeToast()"
+              (focusin)="pauseToast()"
+              (focusout)="resumeToast()"
+              (touchstart)="pauseToast()"
+              (touchend)="resumeToast()"
+            >
+              <span class="app-toast-text">{{ toast.text }}</span>
+              @if (queuedToastCount()) { <small>{{ queuedToastCount() }} more</small> }
+              <button type="button" class="icon-hit app-toast-close" aria-label="Dismiss notification" (click)="dismissToast(toast)"><app-icon name="x" /></button>
+            </div>
+          }
+        </div>
 
         @if (iconSheet()) {
           <div class="sheet-backdrop" (click)="iconSheet.set(false)">
@@ -650,6 +706,16 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   protected readonly pageMenu = signal(false);
   protected readonly iconSheet = signal(false);
   protected readonly coverSheet = signal(false);
+  protected readonly toastQueue = signal<ToastQueueState<ToastNote>>(createToastQueue<ToastNote>());
+  protected readonly visibleToast = computed(() => this.toastQueue().visible);
+  protected readonly queuedToastCount = computed(() => this.toastQueue().waiting.length);
+  /** Full-screen app view (`?appview=full`): the app host fills the window. */
+  protected readonly appFullscreen = signal(false);
+  /** Current route URL for "Open in new tab" (a method: router.url is not a signal). */
+  protected appTabUrl(): string { return this.router.url; }
+  private toastSeq = 0;
+  private toastTimer: ToastTimer | null = null;
+  private toastTimeout: ReturnType<typeof setTimeout> | null = null;
   protected readonly pull = signal(0);
   protected readonly themeTick = signal(0);
   protected readonly emojis = ['📝', '💡', '⭐', '📌', '🌱', '📚'];
@@ -766,12 +832,22 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     effect(() => {
       const message = this.vault.notice();
       if (!message) return;
-      untracked(() => this.inbox.recordNotice(message, 'notice'));
+      untracked(() => {
+        this.vault.notice.set('');
+        const key = rememberedNotice(message);
+        if (key && localStorage.getItem(key) === 'off') return;
+        this.inbox.recordNotice(message, 'notice');
+        this.pushToast(message, Boolean(key), key ?? undefined);
+      });
     });
     effect(() => {
       const message = this.vault.error();
       if (!message) return;
-      untracked(() => this.inbox.recordNotice(message, 'error'));
+      untracked(() => {
+        this.vault.error.set('');
+        this.inbox.recordNotice(message, 'error');
+        this.pushToast(message, false, undefined, true);
+      });
     });
     effect(() => {
       const name = this.vault.name();
@@ -847,6 +923,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected readonly displayPageName = displayPageName;
+  protected readonly stem = stem;
 
   protected metaOf(path: string): { icon: string; cover: string } {
     if (!isMarkdownPath(path)) return { icon: '', cover: '' };
@@ -885,7 +962,89 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   protected openInstalledApp(app: ShellApp): void {
-    if (app.path) this.openPath(app.path);
+    if (!app.path) return;
+    this.mapPreview.set(null);
+    this.remember(app.path);
+    this.drawer.set(false);
+    this.sourceMode.set(false);
+    this.editing.set(false);
+    const route = buildVaultRoute(this.vault.name(), app.path, { appView: APP_VIEW_FULL });
+    this.appFullscreen.set(true);
+    void this.router.navigate(route.commands, { queryParams: route.queryParams });
+  }
+
+  /** Open the current app page full-screen (pushes history, so browser Back exits). */
+  protected enterAppFullscreen(): void {
+    this.appFullscreen.set(true);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [APP_VIEW_QUERY]: APP_VIEW_FULL },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  /**
+   * Leave full-screen back to the Mindspace page. Only the query flag changes:
+   * the route and mounted components stay put, so app activity and page state
+   * (edits, drafts, scroll, selection) are preserved exactly as left.
+   */
+  protected exitAppFullscreen(): void {
+    this.appFullscreen.set(false);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [APP_VIEW_QUERY]: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  protected dismissToast(toast: ToastNote): void {
+    const visible = this.toastQueue().visible;
+    if (!visible || visible.id !== toast.id) return;
+    if (toast.hint) localStorage.setItem(toast.key ?? 'mindspace-hint-server', 'off');
+    this.toastQueue.update((q) => dismissVisibleToast(q, toast.id));
+    this.armToastTimer();
+  }
+
+  /** Pause auto-dismissal while the person hovers, focuses or touches the toast. */
+  protected pauseToast(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    if (this.toastTimer) this.toastTimer = pauseToastTimer(this.toastTimer, Date.now());
+  }
+
+  protected resumeToast(): void {
+    if (!this.toastTimer || this.toastTimer.startedAt !== null) return;
+    this.toastTimer = resumeToastTimer(this.toastTimer, Date.now());
+    this.scheduleToastTimer();
+  }
+
+  private armToastTimer(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    const visible = this.toastQueue().visible;
+    this.toastTimer = visible ? startToastTimer(Date.now(), toastBudgetMs(visible)) : null;
+    this.scheduleToastTimer();
+  }
+
+  private scheduleToastTimer(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    const timer = this.toastTimer;
+    const visible = this.toastQueue().visible;
+    if (!timer || !visible || timer.startedAt === null) return;
+    const remaining = toastTimerRemaining(timer, Date.now());
+    if (!Number.isFinite(remaining)) return;
+    this.toastTimeout = setTimeout(() => this.dismissToast(visible), Math.max(0, remaining));
+  }
+
+  private pushToast(text: string, hint: boolean, key?: string, persistent = false): void {
+    const id = ++this.toastSeq;
+    const toast: ToastNote = { id, text, hint, key, persistent };
+    const hadVisible = this.toastQueue().visible !== null;
+    this.toastQueue.update((q) => enqueueToast(q, toast));
+    // A newly visible toast starts its minimum display time; queued toasts
+    // wait their turn instead of replacing the one being read.
+    if (!hadVisible) this.armToastTimer();
   }
 
   protected appPageFor(path: string) {
@@ -1309,6 +1468,7 @@ export class MobileShellComponent implements OnInit, OnDestroy {
     else if (file) this.screen.set('page');
     else this.screen.set('home');
     this.editing.set(this.route.snapshot.queryParamMap.get('edit') === '1');
+    this.appFullscreen.set(isFullscreenAppQuery((n) => this.route.snapshot.queryParamMap.get(n)));
   }
 
   private remember(path: string): void {
@@ -1338,6 +1498,10 @@ export class MobileShellComponent implements OnInit, OnDestroy {
   }
 
   private closeTransient(exitEditing = true): boolean {
+    if (this.appFullscreen()) {
+      this.exitAppFullscreen();
+      return true;
+    }
     if (this.mapPreview()) {
       this.mapPreview.set(null);
       return true;
@@ -1382,6 +1546,13 @@ function readList(key: string): string[] {
   } catch {
     return [];
   }
+}
+
+function rememberedNotice(message: string): string | null {
+  if (message.startsWith('Welcome vault,')) return 'mindspace-hint-welcome';
+  if (message.startsWith('Zip opened read-only')) return 'mindspace-hint-zip';
+  if (message.startsWith('Folder upload is read-only')) return 'mindspace-hint-folder';
+  return null;
 }
 
 function textOf(value: unknown): string {

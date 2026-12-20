@@ -925,6 +925,75 @@ html.mobile-shell [data-mindspace-columns] { grid-template-columns: 1fr; }
 .database-embed { display: block; border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; white-space: normal; }
 .app-pill { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted, inherit); }
 .app-page-host { min-height: 0; }
+/* Full-screen app view (?appview=full): the app fills the window edge-to-edge
+   with its own slim header; exiting only drops the flag, so the mounted app
+   keeps its activity and page state. */
+.app-page-host.app-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: var(--card);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app-fullscreen-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: calc(4px + env(safe-area-inset-top)) 8px 4px calc(12px + env(safe-area-inset-left));
+  padding-right: calc(8px + env(safe-area-inset-right));
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+.app-fullscreen-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+}
+.app-fullscreen-spacer { flex: 1; }
+.app-actions-menu { position: relative; }
+.app-actions-menu summary { cursor: pointer; list-style: none; padding: 6px; border-radius: 6px; }
+.app-actions-menu summary::-webkit-details-marker { display: none; }
+.app-actions-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  min-width: 190px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.app-actions-pop a,
+.app-actions-pop button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  font: inherit;
+}
+.app-actions-pop a:hover,
+.app-actions-pop button:hover { background: var(--accent-soft); }
+/* Queued toast: one visible at a time, above full-screen apps and tab bars. */
+.toast-stack { z-index: 90; }
+.app-toast { cursor: default; text-align: left; }
+.app-toast .app-toast-text { flex: 1; min-width: 0; }
+.app-toast small { opacity: 0.75; white-space: nowrap; }
+.app-toast .app-toast-close { text-decoration: none; flex: none; }
 .app-page-embed { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
 .app-page-embed-title { font-weight: 600; }
 .database-embed .database { font-size: 14px; }

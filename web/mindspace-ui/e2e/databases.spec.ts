@@ -659,6 +659,7 @@ test('explicit layout scope, reusable template, linked detail panel and keyboard
   await expect(page.getByTestId('visual-editor')).toContainText('Layout packing');
   // Explicit local layout scope: resize stays on this device only and survives reload.
   await openDb(page, false);
+  await page.locator('summary[aria-label="Database actions"]').click();
   await page.getByText('Table layout', { exact: true }).click();
   await page.getByLabel('Layout scope').selectOption('local');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('mindspace-layout-scope:Mindspace') || '')).toContain('local');
@@ -670,6 +671,7 @@ test('explicit layout scope, reusable template, linked detail panel and keyboard
   await page.goto('/');
   await openDb(page, false);
   await expect.poll(columnWidth).toBe('196px');
+  await page.locator('summary[aria-label="Database actions"]').click();
   await page.getByText('Table layout', { exact: true }).click();
   await expect(page.getByLabel('Layout scope')).toHaveValue('local');
   // Switching scope carries the visible layout into the shared view; resetting this device's layout reveals it unchanged.

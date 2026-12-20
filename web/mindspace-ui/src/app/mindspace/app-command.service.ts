@@ -13,12 +13,22 @@ export class AppCommandService {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly status = signal('');
+  /** Incremented for every new status message so identical repeats still queue. */
+  readonly statusSeq = signal(0);
   readonly pending = signal<{
     key: string;
     operations: Parameters<VaultApi['submitCommand']>[2];
   } | null>(null);
   readonly undoKey = signal('');
   private scope = '';
+  private setStatus(text: string): void {
+    this.status.set(text);
+    if (text) this.statusSeq.update((n) => n + 1);
+  }
+  /** Clear the visible status (toast dismissed); keeps undoKey for the save itself. */
+  dismissStatus(): void {
+    this.status.set('');
+  }
   storageScope(): string {
     return this.ready() ? this.scope : '';
   }
@@ -79,7 +89,7 @@ export class AppCommandService {
     if (this.scope) sessionStorage.removeItem(this.scope);
     await this.vault.refresh();
     this.completion.update((n) => n + 1);
-    this.status.set(
+    this.setStatus(
       'Pending request cleared. Review the app data before repeating a change; a lost response may already have saved it.',
     );
   }
@@ -94,7 +104,7 @@ export class AppCommandService {
       try {
         if (this.scope) sessionStorage.setItem(this.scope, JSON.stringify(p));
       } catch {
-        this.status.set(
+        this.setStatus(
           'Recovery storage unavailable. Keep this tab open until the save finishes.',
         );
       }
@@ -107,7 +117,7 @@ export class AppCommandService {
       if (this.scope) sessionStorage.removeItem(this.scope);
       this.undoKey.set(p.key);
       this.completion.update((n) => n + 1);
-      this.status.set(
+      this.setStatus(
         result.replayed ? 'Save recovered without duplicate entries.' : 'Saved to your vault.',
       );
       await this.vault.refresh();
@@ -134,7 +144,7 @@ export class AppCommandService {
       if (context !== this.vault.contextId() || account !== this.auth.contextId()) return;
       await this.vault.refresh();
       this.undoKey.set('');
-      this.status.set('Last change undone.');
+      this.setStatus('Last change undone.');
     } catch (e) {
       this.error.set((e as Error).message);
     } finally {

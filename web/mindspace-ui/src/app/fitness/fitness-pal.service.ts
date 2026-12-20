@@ -86,6 +86,7 @@ export class FitnessPalService {
   readonly busy = this.commands.busy;
   readonly error = this.commands.error;
   readonly status = this.commands.status;
+  readonly statusSeq = this.commands.statusSeq;
   readonly pending = this.commands.pending;
   readonly undoKey = this.commands.undoKey;
   readonly queuedLogs = signal<QueuedLogFood[]>([]);
@@ -136,6 +137,10 @@ export class FitnessPalService {
   }
   undo() {
     return this.commands.undo();
+  }
+
+  dismissStatus() {
+    this.commands.dismissStatus();
   }
 
   /** Pull-to-refresh only reloads vault files; it never submits queued offline writes. */

@@ -5,7 +5,8 @@
  * component hosts that ask a shell to open something:
  *
  * - Routes: vault deep links are `/v/<vault>/<file...>` with an optional
- *   `heading` (and mobile `edit=1`) query parameter. `parseVaultRoutePaths`
+ *   `heading` (and mobile `edit=1`, app-page `appview=full`) query parameter.
+ *   `parseVaultRoutePaths`
  *   is the single reader (used by the Angular matcher) and
  *   `buildVaultRoute` is the single writer (used by both shells), so deep
  *   links keep working whichever shell produced them.
@@ -36,16 +37,26 @@ export interface VaultRouteBuild {
   queryParams: Record<string, string>;
 }
 
+/** Query parameter that opens an app page full-screen (`appview=full`). */
+export const APP_VIEW_QUERY = 'appview';
+export const APP_VIEW_FULL = 'full';
+
+/** True when query params ask for the full-screen app view. */
+export function isFullscreenAppQuery(get: (name: string) => string | null): boolean {
+  return get(APP_VIEW_QUERY) === APP_VIEW_FULL;
+}
+
 /** Build the router commands (and query params) for a vault file route. */
 export function buildVaultRoute(
   vault: string,
   path?: string | null,
-  options: { heading?: string; edit?: boolean } = {}
+  options: { heading?: string; edit?: boolean; appView?: string } = {}
 ): VaultRouteBuild {
   const segments = (path ?? '').split('/').filter(Boolean);
   const queryParams: Record<string, string> = {};
   if (options.edit) queryParams['edit'] = '1';
   if (options.heading) queryParams['heading'] = options.heading;
+  if (options.appView) queryParams[APP_VIEW_QUERY] = options.appView;
   return { commands: ['/v', vault, ...segments], queryParams };
 }
 
