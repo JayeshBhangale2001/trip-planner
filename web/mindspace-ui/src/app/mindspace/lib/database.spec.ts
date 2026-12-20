@@ -6,6 +6,10 @@ import {
   formatRulesForCell,
   formatRulesForRow,
   formatSummaryValue,
+  formatDateValue,
+  formatNumberValue,
+  groupKeysForValue,
+  operatorsForProperty,
   newDatabase,
   newRow,
   newView,
@@ -26,6 +30,7 @@ import {
   resolveViewLayout,
   type DbFilterGroup,
   type DbFormatRule,
+  type DbProperty,
   type DbSummary,
 } from './database';
 function setup() {
@@ -283,6 +288,55 @@ describe('summary aggregate formatting', () => {
     expect(formatSummaryValue(4)).toBe('4');
     expect(formatSummaryValue(null)).toBe('—');
   });
+  it('groups thousands separators (locale-tolerant)', () => {
+    const rendered = formatSummaryValue(1234567.5);
+    expect(rendered).toBe(new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(1234567.5));
+    expect(rendered.replace(/[^0-9.]/g, '')).toBe('1234567.5');
+    expect(rendered.length).toBeGreaterThan('1234567.5'.length);
+  });
+});
+describe('number, date and grouping display helpers (Slice 4)', () => {
+  it('formats percent, currency, rupee and bitcoin numbers without touching the stored value', () => {
+    expect(formatNumberValue(0.25, 'percent')).toBe('25%');
+    const dollars = formatNumberValue(1234.5, 'dollar');
+    expect(dollars).toContain('$');
+    expect(dollars.replace(/[^0-9.]/g, '')).toContain('1234.5');
+    expect(formatNumberValue(1234.5, 'rupee')).toContain('₹');
+    expect(formatNumberValue(2, 'bitcoin')).toMatch(/^₿/);
+    expect(formatNumberValue(1234.5678)).toBe('1,234.5678');
+    expect(formatNumberValue(Number.NaN)).toBe('');
+    expect(formatNumberValue(Number.POSITIVE_INFINITY, 'dollar')).toBe('');
+  });
+  it('formats the six date tokens with time as a separate axis', () => {
+    const iso = '2026-01-05T15:04:00.000Z';
+    const utc = { timeZone: 'UTC' };
+    expect(formatDateValue(iso, { ...utc, dateFormat: 'MM/DD/YYYY' })).toBe('01/05/2026');
+    expect(formatDateValue(iso, { ...utc, dateFormat: 'DD/MM/YYYY' })).toBe('05/01/2026');
+    expect(formatDateValue(iso, { ...utc, dateFormat: 'YYYY/MM/DD' })).toBe('2026/01/05');
+    expect(formatDateValue(iso, { ...utc, dateFormat: 'MMM d' })).toContain('Jan');
+    expect(formatDateValue(iso, { ...utc, dateFormat: 'll' })).toContain('2026');
+    expect(formatDateValue(iso, { ...utc })).toContain('Jan');
+    expect(formatDateValue(iso, { ...utc, includeTime: true, timeFormat: 'H:mm' })).toContain('15:04');
+    expect(formatDateValue(iso, { ...utc, includeTime: true, timeFormat: 'h:mm A' })).toContain('3:04');
+    expect(formatDateValue(iso, { ...utc, includeTime: true, timeFormat: 'hidden' })).not.toContain('15:04');
+    expect(formatDateValue('not-a-date')).toBe('not-a-date');
+  });
+  it('explodes multi-value grouping keys once per value, keeping a single empty key for no value', () => {
+    expect(groupKeysForValue(['A', 'B'])).toEqual(['A', 'B']);
+    expect(groupKeysForValue([])).toEqual(['']);
+    expect(groupKeysForValue([null])).toEqual(['']);
+    expect(groupKeysForValue('Solo')).toEqual(['Solo']);
+    expect(groupKeysForValue(12)).toEqual(['12']);
+  });
+  it('offers per-type filter operators with empty checks everywhere', () => {
+    const prop = (type: DbProperty['type']): DbProperty => ({ id: 'x', name: 'X', type });
+    expect(operatorsForProperty(prop('number'))).toContain('gt');
+    expect(operatorsForProperty(prop('number'))).not.toContain('contains');
+    expect(operatorsForProperty(prop('multi-select'))).toContain('contains');
+    expect(operatorsForProperty(prop('multi-select'))).not.toContain('gt');
+    expect(operatorsForProperty(prop('button'))).toEqual(['empty', 'not-empty']);
+    expect(operatorsForProperty(prop('date'))).toContain('lt');
+  });
 });
 describe('configurable view summaries', () => {
   const sumRule = (patch: Record<string, unknown> = {}) =>
@@ -319,6 +373,45 @@ describe('configurable view summaries', () => {
     // Caller passes the visible set: a filtered subset summaries only that subset.
     expect(viewSummaries(view, [row], cellFor).find((r) => r.id === 'sum')!.value).toBe(12);
   });
+  it('computes median, range, count-values, count-unique and percent empty/not-empty (Slice 4)', () => {
+    const { db, row, other, cellFor } = twoRows();
+    const third = newRow(db);
+    third.values['price'] = 5;
+    const fourth = newRow(db);
+    db.rows.push(third, fourth);
+    const view = db.views[0]!;
+    view.summaries = [
+      sumRule({ id: 'c', aggregate: 'count' }),
+      sumRule({ id: 'cv', aggregate: 'count-values' }),
+      sumRule({ id: 'cu', aggregate: 'count-unique' }),
+      sumRule({ id: 'pe', aggregate: 'percent-empty' }),
+      sumRule({ id: 'pne', aggregate: 'percent-not-empty' }),
+      sumRule({ id: 'med', aggregate: 'median' }),
+      sumRule({ id: 'rng', aggregate: 'range' }),
+    ];
+    // Prices over the visible rows: 12, 5, 5 and one empty cell.
+    expect(viewSummaries(view, [row, other, third, fourth], cellFor).map((r) => [r.id, r.value, r.values])).toEqual([
+      ['c', 4, 4], ['cv', 3, 3], ['cu', 2, 2], ['pe', 25, 4], ['pne', 75, 4], ['med', 5, 3], ['rng', 7, 3],
+    ]);
+    // Even-count median averages the middle two.
+    expect(viewSummaries(view, [row, other], cellFor).find((r) => r.id === 'med')!.value).toBe(8.5);
+    // The new aggregates round-trip through shared validation (median is legal now).
+    expect(parseDatabase(serializeDatabase(db)).views[0]?.summaries).toEqual(view.summaries);
+  });
+  it('computes earliest/latest dates over a date property (Slice 4)', () => {
+    const { db, row, other, cellFor } = twoRows();
+    db.properties.push({ id: 'when', name: 'When', type: 'date' });
+    row.values['when'] = '2026-01-05';
+    other.values['when'] = '2025-12-20';
+    const view = db.views[0]!;
+    view.summaries = [
+      sumRule({ id: 'early', property: 'when', aggregate: 'earliest' }),
+      sumRule({ id: 'late', property: 'when', aggregate: 'latest' }),
+    ];
+    expect(viewSummaries(view, [row, other], cellFor).map((r) => [r.id, r.value])).toEqual([
+      ['early', '2025-12-20'], ['late', '2026-01-05'],
+    ]);
+  });
   it('ignores error, empty and non-numeric cells; empty numeric aggregate is null', () => {
     const { db, row, cellFor } = twoRows();
     db.properties.push({ id: 'bad', name: 'Bad', type: 'formula', formula: 'prop("Missing")' });
@@ -336,7 +429,7 @@ describe('configurable view summaries', () => {
     expect(viewSummaries(view, [], cellFor).map((r) => r.value)).toEqual([null, null, null]);
   });
   it.each([
-    ['bad aggregate', { aggregate: 'median' }],
+    ['bad aggregate', { aggregate: 'bogus' }],
     ['empty id', { id: '' }],
     ['empty property', { property: '' }],
     ['non-string property', { property: 3 }],
@@ -409,7 +502,7 @@ describe('group subtotals', () => {
     expect(viewGroupSubtotals(db.views[0]!, [], cellFor, () => 'All')).toEqual([]);
   });
   it.each([
-    ['bad aggregate', { aggregate: 'median' }],
+    ['bad aggregate', { aggregate: 'bogus' }],
     ['empty id', { id: '' }],
     ['empty property', { property: '' }],
     ['non-string property', { property: 3 }],

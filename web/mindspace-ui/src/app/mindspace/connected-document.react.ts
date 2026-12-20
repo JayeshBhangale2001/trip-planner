@@ -2168,9 +2168,12 @@ function GeographicMap({
     layer = React.useRef<import('leaflet').LayerGroup | null>(null),
     module = React.useRef<typeof import('leaflet') | null>(null),
     callback = React.useRef(onSelect),
+    fittedSignature = React.useRef(''),
     last = React.useRef({ points, selected });
   callback.current = onSelect;
   last.current = { points, selected };
+  const signatureOf = (pts: typeof points) =>
+    pts.filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180).map((p) => `${p.id}:${p.lat}:${p.lng}`).join('|');
   const [ready, setReady] = React.useState(false),
     [offline, setOffline] = React.useState(false);
   React.useEffect(() => {
@@ -2192,6 +2195,7 @@ function GeographicMap({
       const valid = last.current.points.filter(
         (p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180,
       );
+      fittedSignature.current = signatureOf(valid);
       if (valid.length)
         m.fitBounds(
           valid.map((p) => [p.lat, p.lng] as [number, number]),
@@ -2236,6 +2240,15 @@ function GeographicMap({
       }
       marker.bindTooltip(document.createTextNode(p.label) as unknown as HTMLElement);
       marker.on('click', () => callback.current(p.id));
+    }
+    // Refit only when the point set itself changes (not on selection-only redraws).
+    const signature = signatureOf(points);
+    if (signature !== fittedSignature.current) {
+      fittedSignature.current = signature;
+      const valid = points.filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180);
+      if (valid.length)
+        m.fitBounds(valid.map((p) => [p.lat, p.lng] as [number, number]), { padding: [30, 30], maxZoom: 10 });
+      else m.setView([22, 79], 4);
     }
   }, [points, selected, ready]);
   return h(
