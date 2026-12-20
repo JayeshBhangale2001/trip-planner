@@ -754,3 +754,176 @@ test('slice4: peek placement zones, multi-select chips, computed read-only, numb
   await expect.poll(() => storedDb().rows.length).toBe(2);
   expect(storedDb().rows[1]!.values['tags']).toContain('Beta');
 });
+
+test('notion-columns: few visible columns fill the container without horizontal overflow (desktop)', async ({ page }) => {
+  const f = await setup(page, false);
+  // Hide the last two default properties so the visible preferred widths fit the container;
+  // hidden properties must not force table width either.
+  f.db.views[0]!.hidden = f.db.properties.slice(-2).map((prop) => prop.id);
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(f.db));
+  await openDb(page, false);
+  const scroller = page.getByTestId('database-table');
+  const m = await scroller.evaluate((el) => {
+    const table = el.querySelector('table')!;
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      tableWidth: table.getBoundingClientRect().width,
+      widths: [...el.querySelectorAll('thead th')].map((th) => th.getBoundingClientRect().width),
+    };
+  });
+  expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
+  expect(m.tableWidth).toBeGreaterThanOrEqual(m.clientWidth - 2);
+  expect(m.widths.slice(1).every((w) => w >= 99)).toBe(true);
+});
+
+test('notion-columns: many columns scroll as one unit with no frozen column by default; opt-in pin is opaque', async ({ page }) => {
+  const f = await setup(page, false);
+  const db = f.db;
+  db.properties.push(
+    { id: 'region', name: 'Region', type: 'text' },
+    { id: 'photo', name: 'Photo', type: 'text' },
+    { id: 'information', name: 'Information', type: 'text' },
+    { id: 'notes', name: 'Notes', type: 'text' },
+    { id: 'owner', name: 'Owner', type: 'text' },
+    { id: 'website', name: 'Website', type: 'text' },
+    { id: 'secret', name: 'Secret', type: 'text' },
+  );
+  db.views[0]!.hidden = ['secret'];
+  const row = db.rows[0]!;
+  row.values['region'] = 'Himachal Pradesh mountain region with a very long valley name';
+  row.values['photo'] = 'photos/himachal-valley-sunrise.jpg';
+  row.values['information'] = 'Snow passes, apple orchards, rivers and high-altitude villages';
+  row.values['notes'] = 'Pack warm layers for the high passes and carry extra water';
+  row.values['owner'] = 'Jayesh Bhangale';
+  row.values['website'] = 'https://example.com/himachal-travel-guide';
+  row.values['secret'] = 'should-not-render';
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(db));
+  await openDb(page, false);
+  const scroller = page.getByTestId('database-table');
+  const titleId = db.properties[0]!.id;
+  const titleName = db.properties[0]!.name;
+  const titleHead = scroller.locator(`th[data-column="${titleId}"]`);
+  const gutterHead = scroller.locator('thead th').first();
+  const gutterCell = scroller.locator('tbody tr').first().locator('td').first();
+  const priceHead = scroller.locator('th[data-column="price"]');
+  // A hidden property renders no column and forces no width.
+  await expect(scroller.locator('th[data-column="secret"]')).toHaveCount(0);
+  const overflow = await scroller.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(overflow.sw).toBeGreaterThan(overflow.cw);
+  // Default: nothing is frozen (Notion freeze is opt-in) — the whole table scrolls together.
+  // Header cells are sticky vertically (top:0) by design; a horizontal freeze shows as a left offset.
+  await expect.poll(() => titleHead.evaluate((el) => getComputedStyle(el).left)).toBe('auto');
+  await expect.poll(() => gutterHead.evaluate((el) => getComputedStyle(el).left)).toBe('auto');
+  await expect.poll(() => gutterCell.evaluate((el) => getComputedStyle(el).position)).not.toBe('sticky');
+  await expect.poll(() => scroller.locator('tbody tr').first().locator('td').nth(1).evaluate((el) => getComputedStyle(el).position)).not.toBe('sticky');
+  const before = {
+    gutter: await gutterHead.boundingBox(),
+    title: await titleHead.boundingBox(),
+    cell: await gutterCell.boundingBox(),
+  };
+  await scroller.evaluate((el) => { el.scrollLeft = 300; });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(250);
+  const after = {
+    gutter: await gutterHead.boundingBox(),
+    title: await titleHead.boundingBox(),
+    cell: await gutterCell.boundingBox(),
+  };
+  expect(after.gutter!.x).toBeLessThan(before.gutter!.x - 100);
+  expect(after.title!.x).toBeLessThan(before.title!.x - 100);
+  expect(after.cell!.x).toBeLessThan(before.cell!.x - 100);
+  // Mobile width: still one unified scroll, still no frozen first column.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await scroller.evaluate((el) => { el.scrollLeft = 0; });
+  const mobileOverflow = await scroller.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(mobileOverflow.sw).toBeGreaterThan(mobileOverflow.cw);
+  await expect.poll(() => titleHead.evaluate((el) => getComputedStyle(el).left)).toBe('auto');
+  const mobileBefore = await gutterHead.boundingBox();
+  await scroller.evaluate((el) => { el.scrollLeft = 260; });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(200);
+  const mobileAfter = await gutterHead.boundingBox();
+  expect(mobileAfter!.x).toBeLessThan(mobileBefore!.x - 100);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await scroller.evaluate((el) => { el.scrollLeft = 0; });
+  // Opt-in Pin (Notion "Freeze up to column" analogue): the pinned prefix stays put, opaque.
+  await page.locator('summary[aria-label="Database actions"]').click();
+  await page.getByText('Table layout', { exact: true }).click();
+  await page.locator(`.column-layout-row:has(> span:text-is("${titleName}"))`).getByRole('button', { name: 'Pin', exact: true }).click();
+  await saved(page);
+  await expect.poll(() => titleHead.evaluate((el) => getComputedStyle(el).left)).toBe('44px');
+  await expect.poll(() => gutterHead.evaluate((el) => getComputedStyle(el).left)).toBe('0px');
+  await expect.poll(() => scroller.locator('tbody tr').first().locator('td').nth(1).evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+  const titleCellBg = await scroller.locator('tbody tr').first().locator('td').nth(1).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(titleCellBg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(titleCellBg).not.toBe('transparent');
+  const pinnedBefore = await titleHead.boundingBox();
+  const priceBefore = await priceHead.boundingBox();
+  await scroller.evaluate((el) => { el.scrollLeft = 300; });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(250);
+  const pinnedAfter = await titleHead.boundingBox();
+  const priceAfter = await priceHead.boundingBox();
+  expect(Math.abs(pinnedAfter!.x - pinnedBefore!.x)).toBeLessThan(2);
+  expect(priceAfter!.x).toBeLessThan(priceBefore!.x - 100);
+});
+
+test('notion-open: peek Open page expands to a full editable record page; nested Open page and back chain', async ({ page }) => {
+  const f = await setup(page, false);
+  await openDb(page, false);
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Open page', exact: true }).click();
+  const storedDb = () => JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  await expect.poll(() => storedDb().rows[0]!.page ?? '').toMatch(/\.md$/);
+  const files = f.vaults.get('Mindspace')!;
+  expect([...files.keys()].some((k) => k.includes('pages/Untitled page.md'))).toBe(true);
+  const recordText = files.get(storedDb().rows[0]!.page!)!;
+  expect(recordText).toContain('database: Trips.database.json');
+  expect(recordText).toContain('**Price:** 25');
+  expect(recordText).toContain('|Open page]]');
+  await expect(page.getByTestId('note-view')).toContainText('Himachal');
+  await expect(page.getByTestId('note-view')).toContainText('Price');
+  await page.getByTestId('file-mode-edit').click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Himachal');
+  await expect(page.getByTestId('visual-editor')).toContainText('25');
+  await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(page.getByTestId('note-view')).toContainText('Himachal');
+  await page.getByTestId('note-view').locator('a', { hasText: 'Open page' }).first().click();
+  await expect(page.getByTestId('note-view')).toContainText('Untitled page');
+  await page.getByTestId('file-mode-edit').click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Back to Himachal');
+  await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();
+  await page.getByTestId('note-view').locator('a', { hasText: 'Back to Himachal' }).first().click();
+  await expect(page.getByTestId('note-view')).toContainText('Himachal');
+  await page.getByTestId('note-view').locator('a', { hasText: 'Back to database' }).first().click();
+  await expect(page.getByTestId('database-view')).toBeVisible();
+});
+
+test('notion-open: Open pages in Full page opens the record directly as a full page, no peek', async ({ page }) => {
+  const f = await setup(page, false);
+  f.db.views[0]!.peekMode = 'full';
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(f.db));
+  await openDb(page, false);
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  const storedDb = () => JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  await expect.poll(() => storedDb().rows[0]!.page ?? '').toMatch(/\.md$/);
+  await expect(page.getByRole('dialog', { name: 'Edit record' })).toHaveCount(0);
+  await expect(page.getByTestId('note-view')).toContainText('Himachal');
+  await page.getByTestId('file-mode-edit').click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Himachal');
+});
+
+test('notion-open: center peek is centered, not docked to the right edge', async ({ page }) => {
+  const f = await setup(page, false);
+  f.db.views[0]!.peekMode = 'center';
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(f.db));
+  await openDb(page, false);
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThan(150);
+  expect(box!.x).toBeLessThan(450);
+  expect(box!.width).toBeLessThanOrEqual(840);
+});

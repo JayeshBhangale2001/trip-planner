@@ -250,6 +250,9 @@ export class DatabaseViewComponent {
     const pinned = this.layout().pinned ?? [];
     return [...props].sort((a,b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || (order.indexOf(a.id) < 0 ? 9999 : order.indexOf(a.id)) - (order.indexOf(b.id) < 0 ? 9999 : order.indexOf(b.id)));
   });
+  protected readonly pinnedIds = computed(() => this.properties().filter((p) => this.layout().pinned?.includes(p.id)).map((p) => p.id));
+  protected readonly hasPinned = computed(() => this.pinnedIds().length > 0);
+  protected readonly lastPinnedId = computed(() => this.pinnedIds().at(-1) ?? '');
   /** Bound file plus relation targets. Unrelated vault edits keep the same snapshot object. */
   private relatedCache: { key: string; texts: Map<string, string> } | null = null;
   private readonly relatedTexts = computed(() => {
@@ -862,6 +865,8 @@ export class DatabaseViewComponent {
     if (id) this.openRow(id);
   }
   protected openRow(id: string): void {
+    const row = this.db()?.rows.find((r) => r.id === id);
+    if (row && this.peekMode() === 'full') { void this.openPage(row); return; }
     const active = document.activeElement;
     if (active instanceof HTMLElement && this.host.nativeElement.contains(active) && !active.closest('[role="dialog"]')) this.detailReturnFocus = active;
     this.selectedId.set(id);
@@ -900,12 +905,13 @@ export class DatabaseViewComponent {
     this.closeRow();
   }
   protected restoreRow(id:string):void{void this.change(db=>{const i=db.trashedRows?.findIndex(r=>r.id===id)??-1;if(i<0)return;if(db.rows.some(r=>r.id===id))throw Error('Record ID already exists.');db.rows.push(db.trashedRows!.splice(i,1)[0]!);});}
-  protected async openPage(): Promise<void> {
-    const row = this.selected();
+  protected async openPage(rowArg?: DbRow): Promise<void> {
+    const row = rowArg ?? this.selected();
     if (!row) return;
+    const closePeek = () => { if (this.selectedId() === row.id) this.closeRow(); };
     if (row.page && this.vault.filePaths().includes(row.page)) {
       this.openLink.emit({ target: row.page, path: row.page });
-      this.closeRow();
+      closePeek();
       return;
     }
     if (this.blocked()) return;
@@ -916,12 +922,18 @@ export class DatabaseViewComponent {
         .at(-1)!
         .replace(/\.database\.json$/i, '') + ' records',
     );
-    const page = joinPath(parent, `${row.id}.md`),
-      template = this.db()?.templates.find((t) => t.id === this.templateId());
-    await this.vault.createFile(
-      page,
-      `# ${this.title(row).replace(/[\r\n]/g, ' ')}\n\n${row.templateBody ?? ''}\n\n[[${this.path()}|Back to database]]\n`,
-    );
+    const page = joinPath(parent, `${row.id}.md`);
+    const nested = joinPath(joinPath(parent, `${row.id} pages`), 'Untitled page.md');
+    const cleanTitle = this.title(row).replace(/[\r\n[\]]/g, ' ').trim() || 'Untitled';
+    if (!this.vault.filePaths().includes(nested)) {
+      try {
+        await this.vault.createFile(
+          nested,
+          `# Untitled page\n\n[[${page}|Back to ${cleanTitle}]]\n`,
+        );
+      } catch { /* the record page still opens; its nested-page link is omitted below */ }
+    }
+    await this.vault.createFile(page, this.recordPageContent(row, nested));
     if (!this.vault.filePaths().includes(page)) {
       this.error.set('Could not create the record page.');
       return;
@@ -932,8 +944,29 @@ export class DatabaseViewComponent {
     });
     if (!this.retry()) {
       this.openLink.emit({ target: page, path: page });
-      this.closeRow();
+      closePeek();
     }
+  }
+  private recordPageContent(row: DbRow, nested: string): string {
+    const name = this.title(row).replace(/[\r\n[\]]/g, ' ').trim() || 'Untitled';
+    const lines = [
+      '---',
+      `database: ${this.path()}`,
+      `record: ${row.id}`,
+      '---',
+      `# ${name}`,
+      '',
+    ];
+    for (const prop of this.db()?.properties ?? []) {
+      if (prop.type === 'title' || effectivePlacement(row, this.view(), prop) === 'hidden') continue;
+      const value = this.display(row, prop).replace(/[\r\n]+/g, ' ').trim();
+      if (value) lines.push(`- **${prop.name}:** ${value}`);
+    }
+    if (row.templateBody?.trim()) lines.push('', row.templateBody);
+    lines.push('', `[[${this.path()}|Back to database]]`, '');
+    if (this.vault.filePaths().includes(nested))
+      lines.push(`[[${nested.replace(/\.md$/i, '')}|Open page]]`, '');
+    return lines.join('\n');
   }
   protected async saveTemplate(event: Event): Promise<void> {
     event.preventDefault();
@@ -1169,7 +1202,7 @@ export class DatabaseViewComponent {
     header.focus();
   }
   protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
-  protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
+  protected pinOffset(id: string): number | null { if (!this.layout().pinned?.includes(id)) return null; let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
   protected setLayout(patch: Partial<DbTableLayout>, target: 'local' | 'shared' = layoutWriteTarget(this.layoutScope(), this.canShareLayout())): void {
     const next = {...this.layout(), ...patch};
     if (target === 'local') {
@@ -1205,7 +1238,7 @@ export class DatabaseViewComponent {
     event.preventDefault(); event.stopPropagation();
     const target = event.currentTarget as HTMLElement, start = event.clientX, width = this.columnWidth(p);
     target.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => {const table=target.closest('table'),next=Math.min(600,Math.max(100,width+e.clientX-start));table?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',next+'px');table?.style.setProperty('width',(this.tableWidth()+next-width)+'px');};
+    const move = (e: PointerEvent) => {const table=target.closest('table'),next=Math.min(600,Math.max(100,width+e.clientX-start));table?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',next+'px');table?.style.setProperty('min-width',(this.tableWidth()+next-width)+'px');};
     const end = (e: PointerEvent) => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); this.setLayout({widths:{...this.layout().widths,[p.id]:Math.min(600,Math.max(100,width+e.clientX-start))}}); };
     const cancel = () => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); target.closest('table')?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',width+'px'); };
     target.addEventListener('pointermove',move); target.addEventListener('pointerup',end); target.addEventListener('pointercancel',cancel);

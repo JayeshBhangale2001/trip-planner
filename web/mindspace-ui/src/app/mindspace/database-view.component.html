@@ -616,13 +616,13 @@
             <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [cellFormats]="cellFormats()" [rowFormats]="rowFormats()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)" (scroll)="onTableScroll($event)">
-            <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'compact'" [style.width.px]="tableWidth()">
+            <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'compact'" [class.has-pinned]="hasPinned()" [style.minWidth.px]="tableWidth()">
               <colgroup><col style="width:44px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
                 <tr>
                   <th class="record-open-head"><span class="sr-only">Open record</span></th>
                   @for (p of properties(); track p.id) {
-                    <th [attr.data-column]="p.id" [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)">
+                    <th [attr.data-column]="p.id" [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [class.pinned-last]="lastPinnedId() === p.id" [style.left.px]="pinOffset(p.id)">
                       <span class="column-resizer" role="separator" tabindex="0" aria-orientation="vertical" [attr.aria-label]="'Resize ' + p.name" [attr.aria-valuenow]="columnWidth(p)" aria-valuemin="100" aria-valuemax="600" (pointerdown)="resizeColumn(p,$event)" (keydown)="columnKey(p,$event)" (dblclick)="autoFit(p)"></span>
                       <button type="button" (click)="editProperty(p.id)">
                         <app-icon [name]="propertyIcon(p.type)" />{{ p.name }}
@@ -650,7 +650,7 @@
                       </span>
                     </td>
                     @for (p of properties(); track p.id) {
-                      <td [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
+                      <td [attr.data-type]="p.type" [class.pinned-column]="layout().pinned?.includes(p.id)" [class.pinned-last]="lastPinnedId() === p.id" [style.left.px]="pinOffset(p.id)" [attr.data-format-tone]="cellFormat(row, p.id)?.tone ?? null" [style.background]="cellFormatVar(row, p.id)" [style.font-weight]="cellFormatWeight(row, p.id)">
                         @if (isActiveCell(row, p)) {
                           <span data-active-cell>
                             @if (p.type === 'select' || p.type === 'status') {
@@ -868,7 +868,7 @@
     @if (selected(); as row) {
       <div class="db-backdrop" (click)="closeRow()"></div>
       <section
-        class="db-dialog record-peek"
+        class="db-dialog record-peek" [class.peek-center]="peekMode() === 'center'"
         role="dialog"
         aria-modal="true"
         aria-label="Edit record"
