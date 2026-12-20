@@ -47,7 +47,7 @@ interface Row {
         }
         @if (creating() && creating()!.parent === row.node.path && row.node.kind === 'folder') {
           <form class="tree-create" [style.padding-left.px]="(row.depth + 1) * 14 + 8" (submit)="commitCreate($event)">
-            <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Note name'" required />
+            <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Page name'" required />
           </form>
         }
         <div
@@ -87,7 +87,7 @@ interface Row {
       }
       @if (creating()?.parent === '') {
         <form class="tree-create" (submit)="commitCreate($event)">
-          <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Note name'" required />
+          <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Page name'" required />
         </form>
       }
     </div>
@@ -101,7 +101,7 @@ interface Row {
         <button type="button" (click)="reveal(item.node)">Reveal</button>
         @if (vault.writable()) {
           @if (item.node.kind === 'folder') {
-            <button type="button" (click)="startCreate(item.node.path, 'file'); menu.set(null)">New note</button>
+            <button type="button" (click)="startCreate(item.node.path, 'file'); menu.set(null)">New page</button>
             <button type="button" (click)="startCreate(item.node.path, 'folder'); menu.set(null)">New folder</button>
           }
           <button type="button" (click)="renaming.set(item.node.path); menu.set(null)">Rename</button>

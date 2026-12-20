@@ -1,4 +1,4 @@
-import { stem } from './paths';
+import { basename } from './paths';
 
 export interface SearchHit {
   path: string;
@@ -13,12 +13,59 @@ export interface FuzzyHit {
   score: number;
 }
 
+/** Human, extension-free name for search results (G-08): `Places.database.json` shows as `Places`. */
+export function displaySearchName(path: string): string {
+  const base = basename(path);
+  return base.replace(/\.(?:mindpage\.json|database\.json|mindpage|database|md|canvas|json|txt|html?|excalidraw)$/i, '') || base;
+}
+
+/** Paths whose stored text is JSON: body lines must never surface as snippets (S-05). */
+export function isJsonBackedPath(path: string): boolean {
+  return /\.(?:mindpage\.json|database\.json|json|canvas|excalidraw)$/i.test(path);
+}
+
+/** One line of human-readable snippet text: markdown markers/links removed, JSON-looking lines dropped. */
+export function humanSnippetLine(line: string): string {
+  const trimmed = line.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[') ||
+    /^"[^"]+"\s*:/.test(trimmed)
+  )
+    return '';
+  return trimmed
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^>\s?/, '')
+    .replace(/^[-*+]\s+/, '')
+    .replace(/^\d+[.)]\s+/, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function jsonTitle(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    for (const key of ['title', 'name', 'label']) {
+      const value = parsed[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+  } catch {
+    /* Not JSON after all; the caller falls back to the file name. */
+  }
+  return '';
+}
+
 export function searchDocuments(docs: Array<{ path: string; text: string }>, query: string, limit = 40): SearchHit[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const hits: SearchHit[] = [];
   for (const doc of docs) {
-    const lines = doc.text.split(/\r?\n/);
+    const jsonBacked = isJsonBackedPath(doc.path);
+    const lines = jsonBacked ? [] : doc.text.split(/\r?\n/);
     const pathLower = doc.path.toLowerCase();
     let score = 0;
     let snippet = '';
@@ -41,9 +88,14 @@ export function searchDocuments(docs: Array<{ path: string; text: string }>, que
       }
     }
     if (!matched) continue;
-    const name = stem(doc.path).toLowerCase();
+    const name = displaySearchName(doc.path).toLowerCase();
     if (terms.every((term) => name.includes(term))) score += 10;
-    hits.push({ path: doc.path, line, snippet: snippet || stem(doc.path), score });
+    hits.push({
+      path: doc.path,
+      line,
+      snippet: snippet || (jsonBacked ? jsonTitle(doc.text) : '') || displaySearchName(doc.path),
+      score
+    });
   }
   hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
   return hits.slice(0, limit);
@@ -53,7 +105,7 @@ export function fuzzyMatch(query: string, files: readonly string[], limit = 30):
   const q = query.trim().toLowerCase();
   const hits: FuzzyHit[] = [];
   for (const path of files) {
-    const label = stem(path);
+    const label = displaySearchName(path);
     const score = q ? Math.max(fuzzyScore(q, label.toLowerCase()), fuzzyScore(q, path.toLowerCase()) * 0.85) : 1;
     if (!q || score > 0) hits.push({ path, label, score });
   }
@@ -79,10 +131,12 @@ export function fuzzyScore(query: string, text: string): number {
 }
 
 function clipLine(line: string, term: string): string {
-  const clean = line.replace(/\s+/g, ' ').trim();
+  const clean = humanSnippetLine(line);
+  if (!clean) return '';
   const at = clean.toLowerCase().indexOf(term);
   if (at < 0) return clean.slice(0, 180);
   const start = Math.max(0, at - 48);
   const end = Math.min(clean.length, at + term.length + 90);
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
+
