@@ -101,8 +101,11 @@ function PlaceMap({
     map = React.useRef<import('leaflet').Map | null>(null),
     layer = React.useRef<import('leaflet').LayerGroup | null>(null),
     module = React.useRef<typeof import('leaflet') | null>(null),
-    callback = React.useRef(onSelect);
+    callback = React.useRef(onSelect),
+    fittedSignature = React.useRef('');
   callback.current = onSelect;
+  const signatureOf = (pts: typeof points) =>
+    pts.filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180).map((p) => `${p.id}:${p.lat}:${p.lng}`).join('|');
   const [ready, setReady] = React.useState(false);
   React.useEffect(() => {
     let dead = false;
@@ -118,6 +121,7 @@ function PlaceMap({
       }).addTo(m);
       layer.current = L.layerGroup().addTo(m);
       const valid = points.filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180);
+      fittedSignature.current = signatureOf(valid);
       if (valid.length)
         m.fitBounds(
           valid.map((p) => [p.lat, p.lng] as [number, number]),
@@ -154,6 +158,18 @@ function PlaceMap({
         el.setAttribute('aria-label', point.label);
       }
       marker.on('click', () => callback.current(point.id));
+    }
+    // Refit only when the point set itself changes (not on selection-only redraws).
+    const signature = signatureOf(points);
+    if (signature !== fittedSignature.current) {
+      fittedSignature.current = signature;
+      const currentMap = map.current;
+      if (currentMap) {
+        const valid = points.filter((p) => Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180);
+        if (valid.length)
+          currentMap.fitBounds(valid.map((p) => [p.lat, p.lng] as [number, number]), { padding: [24, 24], maxZoom: 8 });
+        else currentMap.setView([22, 79], 4);
+      }
     }
   }, [points, selected, ready]);
   const current = points.find((point) => point.id === selected);

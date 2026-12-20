@@ -4,7 +4,7 @@ import { IconComponent } from './icon.component';
 import { normalizeServerUrl } from './lib/server-config';
 import { ServerConfigService } from './server-config.service';
 
-type View = 'methods' | 'email' | 'signup' | 'verify' | 'token' | 'server';
+type View = 'methods' | 'email' | 'signup' | 'verify' | 'forgot' | 'token' | 'server';
 type Action = 'login' | 'register' | 'verify' | 'resend' | 'token';
 
 const headings: Record<View, string> = {
@@ -12,6 +12,7 @@ const headings: Record<View, string> = {
   email: 'Sign in with email',
   signup: 'Create a Mindspace account',
   verify: 'Verify your email',
+  forgot: 'Reset your password',
   token: 'Use a server token',
   server: 'Choose a server'
 };
@@ -69,11 +70,20 @@ const headings: Record<View, string> = {
             <input name="token" data-testid="access-token" type="password" autocomplete="current-password" placeholder="Server token"
               [value]="auth.account() ? '' : auth.token()" [readOnly]="pending() !== null" required />
           </label>
+          <p class="sign-in-hint" data-testid="token-help">Ask your server administrator for a token if you do not have one. Keep it secret: anyone with this token can open this vault.</p>
+          @if (availability() === 'enabled') {
+            <button type="button" class="sign-in-link" (click)="show('email')">Sign in with email instead</button>
+          }
           <button type="submit" class="sign-in-primary" data-testid="save-setup" [disabled]="pending() !== null">
             @if (pending() === 'token') { <span class="sign-in-spinner" aria-hidden="true"></span> Opening vault… }
             @else { Open server vault }
           </button>
         </form>
+      } @else if (view() === 'forgot') {
+        <div class="sign-in-form">
+          <p class="sign-in-hint" data-testid="forgot-password-help">Password reset by email is not available on this server yet. If you remember your password, go back and sign in. Otherwise ask your server administrator to reset your account, or use a server token if you have one.</p>
+          <button type="button" class="sign-in-link" (click)="show('email')">Back to sign in with email</button>
+        </div>
       } @else {
         <form class="sign-in-form" (submit)="submitAccount($event)" [attr.aria-busy]="pending() !== null">
           @if (verification(); as challenge) {
@@ -103,11 +113,15 @@ const headings: Record<View, string> = {
               <label>Confirm password
                 <input name="confirm" type="password" autocomplete="new-password" [readOnly]="pending() !== null" required />
               </label>
+              <p class="sign-in-hint" data-testid="password-rules">Use a long, unique password you do not use on other sites. Your server may reject weak passwords.</p>
             }
             <button type="submit" class="sign-in-primary" [disabled]="pending() !== null">
               @if (pending()) { <span class="sign-in-spinner" aria-hidden="true"></span> }
               {{ pending() === 'login' ? 'Signing in…' : pending() === 'register' ? 'Creating account…' : view() === 'signup' ? 'Create account' : 'Sign in' }}
             </button>
+            @if (view() === 'email') {
+              <button type="button" class="sign-in-link" data-testid="forgot-password" (click)="show('forgot')" [disabled]="pending() !== null">Forgot password?</button>
+            }
             <button type="button" class="sign-in-link" (click)="show(view() === 'signup' ? 'email' : 'signup')" [disabled]="pending() !== null">
               {{ view() === 'signup' ? 'Use an existing account' : 'Create a Mindspace account' }}
             </button>
@@ -193,7 +207,12 @@ export class AccountSignInComponent {
     const identifier = String(data.get('identifier') ?? '').trim();
     const password = String(data.get('password') ?? '');
     if (this.view() === 'signup') {
-      await this.authenticate('register', { email: identifier, password, confirmPassword: String(data.get('confirm') ?? '') });
+      const confirmPassword = String(data.get('confirm') ?? '');
+      if (password !== confirmPassword) {
+        this.error.set('Passwords do not match.');
+        return;
+      }
+      await this.authenticate('register', { email: identifier, password, confirmPassword });
     } else {
       await this.authenticate('login', { identifier, password });
     }

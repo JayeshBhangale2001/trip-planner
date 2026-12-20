@@ -7,7 +7,7 @@ import { newDocument, serializeDocument, isDocumentPath, filterConnectedRows } f
 import { AgDatabaseGridComponent } from './ag-database-grid.component';
 import { RemindersComponent } from './reminders.component';
 import { IconComponent } from './icon.component';
-import { propertyIcon, viewIcon, statusTone } from './lib/presentation';
+import { propertyIcon, viewIcon, statusTone, viewLabel, propertyLabel, propertyDescription, numberFormatLabel } from './lib/presentation';
 import {
   Component,
   computed,
@@ -32,7 +32,22 @@ import {
   formatRulesForCell,
   formatRulesForRow,
   formatSummaryValue,
+  BUTTON_ACTION_LABELS,
+  BUTTON_ACTIONS_PHASE1,
+  BUTTON_ACTIONS_PHASE2,
+  DATE_FORMATS,
+  effectivePlacement,
+  FILTER_OPERATOR_LABELS,
+  FILTER_OPERATORS,
+  formatDateValue,
+  groupKeysForValue,
+  TIME_FORMATS,
+  formatNumberValue,
+  effectivePeekMode,
   isDatabasePath,
+  NUMBER_FORMATS,
+  isValidTimeZone,
+  operatorsForProperty,
   newDatabase,
   newRow,
   newView,
@@ -46,6 +61,7 @@ import {
   resolveViewLayout,
   serializeDatabase,
   SUMMARY_AGGREGATES,
+  SUMMARY_AGGREGATE_LABELS,
   viewSummaries,
   viewGroupSubtotals,
   validateCellValue,
@@ -179,6 +195,41 @@ export class DatabaseViewComponent {
   protected readonly propertyIcon = propertyIcon;
   protected readonly viewIcon = viewIcon;
   protected readonly statusTone = statusTone;
+  protected readonly viewLabel = viewLabel;
+  protected readonly propertyLabel = propertyLabel;
+  protected readonly propertyDescription = propertyDescription;
+  protected readonly numberFormatLabel = numberFormatLabel;
+  protected readonly numberFormats = NUMBER_FORMATS;
+  protected aggregateLabel(aggregate: string): string { return (SUMMARY_AGGREGATE_LABELS as Record<string, string>)[aggregate] ?? aggregate; }
+  protected rollupLabel(aggregate: string): string { return ({ count: 'Count', 'count-values': 'Count values', sum: 'Sum', average: 'Average', median: 'Median', min: 'Minimum', max: 'Maximum', range: 'Range', earliest: 'Earliest date', latest: 'Latest date', checked: 'Checked count', unchecked: 'Unchecked count', 'percent-checked': 'Percent checked', 'percent-unchecked': 'Percent unchecked', show: 'Show values' } as Record<string, string>)[aggregate] ?? aggregate; }
+  protected operatorLabel(operator: string): string { return (FILTER_OPERATOR_LABELS as Record<string, string>)[operator] ?? operator; }
+  protected readonly allFilterOperators = FILTER_OPERATORS;
+  protected readonly dateFormats = DATE_FORMATS;
+  protected readonly timeFormats = TIME_FORMATS;
+  protected readonly buttonActionsPhase1 = BUTTON_ACTIONS_PHASE1;
+  protected readonly buttonActionsPhase2 = BUTTON_ACTIONS_PHASE2;
+  protected buttonActionLabel(type: string): string { return (BUTTON_ACTION_LABELS as Record<string, string>)[type] ?? type; }
+  protected dateFormatLabel(format: string): string { return ({ relative: 'Relative', 'MM/DD/YYYY': 'Month/Day/Year (MM/DD/YYYY)', 'DD/MM/YYYY': 'Day/Month/Year (DD/MM/YYYY)', 'YYYY/MM/DD': 'Year/Month/Day (YYYY/MM/DD)', ll: 'Full date', 'MMM d': 'Short date (MMM d)' } as Record<string, string>)[format] ?? format; }
+  protected filterOperators(propertyId: string, current?: string): DbFilter['operator'][] { const prop = this.db()?.properties.find((x) => x.id === propertyId); const allowed = prop ? operatorsForProperty(prop) : FILTER_OPERATORS; return current && !allowed.includes(current as DbFilter['operator']) ? [current as DbFilter['operator'], ...allowed] : allowed; }
+  protected readonly buttonActionType = signal<string>('edit-property');
+  protected readonly buttonBusy = signal(false);
+  protected readonly peekMode = computed(() => { const v = this.view(); return v ? effectivePeekMode(v) : 'side'; });
+  protected readonly peekHeaderLayout = computed(() => this.view()?.peekHeaderLayout ?? 'line');
+  protected readonly peekHeaderProps = computed(() => this.db()?.properties.filter((x) => x.type === 'title' || effectivePlacement(this.selected(), this.view(), x) === 'header') ?? []);
+  protected readonly peekSidebarProps = computed(() => this.db()?.properties.filter((x) => x.type !== 'title' && effectivePlacement(this.selected(), this.view(), x) === 'sidebar') ?? []);
+  protected readonly peekHiddenProps = computed(() => this.db()?.properties.filter((x) => x.type !== 'title' && effectivePlacement(this.selected(), this.view(), x) === 'hidden') ?? []);
+  /** Per-record peek placement override (P-03); empty value clears back to the view/schema placement. */
+  protected setRowPlacement(row: DbRow, p: DbProperty, event: Event): void {
+    if (this.blocked()) return;
+    const value = this.text(event);
+    void this.change((db) => {
+      const r = db.rows.find((x) => x.id === row.id);
+      if (!r) return;
+      if (!value) { if (r.placements) delete r.placements[p.id]; }
+      else { r.placements = { ...(r.placements ?? {}), [p.id]: value as NonNullable<DbProperty['placement']> }; }
+      r.updated = new Date().toISOString();
+    });
+  }
   protected readonly computedProperty = calculated;
   protected readonly format = formatFormula;
   protected readonly databasePaths = computed(() => this.vault.filePaths().filter(isDatabasePath));
@@ -199,6 +250,9 @@ export class DatabaseViewComponent {
     const pinned = this.layout().pinned ?? [];
     return [...props].sort((a,b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)) || (order.indexOf(a.id) < 0 ? 9999 : order.indexOf(a.id)) - (order.indexOf(b.id) < 0 ? 9999 : order.indexOf(b.id)));
   });
+  protected readonly pinnedIds = computed(() => this.properties().filter((p) => this.layout().pinned?.includes(p.id)).map((p) => p.id));
+  protected readonly hasPinned = computed(() => this.pinnedIds().length > 0);
+  protected readonly lastPinnedId = computed(() => this.pinnedIds().at(-1) ?? '');
   /** Bound file plus relation targets. Unrelated vault edits keep the same snapshot object. */
   private relatedCache: { key: string; texts: Map<string, string> } | null = null;
   private readonly relatedTexts = computed(() => {
@@ -249,7 +303,7 @@ export class DatabaseViewComponent {
       view,
       this.rows(),
       (r, p) => this.cell(r, p),
-      (r) => (groupProperty ? this.display(r, groupProperty) : 'All records'),
+      (r) => (groupProperty ? this.groupKeys(r, groupProperty) : 'All records'),
     );
   });
   protected groupSubtotalsFor(name: string) {
@@ -258,13 +312,14 @@ export class DatabaseViewComponent {
   protected summaryName(id: string): string {
     return this.db()?.properties.find((p) => p.id === id)?.name ?? id;
   }
-  protected summaryText(value: number | null): string {
-    return formatSummaryValue(value);
+  protected summaryText(value: number | string | null, aggregate?: string): string {
+    const text = formatSummaryValue(value);
+    return aggregate?.startsWith('percent') && text !== '—' ? text + '%' : text;
   }
   protected propertySummary(p: DbProperty): string {
     const configured = this.summaries().filter((s) => s.property === p.id);
     if (!configured.length) return this.summary(p);
-    return configured.map((s) => `${s.aggregate} ${this.summaryText(s.value)}`).join(' · ');
+    return configured.map((s) => `${this.aggregateLabel(s.aggregate)} ${this.summaryText(s.value, s.aggregate)}`).join(' · ');
   }
   protected readonly selected = computed(() =>
     this.db()?.rows.find((r) => r.id === this.selectedId()),
@@ -272,17 +327,35 @@ export class DatabaseViewComponent {
   protected readonly property = computed(() =>
     this.db()?.properties.find((p) => p.id === this.propertyId()),
   );
+  /** Grouping keys for a row (verify-live \u00a72): multi-value properties explode once per selected value. */
+  protected groupKeys(row: DbRow, p: DbProperty): string[] {
+    const value = this.cell(row, p.id).value;
+    if (p.type === 'relation' && Array.isArray(value)) {
+      if (!value.length) return [''];
+      const target = this.relatedDb(p);
+      return value.map((id) => {
+        const rel = target?.rows.find((r) => r.id === id);
+        return rel && target ? this.relatedTitle(target, rel) : String(id);
+      });
+    }
+    return groupKeysForValue(value);
+  }
   protected readonly groups = computed(() => {
     const p = this.db()?.properties.find((p) => p.id === this.view()?.group);
     const groups = new Map<string, DbRow[]>((p?.options ?? []).map((o) => [o, []]));
     for (const r of this.rows()) {
-      const value = p ? this.display(r, p) : 'All records';
-      const key = value;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(r);
+      for (const key of p ? this.groupKeys(r, p) : ['All records']) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(r);
+      }
     }
     if (!groups.size) groups.set('', []);
-    return [...groups].map(([name, rows]) => ({ name, rows }));
+    let entries = [...groups].map(([name, rows]) => ({ name, rows }));
+    const sort = this.view()?.groupSort;
+    if (sort === 'ascending') entries = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+    else if (sort === 'descending') entries = [...entries].sort((a, b) => b.name.localeCompare(a.name));
+    if (this.view()?.hideEmptyGroups) entries = entries.filter((g) => g.rows.length > 0);
+    return entries;
   });
   protected readonly calendar = computed(() => {
     const [year, month] = this.month().split('-').map(Number);
@@ -589,6 +662,14 @@ export class DatabaseViewComponent {
           .join(', ') ?? ''
       );
     }
+    if ((p.type === 'date' || p.type === 'created' || p.type === 'updated') && (p.dateFormat || p.includeTime || p.timeFormat || p.timeZone)) {
+      const v = this.cell(row, p.id).value;
+      if (typeof v === 'string' && Number.isFinite(Date.parse(v))) return formatDateValue(v, p);
+    }
+    if (p.type === 'number' && p.numberFormat) {
+      const v = this.cell(row, p.id).value;
+      if (typeof v === 'number') return formatNumberValue(v, p.numberFormat);
+    }
     return formatFormula(this.cell(row, p.id).value);
   }
   protected relatedDb(p: DbProperty): Database | null {
@@ -620,6 +701,42 @@ export class DatabaseViewComponent {
   protected hasRelation(row: DbRow, p: DbProperty, id: string): boolean {
     const ids = row.values[p.id];
     return Array.isArray(ids) && ids.includes(id);
+  }
+  /** Multi-select chip toggle (detail): writes the option array directly, preserving option order. */
+  protected toggleMultiOption(row: DbRow, p: DbProperty, option: string, event: Event): void {
+    if (this.blocked() || calculated(p)) return;
+    const current = Array.isArray(row.values[p.id]) ? (row.values[p.id] as unknown[]).map(String) : [];
+    const toggled = this.checked(event) ? [...current.filter((x) => x !== option), option] : current.filter((x) => x !== option);
+    const ordered = (p.options ?? []).filter((o) => toggled.includes(o));
+    const value = ordered.length ? ordered : toggled;
+    try {
+      validateCellValue(p, value);
+      void this.change((db) => {
+        const r = db.rows.find((r) => r.id === row.id);
+        if (r) { r.values[p.id] = value; r.updated = new Date().toISOString(); }
+      });
+    } catch (e) { this.error.set((e as Error).message); }
+  }
+  protected toggleFormMulti(p: DbProperty, option: string, event: Event): void {
+    const current = (this.formValues()[p.id] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    const next = this.checked(event) ? [...current.filter((x) => x !== option), option] : current.filter((x) => x !== option);
+    this.setForm(p.id, next.join(', '));
+  }
+  protected formMultiHas(p: DbProperty, option: string): boolean {
+    return (this.formValues()[p.id] ?? '').split(',').map((x) => x.trim()).includes(option);
+  }
+  protected variablesText(p?: DbProperty | null): string {
+    const vars = p?.actions?.find((a) => a.type === 'define-variables')?.variables ?? {};
+    return Object.entries(vars).map(([k, v]) => k + '=' + v).join(String.fromCharCode(10));
+  }
+  protected timeFormatLabel(format: string): string {
+    return ({ hidden: 'Hidden', 'h:mm A': '12-hour (h:mm A)', 'H:mm': '24-hour (H:mm)' } as Record<string, string>)[format] ?? format;
+  }
+  protected peekPlacement(row: DbRow, p: DbProperty): string {
+    return row.placements?.[p.id] ?? '';
+  }
+  protected buttonLabel(p: DbProperty): string {
+    return p.action?.label || p.name;
   }
   protected date(row: DbRow): string {
     const v = this.view()?.date ? formatFormula(this.cell(row, this.view()!.date!).value) : '';
@@ -748,6 +865,8 @@ export class DatabaseViewComponent {
     if (id) this.openRow(id);
   }
   protected openRow(id: string): void {
+    const row = this.db()?.rows.find((r) => r.id === id);
+    if (row && this.peekMode() === 'full') { void this.openPage(row); return; }
     const active = document.activeElement;
     if (active instanceof HTMLElement && this.host.nativeElement.contains(active) && !active.closest('[role="dialog"]')) this.detailReturnFocus = active;
     this.selectedId.set(id);
@@ -786,12 +905,13 @@ export class DatabaseViewComponent {
     this.closeRow();
   }
   protected restoreRow(id:string):void{void this.change(db=>{const i=db.trashedRows?.findIndex(r=>r.id===id)??-1;if(i<0)return;if(db.rows.some(r=>r.id===id))throw Error('Record ID already exists.');db.rows.push(db.trashedRows!.splice(i,1)[0]!);});}
-  protected async openPage(): Promise<void> {
-    const row = this.selected();
+  protected async openPage(rowArg?: DbRow): Promise<void> {
+    const row = rowArg ?? this.selected();
     if (!row) return;
+    const closePeek = () => { if (this.selectedId() === row.id) this.closeRow(); };
     if (row.page && this.vault.filePaths().includes(row.page)) {
       this.openLink.emit({ target: row.page, path: row.page });
-      this.closeRow();
+      closePeek();
       return;
     }
     if (this.blocked()) return;
@@ -802,12 +922,18 @@ export class DatabaseViewComponent {
         .at(-1)!
         .replace(/\.database\.json$/i, '') + ' records',
     );
-    const page = joinPath(parent, `${row.id}.md`),
-      template = this.db()?.templates.find((t) => t.id === this.templateId());
-    await this.vault.createFile(
-      page,
-      `# ${this.title(row).replace(/[\r\n]/g, ' ')}\n\n${row.templateBody ?? ''}\n\n[[${this.path()}|Back to database]]\n`,
-    );
+    const page = joinPath(parent, `${row.id}.md`);
+    const nested = joinPath(joinPath(parent, `${row.id} pages`), 'Untitled page.md');
+    const cleanTitle = this.title(row).replace(/[\r\n[\]]/g, ' ').trim() || 'Untitled';
+    if (!this.vault.filePaths().includes(nested)) {
+      try {
+        await this.vault.createFile(
+          nested,
+          `# Untitled page\n\n[[${page}|Back to ${cleanTitle}]]\n`,
+        );
+      } catch { /* the record page still opens; its nested-page link is omitted below */ }
+    }
+    await this.vault.createFile(page, this.recordPageContent(row, nested));
     if (!this.vault.filePaths().includes(page)) {
       this.error.set('Could not create the record page.');
       return;
@@ -818,8 +944,29 @@ export class DatabaseViewComponent {
     });
     if (!this.retry()) {
       this.openLink.emit({ target: page, path: page });
-      this.closeRow();
+      closePeek();
     }
+  }
+  private recordPageContent(row: DbRow, nested: string): string {
+    const name = this.title(row).replace(/[\r\n[\]]/g, ' ').trim() || 'Untitled';
+    const lines = [
+      '---',
+      `database: ${this.path()}`,
+      `record: ${row.id}`,
+      '---',
+      `# ${name}`,
+      '',
+    ];
+    for (const prop of this.db()?.properties ?? []) {
+      if (prop.type === 'title' || effectivePlacement(row, this.view(), prop) === 'hidden') continue;
+      const value = this.display(row, prop).replace(/[\r\n]+/g, ' ').trim();
+      if (value) lines.push(`- **${prop.name}:** ${value}`);
+    }
+    if (row.templateBody?.trim()) lines.push('', row.templateBody);
+    lines.push('', `[[${this.path()}|Back to database]]`, '');
+    if (this.vault.filePaths().includes(nested))
+      lines.push(`[[${nested.replace(/\.md$/i, '')}|Open page]]`, '');
+    return lines.join('\n');
   }
   protected async saveTemplate(event: Event): Promise<void> {
     event.preventDefault();
@@ -1055,7 +1202,7 @@ export class DatabaseViewComponent {
     header.focus();
   }
   protected tableWidth(): number { return 44 + this.properties().reduce((n,p) => n + this.columnWidth(p), 0); }
-  protected pinOffset(id: string): number { let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
+  protected pinOffset(id: string): number | null { if (!this.layout().pinned?.includes(id)) return null; let x = 44; for (const p of this.properties()) { if (p.id === id) break; x += this.columnWidth(p); } return x; }
   protected setLayout(patch: Partial<DbTableLayout>, target: 'local' | 'shared' = layoutWriteTarget(this.layoutScope(), this.canShareLayout())): void {
     const next = {...this.layout(), ...patch};
     if (target === 'local') {
@@ -1091,7 +1238,7 @@ export class DatabaseViewComponent {
     event.preventDefault(); event.stopPropagation();
     const target = event.currentTarget as HTMLElement, start = event.clientX, width = this.columnWidth(p);
     target.setPointerCapture(event.pointerId);
-    const move = (e: PointerEvent) => {const table=target.closest('table'),next=Math.min(600,Math.max(100,width+e.clientX-start));table?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',next+'px');table?.style.setProperty('width',(this.tableWidth()+next-width)+'px');};
+    const move = (e: PointerEvent) => {const table=target.closest('table'),next=Math.min(600,Math.max(100,width+e.clientX-start));table?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',next+'px');table?.style.setProperty('min-width',(this.tableWidth()+next-width)+'px');};
     const end = (e: PointerEvent) => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); this.setLayout({widths:{...this.layout().widths,[p.id]:Math.min(600,Math.max(100,width+e.clientX-start))}}); };
     const cancel = () => { target.removeEventListener('pointermove',move); target.removeEventListener('pointerup',end); target.removeEventListener('pointercancel',cancel); target.closest('table')?.querySelector<HTMLElement>('col[data-column="' + CSS.escape(p.id) + '"]')?.style.setProperty('width',width+'px'); };
     target.addEventListener('pointermove',move); target.addEventListener('pointerup',end); target.addEventListener('pointercancel',cancel);
@@ -1150,12 +1297,21 @@ export class DatabaseViewComponent {
     ];
     this.editView('filters', filters);
   }
+  private fitOperator(propertyId: string, operator: DbFilter['operator']): DbFilter['operator'] {
+    const prop = this.db()?.properties.find((x) => x.id === propertyId);
+    if (!prop) return operator;
+    const allowed = operatorsForProperty(prop);
+    return allowed.includes(operator) ? operator : allowed[0]!;
+  }
   protected filter(index: number, key: string, event: Event): void {
     const id = this.view()?.id,
       value = this.text(event);
     void this.change((db) => {
       const v = db.views.find((x) => x.id === id);
-      if (v?.filters[index]) Object.assign(v.filters[index]!, { [key]: value });
+      if (v?.filters[index]) {
+        Object.assign(v.filters[index]!, { [key]: value });
+        if (key === 'property') v.filters[index]!.operator = this.fitOperator(value, v.filters[index]!.operator);
+      }
     });
   }
   protected removeFilter(index: number): void {
@@ -1192,7 +1348,10 @@ export class DatabaseViewComponent {
     void this.change((db) => {
       const v = db.views.find((x) => x.id === id),
         f = v?.filterGroups?.[groupIndex]?.filters[index];
-      if (f) Object.assign(f, { [key]: value });
+      if (f) {
+        Object.assign(f, { [key]: value });
+        if (key === 'property') f.operator = this.fitOperator(value, f.operator);
+      }
     });
   }
   protected removeGroupFilter(groupIndex: number, index: number): void {
@@ -1311,12 +1470,102 @@ export class DatabaseViewComponent {
     const p = this.property();
     this.propertyType.set(p?.type ?? 'text');
     this.rollRelation.set(p?.relation ?? '');
+    this.buttonActionType.set(p?.actions?.[0]?.type ?? 'edit-property');
     this.formulaDraft.set(p?.formula ?? '');
     setTimeout(() =>
       this.host.nativeElement
         .querySelector<HTMLElement>('[aria-label="Property settings"] input')
         ?.focus(),
     );
+  }
+  /** Resolve a button field value: @Property mentions read the current row, defined variables by name, leading = formulas evaluate against the current row. */
+  private resolveButtonValue(raw: string, row: DbRow, vars: Record<string, string>): string {
+    const db = this.db();
+    if (raw.startsWith('=')) {
+      try {
+        return formatFormula(formula(raw.slice(1), {
+          now: new Date(this.clock.minute()),
+          property: (name) => {
+            const p = db?.properties.find((x) => x.name === name);
+            if (!p) throw Error(`Unknown property: ${name}`);
+            return this.cell(row, p.id).value;
+          },
+        }));
+      } catch { return raw; }
+    }
+    if (raw.startsWith('@')) {
+      const p = db?.properties.find((x) => x.name === raw.slice(1).trim());
+      return p ? this.display(row, p) : raw;
+    }
+    return vars[raw] ?? raw;
+  }
+  private applyButtonEdit(db: Database, row: DbRow, action: NonNullable<DbProperty['actions']>[number], vars: Record<string, string>, sourceRow: DbRow): void {
+    const target = db.properties.find((x) => x.name === (action.property ?? ''));
+    if (!target) throw Error(`Button property not found: ${action.property ?? ''}`);
+    const value = parseCell(target, this.resolveButtonValue(action.value ?? '', sourceRow, vars));
+    validateCellValue(target, value);
+    row.values[target.id] = value;
+    row.updated = new Date().toISOString();
+  }
+  /** Phase-1 vault-local button actions (verify-live \u00a73), executed in order; Phase-2 connector actions fail with an explanation, never a silent dead click. */
+  protected async runButtonActions(row: DbRow, p: DbProperty): Promise<void> {
+    const actions = p.actions ?? [];
+    if (!actions.length || this.blocked() || this.buttonBusy()) return;
+    this.buttonBusy.set(true);
+    try {
+      const vars: Record<string, string> = {};
+      for (const action of actions) {
+        if (BUTTON_ACTIONS_PHASE2.includes(action.type))
+          throw Error(`${this.buttonActionLabel(action.type)} is not available yet \u2014 it needs a connection or permission (Phase 2).`);
+        if (action.type === 'show-confirmation') {
+          if (!confirm(action.text?.trim() || 'Run this button action?')) return;
+        } else if (action.type === 'define-variables') {
+          Object.assign(vars, action.variables ?? {});
+        } else if (action.type === 'edit-property') {
+          const db = this.db();
+          if (!db) throw Error('Database not loaded.');
+          const targetProp = db.properties.find((x) => x.name === (action.property ?? ''));
+          if (!targetProp) throw Error(`Button property not found: ${action.property ?? ''}`);
+          const parsed = parseCell(targetProp, this.resolveButtonValue(action.value ?? '', row, vars));
+          validateCellValue(targetProp, parsed);
+          await this.change((next) => {
+            const r = next.rows.find((x) => x.id === row.id);
+            if (r) { r.values[targetProp.id] = parsed; r.updated = new Date().toISOString(); }
+          });
+        } else if (action.type === 'edit-pages-in') {
+          const targetPath = action.database ?? '';
+          if (!targetPath) throw Error('Edit pages in needs a target database.');
+          const target = parseDatabase(this.vault.text(targetPath) || (await this.vault.ensureText(targetPath)));
+          for (const r of target.rows) this.applyButtonEdit(target, r, action, vars, row);
+          const source = serializeDatabase(target);
+          await this.vault.writeText(targetPath, source, 'database-button');
+          if (this.vault.text(targetPath) !== source) throw Error('Could not save the edited pages; retry safely.');
+        } else if (action.type === 'add-page-to') {
+          const targetPath = action.database ?? '';
+          if (!targetPath) throw Error('Add page to needs a target database.');
+          const target = parseDatabase(this.vault.text(targetPath) || (await this.vault.ensureText(targetPath)));
+          const fresh = newRow(target);
+          const titleProp = target.properties.find((x) => x.type === 'title');
+          if (titleProp) fresh.values[titleProp.id] = this.title(row);
+          if (action.property) this.applyButtonEdit(target, fresh, action, vars, row);
+          validateDatabaseRow(target, fresh);
+          target.rows.push(fresh);
+          const source = serializeDatabase(target);
+          await this.vault.writeText(targetPath, source, 'database-button');
+          if (this.vault.text(targetPath) !== source) throw Error('Could not add the page; retry safely.');
+        } else if (action.type === 'open-page-url') {
+          const dest = (action.text ?? '').trim();
+          if (!dest) throw Error('Open page or URL needs a destination.');
+          if (/^https?:\/\//i.test(dest)) window.open(dest, '_blank', 'noopener');
+          else this.openLink.emit({ target: dest, path: dest });
+        }
+      }
+      this.error.set('');
+    } catch (e) {
+      this.error.set((e as Error).message);
+    } finally {
+      this.buttonBusy.set(false);
+    }
   }
   protected saveProperty(event: Event): void {
     event.preventDefault();
@@ -1337,6 +1586,33 @@ export class DatabaseViewComponent {
         name,
         required: requiredApplies && data.get('required') === 'on' ? true : undefined,
         editor: propertyTypeValue === 'text' && data.get('editor') === 'multiline' ? 'multiline' : undefined,
+        numberFormat: propertyTypeValue === 'number' && NUMBER_FORMATS.includes(String(data.get('numberFormat') ?? '')) ? String(data.get('numberFormat')) : undefined,
+        placement: (['header', 'sidebar', 'hidden'].includes(String(data.get('placement') ?? '')) ? String(data.get('placement')) : undefined) as DbProperty['placement'],
+        dateFormat: ['date', 'created', 'updated'].includes(propertyTypeValue) && DATE_FORMATS.includes(String(data.get('dateFormat') ?? '')) ? String(data.get('dateFormat')) : undefined,
+        timeFormat: ['date', 'created', 'updated'].includes(propertyTypeValue) && TIME_FORMATS.includes(String(data.get('timeFormat') ?? '') as 'hidden') ? (String(data.get('timeFormat')) as DbProperty['timeFormat']) : undefined,
+        includeTime: ['date', 'created', 'updated'].includes(propertyTypeValue) && data.get('includeTime') === 'on' ? true : undefined,
+        timeZone: ['date', 'created', 'updated'].includes(propertyTypeValue) && String(data.get('timeZone') ?? '').trim() && isValidTimeZone(String(data.get('timeZone')).trim()) ? String(data.get('timeZone')).trim() : undefined,
+        actions: (() => {
+          if (propertyTypeValue !== 'button') return undefined;
+          const type = String(data.get('buttonAction') ?? '');
+          if (!BUTTON_ACTIONS_PHASE1.includes(type as (typeof BUTTON_ACTIONS_PHASE1)[number])) return existing?.actions;
+          const a: NonNullable<DbProperty['actions']>[number] = { type: type as NonNullable<DbProperty['actions']>[number]['type'] };
+          if (['edit-property', 'edit-pages-in', 'add-page-to'].includes(type)) { a.property = String(data.get('buttonProperty') ?? ''); a.value = String(data.get('buttonValue') ?? ''); }
+          if (['add-page-to', 'edit-pages-in'].includes(type)) a.database = String(data.get('buttonDatabase') ?? '');
+          if (['show-confirmation', 'open-page-url'].includes(type)) a.text = String(data.get('buttonText') ?? '');
+          if (type === 'define-variables') {
+            const variables: Record<string, string> = {};
+            for (const line of String(data.get('buttonVariables') ?? '').split('\n')) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
+              const eq = trimmed.indexOf('=');
+              if (eq < 1) throw Error('Variables must be one name=value per line.');
+              variables[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+            }
+            a.variables = variables;
+          }
+          return [a];
+        })(),
         maxLength: ['text', 'title'].includes(propertyTypeValue) && maxLengthRaw ? Number(maxLengthRaw) : undefined,
         type: propertyTypeValue,
         contentFormat: (existing?.type ?? data.get('type')) === 'text' && data.get('contentFormat') === 'markdown' ? 'markdown' : undefined,
@@ -1350,7 +1626,7 @@ export class DatabaseViewComponent {
         target: String(data.get('target') ?? ''),
         aggregate: String(data.get('aggregate') ?? 'count') as DbProperty['aggregate'],
       };
-      if(p.type==='button')p.action={page:String(data.get('actionPage')??''),id:String(data.get('actionId')??''),label:String(data.get('actionLabel')??'')};
+      if(p.type==='button'&&String(data.get('actionPage')??'')&&String(data.get('actionId')??''))p.action={page:String(data.get('actionPage')??''),id:String(data.get('actionId')??''),label:String(data.get('actionLabel')??'')};
       if (existing) Object.assign(existing, p);
       else db.properties.push(p);
     }).then(() => {
@@ -1380,30 +1656,50 @@ export class DatabaseViewComponent {
     d.setUTCMonth(d.getUTCMonth() + amount);
     this.month.set(d.toISOString().slice(0, 7));
   }
-  protected drag(event: DragEvent, row: DbRow): void {
+  protected drag(event: DragEvent, row: DbRow, from?: string): void {
     if (this.blocked()) {
       event.preventDefault();
       return;
     }
     event.dataTransfer?.setData(
       'application/x-mindspace-row',
-      JSON.stringify({ path: this.path(), id: row.id }),
+      JSON.stringify({ path: this.path(), id: row.id, from }),
     );
   }
   protected drop(event: DragEvent, group: string): void {
     event.preventDefault();
     if (this.blocked()) return;
     const p = this.db()?.properties.find((p) => p.id === this.view()?.group);
-    if (!p || !['status', 'select', 'text'].includes(p.type)) return;
+    const multi = p?.type === 'multi-select' || p?.type === 'relation';
+    if (!p || (!multi && !['status', 'select', 'text'].includes(p.type))) return;
     try {
       const payload = JSON.parse(event.dataTransfer?.getData('application/x-mindspace-row') ?? '');
       if (payload.path !== this.path()) return;
+      // Relation group labels are titles; resolve the target title back to its row id.
+      const targetDb = p.type === 'relation' ? this.relatedDb(p) : null;
+      const targetId = targetDb && group ? targetDb.rows.find((r) => this.relatedTitle(targetDb, r) === group)?.id : undefined;
+      if (p.type === 'relation' && group && !targetId) return;
+      const labelOf = (value: unknown): string => {
+        if (p.type !== 'relation') return String(value);
+        const rel = targetDb?.rows.find((r) => r.id === value);
+        return rel && targetDb ? this.relatedTitle(targetDb, rel) : String(value);
+      };
       void this.change((db) => {
         const row = db.rows.find((r) => r.id === payload.id);
-        if (row) {
+        if (!row) return;
+        if (multi) {
+          // Proposed multi-value drag (verify-live \u00a72, still needs one live-UI check):
+          // remove the source value and add the target, preserving the row's other values.
+          // Dropping on the no-value column therefore removes the source value.
+          const current = Array.isArray(row.values[p.id]) ? (row.values[p.id] as unknown[]).map(String) : [];
+          let next = typeof payload.from === 'string' && payload.from ? current.filter((v) => labelOf(v) !== payload.from) : [...current];
+          const wanted = p.type === 'relation' ? targetId : group;
+          if (wanted && !next.includes(wanted)) next = [...next, wanted];
+          row.values[p.id] = next;
+        } else {
           row.values[p.id] = group;
-          row.updated = new Date().toISOString();
         }
+        row.updated = new Date().toISOString();
       });
     } catch {
       /* ignore external drags */

@@ -110,6 +110,14 @@ interface ToastNote {
 @Component({
   selector: 'app-workspace',
   imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  // Slice 3 shell-chrome rules only (global SCSS is integrator-owned).
+  // Toasts anchor bottom-right so they never cover the sidebar foot (S-02);
+  // the global .toast-stack anchors at left:64px over the sidebar.
+  styles: [`
+    .toast-stack { right: 16px; left: auto; justify-items: end; }
+    .settings-panel .side-head { display: flex; align-items: center; justify-content: space-between; }
+    .settings-close { width: 36px; height: 36px; flex: none; }
+  `],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -174,7 +182,7 @@ interface ToastNote {
               </section>
             </div>
             <div class="sidebar-foot">
-              <button type="button" (click)="settingsOpen.set(true)"><app-icon name="settings" /><span>Settings</span></button>
+              <button type="button" data-testid="open-settings" (click)="openSettings($event)"><app-icon name="settings" /><span>Settings</span></button>
               <button type="button" [class.active]="board() === 'trash'" (click)="showBoard('trash')"><app-icon name="trash" /><span>Trash</span></button>
             </div>
           </aside>
@@ -186,19 +194,30 @@ interface ToastNote {
             <header class="notion-top">
               <button type="button" class="sidebar-toggle" aria-label="Toggle pages sidebar" aria-controls="workspace-sidebar" [attr.aria-expanded]="leftOpen()" title="Toggle sidebar (Ctrl+Shift+B)" (click)="toggleSidebar()"><app-icon name="menu" /></button>
               <strong class="board-title">{{ currentBoard === 'home' ? 'Home' : currentBoard === 'inbox' ? 'Inbox' : 'Trash' }}</strong>
+              <nav class="tabbar board-tabbar" role="tablist" aria-label="Open pages" data-testid="board-tabbar" style="flex:1;min-width:0">
+                @for (pane of panes(); track pane.id) {
+                  @for (tab of pane.tabs; track tab.id) {
+                    <button type="button" class="tab" role="tab" [class.active]="tab.id === pane.activeId" [class.dirty]="tab.kind === 'file' && vault.dirty(tab.path)" (click)="activateTab(pane.id, tab.id)" [title]="tab.kind === 'file' ? tab.path : tabTitle(tab)">
+                      <span>{{ tabTitle(tab) }}</span>
+                      <span class="tab-close"><span class="dirty-dot"></span><span class="tab-x" (click)="closeTab(pane.id, tab.id, $event)" aria-label="Close">×</span></span>
+                    </button>
+                  }
+                }
+                <span class="tab-spacer"></span>
+              </nav>
             </header>
             <div class="notion-board" [attr.data-board]="currentBoard">
               @if (currentBoard === 'home') {
                 <section aria-label="Recent">
                   <h2>Recent</h2>
                   @for (path of recentFiles(); track path) {
-                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span><small>{{ path }}</small></button>
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ pageDisplayName(path) }}</span><small>{{ path }}</small></button>
                   } @empty { <p class="quiet">Pages you open will show up here.</p> }
                 </section>
                 <section aria-label="Favorite pages">
                   <h2>Favorites</h2>
                   @for (path of bookmarks(); track path) {
-                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ stem(path) }}</span></button>
+                    <button type="button" class="link-row" (click)="openFile(path)"><span>{{ pageDisplayName(path) }}</span></button>
                   } @empty { <p class="quiet">Star a page to keep it here.</p> }
                 </section>
               } @else if (currentBoard === 'inbox') {
@@ -261,7 +280,7 @@ interface ToastNote {
                           <button type="button" [attr.aria-label]="'Browse workspace ' + vault.displayName()" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === ''" (click)="openBreadcrumb(pane.id,'',$event)">{{ vault.displayName() }}</button><span aria-hidden="true">/</span>
                           @for (crumb of crumbs(file.path); track crumb.path; let last = $last) {
                             @if (!last) { <button type="button" [attr.aria-label]="'Browse folder ' + crumb.path" [attr.aria-expanded]="breadcrumb()?.pane === pane.id && breadcrumb()?.folder === crumb.path" (click)="openBreadcrumb(pane.id,crumb.path,$event)">{{ crumb.name }}</button><span aria-hidden="true">/</span> }
-                            @else { <strong aria-current="page" [title]="file.path">{{ displayPageName(crumb.name) }}</strong> }
+                            @else { <strong aria-current="page" [title]="file.path">{{ pageDisplayName(file.path) }}</strong> }
                           }
                           @if (breadcrumb()?.pane === pane.id) {
                             <div class="breadcrumb-menu" role="menu" [attr.aria-label]="'Browse ' + (breadcrumb()?.folder || vault.displayName())" (keydown)="breadcrumbKeys($event)">
@@ -289,6 +308,16 @@ interface ToastNote {
                           @if (pageMenu() === pane.id) {
                             <div class="page-menu" role="menu">
                               <button type="button" role="menuitem" (click)="rightOpen.set(true); pageMenu.set('')">Page details</button>
+                              @if (pane.id === activePaneId()) {
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('backlinks'); pageMenu.set('')">Backlinks</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('outgoing'); pageMenu.set('')">Outgoing links</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('outline'); pageMenu.set('')">Outline</button>
+                                <button type="button" role="menuitem" (click)="rightOpen.set(true); rightTab.set('tags'); pageMenu.set('')">Tags</button>
+                                <button type="button" role="menuitem" (click)="openLocalGraph(); pageMenu.set('')">Local graph</button>
+                                <button type="button" role="menuitem" (click)="setProperties('sidebar'); pageMenu.set('')">Properties</button>
+                              }
+                              <button type="button" role="menuitem" (click)="duplicatePage(file.path)">Duplicate page</button>
+                              <button type="button" role="menuitem" (click)="copyPageLink(file.path)">Copy link</button>
                               <button type="button" role="menuitem" data-testid="ribbon-mind-map" (click)="openMind(file.path); pageMenu.set('')">Mind map</button>
                               <button type="button" role="menuitem" (click)="zen.set(true); pageMenu.set('')">Focus mode</button>
                               <button type="button" role="menuitem" (click)="toggleToolbar(); pageMenu.set('')">Formatting toolbar</button>
@@ -305,7 +334,7 @@ interface ToastNote {
                   @if (isDocumentPath(file.path)) {
                     <div class="pane-body" style="overflow:auto"><app-connected-document [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openFile($event.target)" /></div>
                   } @else if (isDatabasePath(file.path)) {
-                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" /></div>
+                    <div class="pane-body" style="overflow:auto"><app-database-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openDatabaseLink($event)" /></div>
                   } @else if (isCanvasPath(file.path)) {
                     <div class="pane-body">
                       <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
@@ -409,13 +438,8 @@ interface ToastNote {
             <button type="button" class="quiet" (click)="toggleReading()">{{ modeLabel() }}</button>
           </footer>
         </section>
-        @if (rightOpen() && !zen()) {
-          <div class="splitter right-panel-divider" title="Resize sidebar" (pointerdown)="startResize('right', $event)">
-            <button type="button" class="right-panel-close" aria-label="Close right panel" title="Close right panel"
-              (pointerdown)="$event.stopPropagation()" (click)="rightOpen.set(false)">
-              <app-icon name="chevron-right" />
-            </button>
-          </div>
+        @if (rightOpen() && !zen() && !board()) {
+          <div class="splitter right-panel-divider" title="Resize panel" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Panel width" aria-valuemin="180" aria-valuemax="560" [attr.aria-valuenow]="rightWidth()" (keydown)="resizeRightKey($event)" (pointerdown)="startResize('right', $event)"></div>
           <aside class="meta" [class.meta-graph]="rightTab() === 'graph'" [style.width.px]="rightWidth()">
             <div class="side-tabs">
               <button type="button" title="Backlinks" [class.active]="rightTab() === 'backlinks'" (click)="rightTab.set('backlinks')"><app-icon name="link" /></button>
@@ -424,6 +448,8 @@ interface ToastNote {
               <button type="button" title="Tags" [class.active]="rightTab() === 'tags'" (click)="rightTab.set('tags')"><app-icon name="hash" /></button>
               <button type="button" title="Local graph" [class.active]="rightTab() === 'graph'" (click)="openLocalGraph()"><app-icon name="network" /></button>
               <button type="button" title="Properties" [class.active]="propertiesMode() === 'sidebar' && rightTab() === 'properties'" (click)="setProperties('sidebar')"><app-icon name="info" /></button>
+              <span class="tab-spacer"></span>
+              <button type="button" class="panel-close-btn" aria-label="Close right panel" title="Close right panel (Esc)" (click)="rightOpen.set(false)"><app-icon name="chevron-right" /></button>
             </div>
             @if (propertiesMode() === 'sidebar' && rightTab() === 'properties') {
               <section class="side-properties">
@@ -481,9 +507,9 @@ interface ToastNote {
       <app-palette [mode]="palette()!" [commands]="commands()" [actions]="quickActions()" [recent]="recentFiles()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
     }
     @if (settingsOpen()) {
-      <div class="palette-backdrop" (click)="settingsOpen.set(false)"></div>
+      <div class="palette-backdrop" (click)="closeSettings()"></div>
       <div class="palette settings-panel" role="dialog" aria-label="Settings">
-        <header class="side-head"><strong>Settings</strong></header>
+        <header class="side-head"><strong>Settings</strong><button type="button" class="icon-btn settings-close" data-testid="settings-close" aria-label="Close settings" title="Close settings (Esc)" (click)="closeSettings()"><app-icon name="x" /></button></header>
         <div class="settings-body">
           <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
           <label>Theme
@@ -627,6 +653,7 @@ export class WorkspaceComponent {
   private toastTimeout: ReturnType<typeof setTimeout> | null = null;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
+  private settingsTrigger: HTMLElement | null = null;
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
   protected readonly theme = signal<ThemeChoice>(readThemeChoice());
   protected readonly resolvedTheme = computed(() => resolveTheme(this.theme(), this.platform.systemDark()));
@@ -770,7 +797,7 @@ export class WorkspaceComponent {
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
     { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
     { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
-    { id: 'settings', title: 'Settings: Open settings', run: () => this.settingsOpen.set(true) },
+    { id: 'settings', title: 'Settings: Open settings', run: () => this.openSettings() },
     { id: 'focus', title: 'Focus mode: Toggle focus mode', run: () => this.zen.update((on) => !on) },
     { id: 'toolbar', title: 'Editor: Toggle formatting toolbar', run: () => this.toggleToolbar() },
     { id: 'properties', title: 'Properties: Show properties in the sidebar', run: () => this.setProperties('sidebar') },
@@ -961,8 +988,23 @@ export class WorkspaceComponent {
         this.closeMindNote();
         return;
       }
+      if (this.settingsOpen()) {
+        event.preventDefault();
+        this.closeSettings();
+        return;
+      }
+      if (this.rightOpen() && !this.board()) {
+        const active = document.activeElement;
+        const inEditor = active instanceof HTMLElement && !!active.closest('.ProseMirror, [contenteditable="true"], app-editor');
+        if (!inEditor) {
+          event.preventDefault();
+          this.rightOpen.set(false);
+          return;
+        }
+      }
     }
     if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
+    if (event.key === 'Escape' && this.rightOpen()) { this.rightOpen.set(false); return; }
     const mod = event.metaKey || event.ctrlKey;
     if (!mod) return;
     const key = event.key.toLowerCase();
@@ -1017,10 +1059,23 @@ export class WorkspaceComponent {
     return tab?.kind === 'mind' ? tab : null;
   }
 
+  // INTEGRATOR-OWNED region patch (conflict map): G-08 workspace display binding.
+  // Database record pages are stored as <rowId>.md (e.g. r1.md) with the record
+  // Name as the first heading, so tabs/breadcrumbs would show the row id. The
+  // peek header itself lives in database-view (Slice 4) and already titles from
+  // the row; this fixes workspace-side naming only, after Slice 4 lands.
+  protected pageDisplayName(path: string): string {
+    const name = displayPageName(path);
+    if (/^r\d+$/i.test(name) && isMarkdownPath(path)) {
+      const heading = this.vault.text(path).split('\n').find((line) => line.startsWith('# '))?.slice(2).trim();
+      if (heading) return heading;
+    }
+    return name;
+  }
   protected tabTitle(tab: WorkspaceTab): string {
     if (tab.kind === 'graph') return tab.scope === 'local' ? 'Local graph' : 'Graph';
     if (tab.kind === 'mind') return `Mind · ${displayPageName(tab.path)}`;
-    return displayPageName(tab.path);
+    return this.pageDisplayName(tab.path);
   }
 
   protected modeLabel(): string {
@@ -1045,6 +1100,12 @@ export class WorkspaceComponent {
     this.leftWidth.set(event.key==='Home'?220:event.key==='End'?400:Math.min(400,Math.max(220,this.leftWidth()+(event.key==='ArrowRight'?16:-16))));
     localStorage.setItem('mindspace-left-width',String(this.leftWidth()));
   }
+  protected resizeRightKey(event: KeyboardEvent): void {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    this.rightWidth.set(event.key==='Home'?180:event.key==='End'?560:Math.min(560,Math.max(180,this.rightWidth()+(event.key==='ArrowLeft'?16:-16))));
+    localStorage.setItem('mindspace-right-width',String(this.rightWidth()));
+  }
   protected showBoard(board: 'home' | 'inbox' | 'trash'): void {
     if (board === 'inbox' && !(this.board() === 'inbox' && this.inboxSnapshot())) {
       const mentions = this.unseenMentions();
@@ -1055,8 +1116,26 @@ export class WorkspaceComponent {
       this.inboxSnapshot.set(null);
     }
     this.board.set(board);
+    this.rightOpen.set(false);
     this.pageMenu.set('');
     if (board === 'trash') void this.loadTrash();
+  }
+
+  protected openSettings(event?: Event): void {
+    const target = event?.currentTarget;
+    this.settingsTrigger = target instanceof HTMLElement ? target
+      : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.settingsOpen.set(true);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="settings-close"]')?.focus());
+  }
+
+  protected closeSettings(): void {
+    if (!this.settingsOpen()) return;
+    this.settingsOpen.set(false);
+    const trigger = this.settingsTrigger;
+    this.settingsTrigger = null;
+    if (trigger?.isConnected) trigger.focus();
+    else document.querySelector<HTMLElement>('[data-testid="open-settings"]')?.focus();
   }
 
   protected openInstalled(app: ShellApp): void {
@@ -1152,6 +1231,25 @@ export class WorkspaceComponent {
       await this.loadTrash();
     } catch (error) {
       this.trashError.set((error as Error).message);
+    }
+  }
+
+  // INTEGRATOR-OWNED region patch (conflict map): Page-actions backing helpers.
+  protected async duplicatePage(path: string): Promise<void> {
+    this.pageMenu.set('');
+    const created = await this.vault.duplicatePath(path);
+    if (created) this.openFile(created);
+    else this.vault.error.set('Could not duplicate that page.');
+  }
+
+  protected async copyPageLink(path: string): Promise<void> {
+    this.pageMenu.set('');
+    try {
+      const route = buildVaultRoute(this.vault.name(), path);
+      const url = this.router.serializeUrl(this.router.createUrlTree(route.commands, { queryParams: route.queryParams }));
+      await navigator.clipboard.writeText(location.origin + url);
+    } catch {
+      this.vault.error.set('Could not copy that link.');
     }
   }
 
@@ -1292,7 +1390,8 @@ export class WorkspaceComponent {
     }
     const paneId = this.activePaneId();
     this.lastFile.set(path);
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read', heading };
+    // G-02 (narrowed at integration): fresh markdown tabs open editable (Visual); structured pages open in Read below.
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.defaultFileMode(path), heading };
     this.panes.set(panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.remember();
     if (publish) this.publishUrl(path, heading);
@@ -1308,6 +1407,19 @@ export class WorkspaceComponent {
       appView: isFullscreenAppQuery((n) => this.route.snapshot.queryParamMap.get(n)) ? APP_VIEW_FULL : undefined,
     });
     void this.router.navigate(route.commands, {queryParams:route.queryParams, replaceUrl});
+  }
+
+  // INTEGRATOR-OWNED region patch (conflict map), Slice 4 step: a record page
+  // opened from a database link must open editable (live), even if its tab
+  // already exists in Read. Fresh markdown tabs already default to live
+  // (G-02 narrowed at integration); this covers the existing-tab case.
+  // The live P-03 properties header for full record pages remains the
+  // recorded follow-up: recordPageContent still writes interim snapshot
+  // lines, which the peek header already supersedes inside the database.
+  protected openDatabaseLink(link: { target: string; path?: string }): Promise<void> {
+    return this.openTarget(link).then(() => {
+      if (link.path) this.ensureLive(link.path);
+    });
   }
 
   protected async openTarget(link: { target: string; path?: string; heading?: string; newTab?: boolean }): Promise<void> {
@@ -1396,6 +1508,14 @@ export class WorkspaceComponent {
     this.mindBridge.focusLine(path, line);
   }
 
+  private defaultFileMode(path: string): FileMode {
+    // G-02 narrowed at integration: plain markdown pages open editable
+    // (Visual) by default. App pages are markdown too, but their host only
+    // renders in Read, so they (like structured documents, databases and
+    // canvases) open in Read; editing stays one click away.
+    return this.vault.writable() && isMarkdownPath(path) && !this.appPageFor(path) ? 'live' : 'read';
+  }
+
   private ensureLive(path: string): void {
     this.panes.update((panes) => panes.map((pane) => ({
       ...pane,
@@ -1416,7 +1536,7 @@ export class WorkspaceComponent {
         tabs: pane.tabs.map((tab) => tab.id === existing.id && tab.kind === 'file' ? { ...tab, mode: tab.mode } : tab)
       } : pane));
     } else {
-      const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
+      const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.defaultFileMode(path) };
       this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     }
     this.lastFile.set(path);
@@ -1465,7 +1585,7 @@ export class WorkspaceComponent {
     const adjacent = panes.find((pane) => pane.id !== graphPaneId);
     const pane = adjacent ?? { id: uid(), tabs: [], activeId: '' };
     const existing = newTab ? undefined : pane.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
-    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: 'read' };
+    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: this.defaultFileMode(path) };
     const next = { ...pane, tabs: existing ? pane.tabs : [...pane.tabs, tab], activeId: tab.id };
     this.closeHoverPreview();
     this.rememberRecent(path);
@@ -1478,6 +1598,7 @@ export class WorkspaceComponent {
 
   protected activateTab(paneId: string, tabId: string): void {
     this.closeHoverPreview();
+    this.board.set(null);
     this.activePaneId.set(paneId);
     const pane = this.panes().find((item) => item.id === paneId);
     const tab = pane?.tabs.find((item) => item.id === tabId);
@@ -1721,7 +1842,7 @@ export class WorkspaceComponent {
       this.remember();
       return;
     }
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.defaultFileMode(path) };
     this.panes.update((panes) => panes.map((pane) => pane.id === right.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.activePaneId.set(right.id);
     this.rememberRecent(path);

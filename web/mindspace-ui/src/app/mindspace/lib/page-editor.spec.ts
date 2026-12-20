@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/core';
 import { frontmatterPrefix, pageExtensions, pageMarkdown, setPageContent } from './page-editor';
 import { sanitizeRichHtml, safeEditorUrl } from './rich-html';
-import { filterPageCommands, PAGE_COMMANDS, pageSlashAt } from './editor-commands';
+import { contextualPageCommands, filterPageCommands, PAGE_COMMANDS, pageSlashAt } from './editor-commands';
 let editor: Editor | undefined;
 afterEach(() => editor?.destroy());
 function open(source: string) {
@@ -23,6 +23,23 @@ describe('portable visual editor', () => {
     expect(saved).toContain('- [ ] task');
     setPageContent(e, saved);
     expect(pageMarkdown(e, frontmatterPrefix(saved))).toBe(saved);
+  });
+  it('never undoes the initial page load (G-06 operation-scoped undo)', () => {
+    const e = open('# Title\n\nHello page');
+    expect(e.can().undo()).toBe(false);
+    const end = e.state.doc.content.size - 1;
+    e.chain().setTextSelection(end).insertContent(' AUDITTEST').run();
+    expect(e.getText()).toContain('AUDITTEST');
+    expect(e.can().undo()).toBe(true);
+    e.commands.undo();
+    e.commands.undo();
+    e.commands.undo();
+    expect(e.getText()).toContain('Hello page');
+    expect(e.getText()).toContain('Title');
+    expect(e.can().undo()).toBe(false);
+    setPageContent(e, '# Reloaded\n\nFresh body');
+    expect(e.can().undo()).toBe(false);
+    expect(e.getText()).toContain('Fresh body');
   });
   it('preserves Obsidian references, embeds, math, diagrams, comments and footnotes', () => {
     const source =
@@ -107,6 +124,23 @@ describe('shared page commands', () => {
     expect(groups.indexOf('Text')).toBeLessThan(groups.indexOf('Mindspace'));
     expect(groups.indexOf('Mindspace')).toBeLessThan(groups.indexOf('Media'));
     expect(filterPageCommands('doesnotexist')).toEqual([]);
+  });
+  it('hides table and inline commands out of context, and Turn Into lists only conversions (B-05/B-06/B-07)', () => {
+    const top = contextualPageCommands('', { inTable: false, canUndo: true, canRedo: true }).map((c) => c.id);
+    expect(top).not.toContain('row-after');
+    expect(top).not.toContain('table-layout');
+    expect(top).not.toContain('bold');
+    expect(top).toContain('table');
+    expect(top).toContain('paragraph');
+    expect(contextualPageCommands('row', { inTable: false }).map((c) => c.id)).not.toContain('row-after');
+    expect(contextualPageCommands('row', { inTable: true }).map((c) => c.id)).toContain('row-after');
+    expect(contextualPageCommands('bold').map((c) => c.id)).toContain('bold');
+    expect(contextualPageCommands('undo', { canUndo: false }).map((c) => c.id)).not.toContain('undo');
+    const turn = contextualPageCommands('', { turnInto: true }).map((c) => c.id);
+    expect(turn).toEqual(expect.arrayContaining(['paragraph', 'h2', 'bullet', 'task', 'quote', 'divider']));
+    expect(turn).not.toContain('image');
+    expect(turn).not.toContain('table');
+    expect(turn).not.toContain('bold');
   });
   it('opens only at block start, not inside URLs or code', () => {
     expect(pageSlashAt('/')).toEqual({ query: '', offset: 0 });

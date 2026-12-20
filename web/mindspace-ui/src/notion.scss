@@ -80,6 +80,11 @@ summary:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* P-01: the page body is not a button — no whole-editor outline on focus. */
+.visual-document[tabindex]:focus-visible,
+.visual-document:focus {
+  outline: none;
+}
 .workspace {
   font-size: 14px;
 }
@@ -1142,3 +1147,127 @@ app-drawing-view .drawing-actions button {border:1px solid var(--line);border-ra
 .sidebar-rail { width:56px; flex:none; display:flex; flex-direction:column; align-items:center; gap:4px; background:var(--panel); border-right:1px solid var(--line); }
 .sidebar-rail button { width:44px; height:44px; display:grid; place-items:center; border:0; background:transparent; color:var(--muted); }
 .sidebar-rail button:hover { background:var(--hover); }
+
+/* Slice 4 (P-03 peek zones, button cells, multi-select chips, computed read-only):
+   scoped to the database view so component styles stay inside their budget. */
+app-database-view .database .cell-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+app-database-view .database .cell-button:hover:not(:disabled) {
+  background: var(--hover);
+}
+app-database-view .database .cell-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+app-database-view .database .readonly-hint {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+app-database-view .database .multi-select-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+app-database-view .database .multi-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+app-database-view .database .multi-chip input[type='checkbox'] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+}
+app-database-view .database .form-multi-select {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+}
+app-database-view .database .form-multi-select .form-multi-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+app-database-view .database .peek-header-props {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+app-database-view .database .peek-header-props.peek-layout-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+app-database-view .database .peek-header-props.peek-layout-list .record-property {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+app-database-view .database .peek-header-props.peek-layout-column {
+  flex-direction: column;
+}
+app-database-view .database .peek-sidebar-props {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+app-database-view .database .peek-sidebar-props > h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+app-database-view .database .peek-hidden-props {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+app-database-view .database .peek-hidden-props > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+app-database-view .database .peek-placement-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+app-database-view .database .peek-placement {
+  min-height: 32px;
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  app-database-view .database .peek-placement-label {
+    flex-wrap: wrap;
+  }
+}

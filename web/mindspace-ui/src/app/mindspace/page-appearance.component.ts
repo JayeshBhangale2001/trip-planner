@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { IconComponent } from './icon.component';
-import { parseFrontmatter, patchFrontmatterProperty } from './lib/frontmatter';
+import { parseFrontmatter, patchFrontmatterProperty, splitFrontmatter } from './lib/frontmatter';
 import { basename, isImagePath } from './lib/paths';
 import { displayPageName } from './lib/presentation';
 import { VaultService } from './vault.service';
@@ -32,7 +32,9 @@ import { VaultService } from './vault.service';
           <app-icon name="image" />{{ cover() ? 'Change cover' : 'Add icon or cover' }}
         </button>
       </div>
-      <p class="page-title">{{ pageTitle() }}</p>
+      @if (!duplicateTitle()) {
+        <p class="page-title">{{ pageTitle() }}</p>
+      }
       @if (editing()) {
         <form class="appearance-panel" aria-label="Page appearance" (submit)="save($event)">
           <label
@@ -90,6 +92,18 @@ export class PageAppearanceComponent {
   protected readonly emojis = ['📄', '🚀', '🌿', '📚', '💡', '🎯', '🗓️', '✍️', '🧭', '✨'];
   private readonly meta = computed(() => parseFrontmatter(this.vault.text(this.path())).data);
   protected readonly pageTitle = computed(() => displayPageName(basename(this.path())));
+  /**
+   * G-01: a page has exactly one title. Demo/imported pages carry their
+   * title as the body's first H1 (e.g. "# Welcome"); rendering the
+   * filename title above it duplicated the heading. When the body H1
+   * already is the displayed title, the body heading is the single
+   * title and this zone renders only icon/cover affordances.
+   */
+  protected readonly duplicateTitle = computed(() => {
+    const body = splitFrontmatter(this.vault.text(this.path())).body;
+    const heading = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(body)?.[1]?.trim();
+    return Boolean(heading) && heading === this.pageTitle();
+  });
   protected readonly icon = computed(() => String(this.meta()['icon'] ?? ''));
   protected readonly cover = computed(() => String(this.meta()['cover'] ?? ''));
   protected readonly images = computed(() => this.vault.filePaths().filter(isImagePath));

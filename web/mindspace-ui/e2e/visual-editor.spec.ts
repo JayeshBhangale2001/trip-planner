@@ -204,6 +204,127 @@ for (const mobile of [false, true]) {
     await page.getByRole('button', { name: 'Close editor dialog' }).click();
   });
 }
+test('slice2: undo never empties the loaded page (G-06)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await end(page);
+  await page.keyboard.type('AUDITTEST');
+  await expect(editor).toContainText('AUDITTEST');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  // The load itself is not an undoable edit: original content survives.
+  await expect(editor).toContainText('My page');
+  await expect(editor).toContainText('A paragraph with');
+  await expect(editor.locator('p').first()).not.toBeEmpty();
+});
+
+test('slice2: Enter splits paragraphs by context and empty bullets exit (B-01)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await end(page);
+  await page.keyboard.type('ParaEndTest');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('SecondPara');
+  await expect(editor.locator('p').filter({ hasText: 'ParaEndTest' })).toBeVisible();
+  await expect(editor.locator('p').filter({ hasText: 'SecondPara' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('- item one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('AfterList');
+  await expect(editor.locator('p').filter({ hasText: 'AfterList' })).toBeVisible();
+});
+
+test('slice2: Enter inside a code block inserts a newline (B-01 revised)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await end(page);
+  await command(page, 'code block', 'Code block');
+  await page.getByRole('textbox', { name: 'Code content' }).fill('line1');
+  await page.getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(editor.locator('pre').filter({ hasText: 'line1' })).toContainText('line1');
+  await editor.locator('pre').filter({ hasText: 'line1' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('line2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('line3');
+  await expect.poll(async () => (await editor.locator('pre').filter({ hasText: 'line1' }).textContent()) ?? '').toContain('line3');
+  const code = (await editor.locator('pre').filter({ hasText: 'line1' }).textContent()) ?? '';
+  expect(code).toContain('line2');
+  expect(code.split('\n').length).toBeGreaterThanOrEqual(3);
+});
+
+test('slice2: slash menu anchors at the caret and hides table commands outside tables (B-05)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await end(page);
+  await page.keyboard.type('/');
+  const menu = page.getByTestId('slash-menu');
+  await expect(menu).toBeVisible();
+  const slashBox = (await editor.locator('p').last().boundingBox())!;
+  const menuBox = (await menu.boundingBox())!;
+  // Anchored at the caret line, not at the page top over the breadcrumb/title.
+  expect(Math.abs(menuBox.y - slashBox.y)).toBeLessThan(600);
+  expect(Math.abs(menuBox.x - slashBox.x)).toBeLessThan(120);
+  await page.keyboard.type('row');
+  await expect(page.getByRole('option', { name: /Add row below/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('slice2: gutter inserts above and below by hover half, then opens slash (B-08)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  const target = editor.locator('p').filter({ hasText: 'A paragraph' }).first();
+  await target.hover({ position: { x: 5, y: 5 } });
+  const above = page.getByRole('button', { name: 'Insert block above', exact: true });
+  await expect(above).toBeVisible();
+  await above.click();
+  await expect(page.getByTestId('slash-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const box = (await target.boundingBox())!;
+  await target.hover({ position: { x: 5, y: Math.max(1, Math.floor(box.height * 0.75)) } });
+  const below = page.getByRole('button', { name: 'Insert block below', exact: true });
+  await expect(below).toBeVisible();
+  await below.click();
+  await expect(page.getByTestId('slash-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('slice2: Turn Into converts the caret block in place (B-07)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await end(page);
+  await page.keyboard.type('TurnMeText');
+  await page.keyboard.press('Home');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('End');
+  await page.keyboard.up('Shift');
+  await page.getByRole('button', { name: 'Turn into', exact: true }).click();
+  await expect(page.getByTestId('slash-menu')).toBeVisible();
+  await expect(page.getByRole('option', { name: /^Heading 2/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /^Image/ })).toHaveCount(0);
+  await page.getByRole('option', { name: /^Heading 2/ }).click();
+  await expect(editor.locator('h2')).toContainText('TurnMeText');
+});
+
+test('slice2: pages open editable and titles are not duplicated (G-01/G-02)', async ({ page }) => {
+  await setup(page, false);
+  // Other.md has "# Other" as its body H1: opening it (a fresh tab) must
+  // land in Visual mode with no second filename title above the H1.
+  await page.getByRole('treeitem', { name: 'Note Other.md', exact: true }).click();
+  await expect(page.getByTestId('visual-editor')).toContainText('Reference paragraph');
+  await expect(page.locator('app-page-appearance .page-title')).toHaveCount(0);
+});
+
+test('slice2: no whole-editor outline on focus (P-01)', async ({ page }) => {
+  await setup(page, false);
+  const editor = page.getByTestId('visual-editor');
+  await editor.focus();
+  await expect.poll(() => editor.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+});
 test('remote updates apply without an autosave echo', async ({ page }) => {
   const fixture = await setup(page, false);
   fixture.external('---\ntitle: External\n---\n# Remote update\n\nNew content from an assistant.');

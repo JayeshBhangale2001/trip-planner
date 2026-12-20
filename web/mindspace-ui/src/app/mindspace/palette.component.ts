@@ -1,7 +1,8 @@
 import { Component, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { canvasPlainText, parseCanvas } from './lib/canvas';
 import { previewText } from './lib/palette-preview';
-import { basename, stem } from './lib/paths';
+import { basename, dirname } from './lib/paths';
+import { displayPageName } from './lib/presentation';
 import { fuzzyMatch, searchDocuments } from './lib/search';
 import { VaultService } from './vault.service';
 
@@ -90,7 +91,7 @@ export class PaletteComponent {
       return fuzzyMatch(query, this.vault.filePaths().filter((path) => path.endsWith('.md') || path.endsWith('.canvas'))).map((hit) => ({
         id: hit.path,
         title: hit.label,
-        detail: hit.path,
+        detail: dirname(hit.path),
         shortcut: '',
         score: hit.score,
         group: '',
@@ -102,7 +103,7 @@ export class PaletteComponent {
     const matches = needle
       ? searchDocuments(docsOf(this.vault), query).slice(0, 8).map((hit) => ({
           id: `${hit.path}:${hit.line}`,
-          title: stem(hit.path),
+          title: displayPageName(hit.path),
           detail: hit.snippet,
           shortcut: '',
           score: hit.score,
@@ -115,8 +116,8 @@ export class PaletteComponent {
           .slice(0, 8)
           .map((path) => ({
             id: path,
-            title: stem(path),
-            detail: path,
+            title: displayPageName(path),
+            detail: dirname(path),
             shortcut: '',
             score: 1,
             group: 'Best matches',
@@ -143,7 +144,7 @@ export class PaletteComponent {
     if (!row || row.kind !== 'match' || !row.path) return null;
     const raw = this.vault.text(row.path) ?? '';
     const plain = row.path.endsWith('.canvas') ? safeCanvasText(raw) : raw;
-    return { title: stem(row.path) || basename(row.path), path: row.path, body: previewText(plain) };
+    return { title: displayPageName(row.path) || basename(row.path), path: dirname(row.path), body: previewText(plain) };
   });
 
   constructor() {

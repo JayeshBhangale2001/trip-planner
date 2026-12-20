@@ -98,7 +98,7 @@
           <app-icon [name]="commandIcon(id)" />
         </button>
       }
-      <button type="button" aria-label="Turn into" (click)="showInsert()">Turn into</button>
+      <button type="button" aria-label="Turn into" (click)="showTurnInto()">Turn into</button>
     </div>
   }
   @if (blockMenu()) {
@@ -122,7 +122,7 @@
           {{ action }}
         </button>
       }
-      <button type="button" (click)="showInsert(); blockMenu.set(false)">Turn into…</button>
+      <button type="button" (click)="showTurnInto(); blockMenu.set(false)">Turn into…</button>
     </div>
   }
   @if (gutter() && vault.writable()) {
@@ -130,7 +130,7 @@
       class="block-gutter"
       [style.top.px]="gutter()!.top"
     >
-      <button type="button" aria-label="Insert block below" (click)="gutterAction(true)">
+      <button type="button" [attr.aria-label]="gutter()!.below ? 'Insert block below' : 'Insert block above'" (click)="gutterAction(true)">
         <app-icon name="add" /></button
       ><button
         type="button"
@@ -171,7 +171,7 @@
       [class.opens-above]="menuAbove()"
     >
       <header>
-        <strong>Blocks</strong
+        <strong>{{ turnInto() ? 'Turn into' : 'Blocks' }}</strong
         ><button type="button" aria-label="Close commands" (click)="close()">×</button>
       </header>
       <input
