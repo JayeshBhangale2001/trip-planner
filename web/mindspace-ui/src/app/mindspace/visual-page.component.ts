@@ -27,11 +27,11 @@ import { Selection, TextSelection, type SelectionBookmark } from '@tiptap/pm/sta
 import { moveTableColumn, moveTableRow, selectedRect } from '@tiptap/pm/tables';
 import {
   PAGE_COMMANDS,
-  filterPageCommands,
+  contextualPageCommands,
   pageSlashAt,
   type PageCommand,
 } from './lib/editor-commands';
-import { frontmatterPrefix, pageExtensions, pageMarkdown, setPageContent } from './lib/page-editor';
+import { frontmatterPrefix, pageExtensions, pageMarkdown, resetEditorHistory, setPageContent } from './lib/page-editor';
 import {
   BACKGROUND_COLORS,
   FONT_SIZES,
@@ -143,7 +143,8 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected readonly sizes = FONT_SIZES;
   protected readonly commandIcon = commandIcon;
   protected readonly formatTools = signal(false);
-  protected readonly gutter = signal<{ top: number; pos: number } | null>(null);
+  protected readonly gutter = signal<{ top: number; pos: number; below: boolean } | null>(null);
+  protected readonly turnInto = signal(false);
   protected readonly toolbar = [
     'bold',
     'italic',
@@ -155,7 +156,15 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     'numbered',
     'task',
   ];
-  protected readonly results = computed(() => filterPageCommands(this.palette() ?? ''));
+  protected readonly results = computed(() => {
+    this.tick();
+    return contextualPageCommands(this.palette() ?? '', {
+      inTable: Boolean(this.engine?.isActive('table')),
+      canUndo: this.engine?.can().undo() ?? false,
+      canRedo: this.engine?.can().redo() ?? false,
+      turnInto: this.turnInto(),
+    });
+  });
   protected readonly items = computed(() => {
     const panel = this.panel();
     const query = this.pickerQuery().toLowerCase();
@@ -279,6 +288,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       editorProps: {
         attributes: {
           class: 'visual-document',
+          'data-mindspace-editor': 'true',
           role: 'textbox',
           'aria-label': 'Page content',
           'aria-multiline': 'true',
@@ -475,6 +485,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
         },
         { emitUpdate: false },
       );
+      resetEditorHistory(e);
     } finally {
       this.suppress = false;
     }
@@ -511,6 +522,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '\ufffc');
       const match = pageSlashAt(before, e.isActive('codeBlock') || e.isActive('code'));
       if (match) {
+        this.turnInto.set(false);
         this.positionMenu();
         this.palette.set(match.query);
         this.slashRange = { from: $from.start() + match.offset, to: $from.pos };
@@ -655,9 +667,19 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.menuLeft.set(Math.max(inset, Math.min(rect.left, window.innerWidth - 340 - inset)));
   }
   showInsert(): void {
+    this.turnInto.set(false);
     this.positionMenu();
     this.remember();
     this.slashRange = null;
+    this.palette.set('');
+    this.selected.set(0);
+  }
+  /** B-07: Turn Into sits at the caret block and lists only in-place conversions. */
+  showTurnInto(): void {
+    this.positionMenu();
+    this.remember();
+    this.slashRange = null;
+    this.turnInto.set(true);
     this.palette.set('');
     this.selected.set(0);
   }
@@ -671,6 +693,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     this.palette.set(null);
   }
   protected close(restoreFocus = true): void {
+    this.turnInto.set(false);
     this.panel.set(null);
     this.palette.set(null);
     this.blockMenu.set(false);
@@ -711,6 +734,7 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
   protected run(command: PageCommand): void {
     if (!this.available(command)) return;
     if (!this.bookmark) this.remember();
+    this.turnInto.set(false);
     this.palette.set(null);
     this.error.set('');
     const action = command.action ?? command.id;
@@ -864,7 +888,12 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
         resolved = this.engine!.state.doc.resolve(at);
       const pos = resolved.depth ? resolved.before(1) : at;
       const section = this.surface().nativeElement.closest('.page-editor')!.getBoundingClientRect();
-      this.gutter.set({ pos, top: block.getBoundingClientRect().top - section.top });
+      const rect = block.getBoundingClientRect();
+      this.gutter.set({
+        pos,
+        top: rect.top - section.top,
+        below: event.clientY >= rect.top + rect.height / 2,
+      });
     } catch {
       this.gutter.set(null);
     }
@@ -879,11 +908,11 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
     const node = e.state.doc.nodeAt(gutter.pos);
     if (!node) return;
     if (insert) {
-      const after = gutter.pos + node.nodeSize;
+      const at = gutter.below ? gutter.pos + node.nodeSize : gutter.pos;
       e.chain()
         .focus()
-        .insertContentAt(after, { type: 'paragraph' })
-        .setTextSelection(after + 1)
+        .insertContentAt(at, { type: 'paragraph' })
+        .setTextSelection(at + 1)
         .run();
       this.showInsert();
     } else {

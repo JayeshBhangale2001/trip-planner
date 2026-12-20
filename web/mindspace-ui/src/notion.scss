@@ -80,6 +80,11 @@ summary:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* P-01: the page body is not a button — no whole-editor outline on focus. */
+.visual-document[tabindex]:focus-visible,
+.visual-document:focus {
+  outline: none;
+}
 .workspace {
   font-size: 14px;
 }

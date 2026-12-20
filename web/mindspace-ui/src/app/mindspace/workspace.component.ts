@@ -1292,7 +1292,8 @@ export class WorkspaceComponent {
     }
     const paneId = this.activePaneId();
     this.lastFile.set(path);
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read', heading };
+    // G-02: pages open editable (Visual) by default; Read stays one click away and read-only vaults still open in Read.
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.vault.writable() ? 'live' : 'read', heading };
     this.panes.set(panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.remember();
     if (publish) this.publishUrl(path, heading);
@@ -1416,7 +1417,7 @@ export class WorkspaceComponent {
         tabs: pane.tabs.map((tab) => tab.id === existing.id && tab.kind === 'file' ? { ...tab, mode: tab.mode } : tab)
       } : pane));
     } else {
-      const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
+      const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.vault.writable() ? 'live' : 'read' };
       this.panes.update((panes) => panes.map((pane) => pane.id === other.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     }
     this.lastFile.set(path);
@@ -1465,7 +1466,7 @@ export class WorkspaceComponent {
     const adjacent = panes.find((pane) => pane.id !== graphPaneId);
     const pane = adjacent ?? { id: uid(), tabs: [], activeId: '' };
     const existing = newTab ? undefined : pane.tabs.find((tab) => tab.kind === 'file' && tab.path === path);
-    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: 'read' };
+    const tab: WorkspaceTab = existing ?? { id: uid(), kind: 'file', path, mode: this.vault.writable() ? 'live' : 'read' };
     const next = { ...pane, tabs: existing ? pane.tabs : [...pane.tabs, tab], activeId: tab.id };
     this.closeHoverPreview();
     this.rememberRecent(path);
@@ -1721,7 +1722,7 @@ export class WorkspaceComponent {
       this.remember();
       return;
     }
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: 'read' };
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.vault.writable() ? 'live' : 'read' };
     this.panes.update((panes) => panes.map((pane) => pane.id === right.id ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.activePaneId.set(right.id);
     this.rememberRecent(path);
