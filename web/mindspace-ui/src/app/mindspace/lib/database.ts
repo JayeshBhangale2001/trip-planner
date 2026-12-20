@@ -626,6 +626,11 @@ export function viewSummaries(
     return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
   });
 }
+/** Display label for a summary aggregate: rounded to at most 6 fractional digits so sums like 110.56479999999999 read as 110.5648; null (no numeric values) is an em dash. */
+export function formatSummaryValue(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+}
 /** Group subtotals run the shared summary engine over each caller-defined group of the visible rows, preserving first-seen key order. Count is the group's row count; numeric aggregates follow viewSummaries semantics (null when no numeric values remain in that group). */
 export function viewGroupSubtotals(
   view: DbView,

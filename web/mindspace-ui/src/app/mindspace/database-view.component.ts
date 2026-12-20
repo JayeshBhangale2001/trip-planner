@@ -31,6 +31,7 @@ import {
   FORMAT_TONES,
   formatRulesForCell,
   formatRulesForRow,
+  formatSummaryValue,
   isDatabasePath,
   newDatabase,
   newRow,
@@ -258,7 +259,7 @@ export class DatabaseViewComponent {
     return this.db()?.properties.find((p) => p.id === id)?.name ?? id;
   }
   protected summaryText(value: number | null): string {
-    return value === null ? '—' : formatFormula(value);
+    return formatSummaryValue(value);
   }
   protected propertySummary(p: DbProperty): string {
     const configured = this.summaries().filter((s) => s.property === p.id);
@@ -634,6 +635,17 @@ export class DatabaseViewComponent {
     return this.readonly() || !this.vault.writable() || this.saving() || this.retry() || this.bulkBusy();
   }
   private async change(edit: (db: Database) => void): Promise<void> {
+    // An edit made while a save is in flight queues behind that save instead
+    // of being silently dropped (which also reset e.g. a filter value input
+    // back to its last saved value). The edit callback runs against the
+    // latest state once the in-flight save settles.
+    while (this.saving()) {
+      try {
+        await this.pendingSave;
+      } catch {
+        return; // the in-flight save reports its own error; do not edit on top of it
+      }
+    }
     if (this.blocked() || !this.db()) return;
     try {
       const next = structuredClone(this.db()!);
@@ -863,7 +875,7 @@ export class DatabaseViewComponent {
   protected readonly gridRows = computed(() => this.rows().map(row => ({id:row.id,values:Object.fromEntries(this.properties().map(p=>[p.id,this.cell(row,p.id).value]))})));
   protected readonly tablePrefix = computed(() => {
     const layout = this.layout();
-    const base = layout.density === 'compact' ? 34 : layout.density === 'tall' ? 64 : 38;
+    const base = layout.density === 'tall' ? 64 : 34;
     return buildRowPrefix(this.rows().map((r) => layout.rowHeights?.[r.id] ?? base));
   });
   protected readonly tableWindowState = computed(() =>
@@ -1139,9 +1151,12 @@ export class DatabaseViewComponent {
     this.editView('filters', filters);
   }
   protected filter(index: number, key: string, event: Event): void {
-    const filters = structuredClone(this.view()!.filters);
-    Object.assign(filters[index]!, { [key]: this.text(event) });
-    this.editView('filters', filters);
+    const id = this.view()?.id,
+      value = this.text(event);
+    void this.change((db) => {
+      const v = db.views.find((x) => x.id === id);
+      if (v?.filters[index]) Object.assign(v.filters[index]!, { [key]: value });
+    });
   }
   protected removeFilter(index: number): void {
     this.editView(
@@ -1172,9 +1187,13 @@ export class DatabaseViewComponent {
     this.editView('filterGroups', groups);
   }
   protected groupFilter(groupIndex: number, index: number, key: string, event: Event): void {
-    const groups = structuredClone(this.view()!.filterGroups ?? []);
-    Object.assign(groups[groupIndex]!.filters[index]!, { [key]: this.text(event) });
-    this.editView('filterGroups', groups);
+    const id = this.view()?.id,
+      value = this.text(event);
+    void this.change((db) => {
+      const v = db.views.find((x) => x.id === id),
+        f = v?.filterGroups?.[groupIndex]?.filters[index];
+      if (f) Object.assign(f, { [key]: value });
+    });
   }
   protected removeGroupFilter(groupIndex: number, index: number): void {
     const groups = structuredClone(this.view()!.filterGroups ?? []);
@@ -1218,9 +1237,13 @@ export class DatabaseViewComponent {
     this.editView('formatRules', [...(this.view()?.formatRules ?? []), rule]);
   }
   protected formatRule(index: number, key: string, event: Event): void {
-    const rules = structuredClone(this.view()!.formatRules ?? []);
-    Object.assign(rules[index]!, { [key]: this.text(event) });
-    this.editView('formatRules', rules);
+    const id = this.view()?.id,
+      value = this.text(event);
+    void this.change((db) => {
+      const v = db.views.find((x) => x.id === id),
+        r = v?.formatRules?.[index];
+      if (r) Object.assign(r, { [key]: value });
+    });
   }
   protected formatRuleBold(index: number, event: Event): void {
     const rules = structuredClone(this.view()!.formatRules ?? []);
@@ -1391,7 +1414,7 @@ export class DatabaseViewComponent {
       .map((r) => this.cell(r, p.id).value)
       .filter((v) => typeof v === 'number') as number[];
     return values.length
-      ? `Σ ${formatFormula(values.reduce((a, b) => a + b, 0))}`
+      ? `Σ ${this.summaryText(values.reduce((a, b) => a + b, 0))}`
       : `${this.rows().filter((r) => this.display(r, p)).length} filled`;
   }
   protected exportCsv(): void {

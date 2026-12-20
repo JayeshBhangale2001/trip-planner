@@ -8096,6 +8096,7 @@ exports.formatRulesForCell = formatRulesForCell;
 exports.formatRulesForRow = formatRulesForRow;
 exports.resolveFormat = resolveFormat;
 exports.viewSummaries = viewSummaries;
+exports.formatSummaryValue = formatSummaryValue;
 exports.viewGroupSubtotals = viewGroupSubtotals;
 exports.visibleRows = visibleRows;
 exports.validateCellValue = validateCellValue;
@@ -8511,6 +8512,12 @@ function viewSummaries(view, rows, cell) {
                         : Math.max(...nums);
         return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
     });
+}
+/** Display label for a summary aggregate: rounded to at most 6 fractional digits so sums like 110.56479999999999 read as 110.5648; null (no numeric values) is an em dash. */
+function formatSummaryValue(value) {
+    if (value === null || !Number.isFinite(value))
+        return '—';
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
 }
 /** Group subtotals run the shared summary engine over each caller-defined group of the visible rows, preserving first-seen key order. Count is the group's row count; numeric aggregates follow viewSummaries semantics (null when no numeric values remain in that group). */
 function viewGroupSubtotals(view, rows, cell, keyOf) {
