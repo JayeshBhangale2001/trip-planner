@@ -696,3 +696,61 @@ test('explicit layout scope, reusable template, linked detail panel and keyboard
   await expect.poll(personalWidths).not.toContain(196);
   await expect.poll(columnWidth).toBe('196px');
 });
+
+test('slice4: peek placement zones, multi-select chips, computed read-only, number format and form multi-select', async ({ page }) => {
+  const f = await setup(page, false);
+  const db = f.db;
+  db.properties.find((p) => p.id === 'price')!.numberFormat = 'dollar';
+  db.properties.push(
+    { id: 'tags', name: 'Tags', type: 'multi-select', options: ['Alpha', 'Beta'] },
+    { id: 'notes', name: 'Notes', type: 'text', placement: 'sidebar' },
+    { id: 'secret', name: 'Secret', type: 'text', placement: 'hidden' },
+  );
+  const row = db.rows[0]!;
+  row.values['tags'] = ['Alpha'];
+  row.values['notes'] = 'sidebar-note';
+  row.values['secret'] = 'hidden-note';
+  f.vaults.get('Mindspace')!.set('Trips.database.json', serializeDatabase(db));
+  const storedDb = () => JSON.parse(f.vaults.get('Mindspace')!.get('Trips.database.json')!) as Database;
+  await openDb(page, false);
+  // Number format is display-only: the grid shows the formatted dollar value.
+  await expect(page.getByTestId('database-view').locator('tbody')).toContainText('$25');
+  await page.getByRole('button', { name: 'Open record Himachal' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit record' });
+  await expect(dialog).toBeVisible();
+  // P-03 zones: sidebar property in its section, hidden property under Show more.
+  await expect(dialog.locator('.peek-sidebar-props')).toContainText('Sidebar');
+  await expect(dialog.locator('.peek-sidebar-props').getByLabel('Notes', { exact: true })).toHaveValue('sidebar-note');
+  await dialog.locator('.peek-hidden-props').evaluate((el) => {
+    (el as HTMLDetailsElement).open = true;
+  });
+  await expect(dialog.locator('.peek-hidden-props').getByLabel('Secret', { exact: true })).toHaveValue('hidden-note');
+  // Computed formula output is read-only in the peek.
+  await expect(dialog.locator('[aria-label="Total (calculated, read-only)"]')).toBeVisible();
+  await expect(dialog.locator('.readonly-hint').first()).toContainText('Read-only');
+  // Multi-select renders as chips; checking Beta persists to the stored row.
+  await dialog.locator('.multi-chip', { hasText: 'Beta' }).locator('input[type="checkbox"]').check();
+  await saved(page);
+  await expect.poll(() => storedDb().rows[0]!.values['tags']).toContain('Beta');
+  // Per-record placement override moves Notes from Sidebar to the hidden zone.
+  await dialog.getByLabel('Placement for Notes', { exact: true }).selectOption('hidden');
+  await saved(page);
+  await expect.poll(() => storedDb().rows[0]!.placements?.['notes']).toBe('hidden');
+  await dialog.locator('.peek-hidden-props').evaluate((el) => {
+    (el as HTMLDetailsElement).open = true;
+  });
+  await expect(dialog.locator('.peek-hidden-props').getByLabel('Notes', { exact: true })).toHaveValue('sidebar-note');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  // Form view: multi-select renders as checkboxes and creates a record with the selection.
+  await page.getByLabel('Add view', { exact: true }).selectOption('form');
+  await saved(page);
+  await page.getByRole('button', { name: 'Form', exact: true }).click();
+  await expect(page.locator('.form-multi-select')).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).fill('Formrow');
+  await page.locator('.form-multi-select .form-multi-option', { hasText: 'Beta' }).locator('input[type="checkbox"]').check();
+  await page.getByRole('button', { name: 'Create record', exact: true }).click();
+  await saved(page);
+  await expect.poll(() => storedDb().rows.length).toBe(2);
+  expect(storedDb().rows[1]!.values['tags']).toContain('Beta');
+});

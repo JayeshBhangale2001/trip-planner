@@ -95,10 +95,115 @@ export function propertyIcon(type: string): string {
         created: 'clock',
         updated: 'clock',
         id: 'hash',
+        document: 'file-text',
+        button: 'workflow',
       } as Record<string, string>
     )[type] ?? 'type'
   );
 }
+/** Human (Notion) labels for stored view-type keys. Stored keys never change; UI never shows raw slugs. */
+export function viewLabel(type: string): string {
+  return (
+    (
+      {
+        table: 'Table',
+        board: 'Board',
+        list: 'List',
+        gallery: 'Gallery',
+        calendar: 'Calendar',
+        timeline: 'Timeline',
+        chart: 'Chart',
+        form: 'Form',
+        map: 'Map',
+        dashboard: 'Dashboard',
+      } as Record<string, string>
+    )[type] ?? type
+  );
+}
+/** Human (Notion) labels for stored property-type keys. */
+export function propertyLabel(type: string): string {
+  return (
+    (
+      {
+        document: 'Connected page',
+        button: 'Button',
+        title: 'Title',
+        text: 'Text',
+        number: 'Number',
+        select: 'Select',
+        'multi-select': 'Multi-select',
+        status: 'Status',
+        date: 'Date',
+        checkbox: 'Checkbox',
+        url: 'URL',
+        email: 'Email',
+        phone: 'Phone number',
+        files: 'Files & media',
+        relation: 'Relation',
+        rollup: 'Rollup',
+        formula: 'Formula',
+        created: 'Created time',
+        updated: 'Last edited time',
+        id: 'Unique ID',
+      } as Record<string, string>
+    )[type] ?? type
+  );
+}
+/** One-line picker descriptions (M-01); shown under the Type select in the property editor. */
+export function propertyDescription(type: string): string {
+  return (
+    (
+      {
+        document: 'Each record holds an editable connected page.',
+        button: 'Runs a configured page action for the record.',
+        title: 'The record name; also its page title.',
+        text: 'Free text, short or long.',
+        number: 'A number with a display format (stored value is unchanged).',
+        select: 'Choose one option from a list.',
+        'multi-select': 'Choose several options from a list.',
+        status: 'A status in To-do, In Progress or Complete.',
+        date: 'A date or date range.',
+        checkbox: 'True or false.',
+        url: 'A web link, opened in a new tab.',
+        email: 'An email address.',
+        phone: 'A phone number.',
+        files: 'Attached files or media links.',
+        relation: 'Link records from another database.',
+        rollup: 'Read-only calculation over linked records.',
+        formula: 'Read-only calculated value.',
+        created: 'When the record was created. Read-only.',
+        updated: 'When the record was last edited. Read-only.',
+        id: 'A unique sequential ID per record. Read-only.',
+      } as Record<string, string>
+    )[type] ?? ''
+  );
+}
+/** Human labels for the number display-format slugs (stored values are full precision). */
+export function numberFormatLabel(format: string): string {
+  return (
+    (
+      {
+        number: 'Number',
+        number_with_commas: 'Number with commas',
+        percent: 'Percent',
+        dollar: 'Dollar ($)',
+        australian_dollar: 'Australian dollar',
+        canadian_dollar: 'Canadian dollar',
+        singapore_dollar: 'Singapore dollar',
+        euro: 'Euro (€)',
+        pound: 'Pound (£)',
+        yen: 'Yen (¥)',
+        rupee: 'Rupee (₹)',
+        pakistani_rupee: 'Pakistani rupee',
+        won: 'Won (₩)',
+        yuan: 'Yuan (¥)',
+        ruble: 'Ruble (₽)',
+        bitcoin: 'Bitcoin (₿)',
+      } as Record<string, string>
+    )[format] ?? format.replaceAll('_', ' ')
+  );
+}
+
 export function statusTone(value: string): string {
   return /^(done|complete[d]?|finished|approved)$/i.test(value)
     ? 'green'

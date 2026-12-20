@@ -21,6 +21,33 @@ export type PropertyType =
   | 'updated'
   | 'id';
 export type ViewType = 'table' | 'board' | 'list' | 'gallery' | 'calendar' | 'timeline' | 'chart' | 'form';
+export type DbButtonActionType = 'edit-property' | 'add-page-to' | 'edit-pages-in' | 'show-confirmation' | 'open-page-url' | 'define-variables' | 'send-notification' | 'send-mail' | 'send-webhook' | 'send-slack-notification';
+export interface DbButtonAction {
+  type: DbButtonActionType;
+  /** edit-property / edit-pages-in: target property name + value (@Property mentions and define-variables names resolve at run time). */
+  property?: string;
+  value?: string;
+  /** add-page-to / edit-pages-in: target database path in this vault. */
+  database?: string;
+  /** show-confirmation text; open-page-url target (page path or https URL). */
+  text?: string;
+  /** define-variables: name=value pairs (one per line in the editor, stored as an object). */
+  variables?: Record<string, string>;
+}
+export const BUTTON_ACTIONS_PHASE1: DbButtonActionType[] = ['edit-property', 'add-page-to', 'edit-pages-in', 'show-confirmation', 'open-page-url', 'define-variables'];
+export const BUTTON_ACTIONS_PHASE2: DbButtonActionType[] = ['send-notification', 'send-mail', 'send-webhook', 'send-slack-notification'];
+export const BUTTON_ACTION_LABELS: Record<DbButtonActionType, string> = {
+  'edit-property': 'Edit property',
+  'add-page-to': 'Add page to',
+  'edit-pages-in': 'Edit pages in',
+  'show-confirmation': 'Show confirmation',
+  'open-page-url': 'Open page or URL',
+  'define-variables': 'Define variables',
+  'send-notification': 'Send notification to',
+  'send-mail': 'Send mail to',
+  'send-webhook': 'Send webhook',
+  'send-slack-notification': 'Send Slack notification to',
+};
 export interface DbProperty {
   action?: {page:string;id:string;label?:string};
   id: string;
@@ -35,11 +62,26 @@ export interface DbProperty {
   database?: string;
   relation?: string;
   target?: string;
-  aggregate?: 'count' | 'sum' | 'average' | 'min' | 'max' | 'show';
+  aggregate?: 'count' | 'count-values' | 'sum' | 'average' | 'median' | 'min' | 'max' | 'range' | 'earliest' | 'latest' | 'checked' | 'unchecked' | 'percent-checked' | 'percent-unchecked' | 'show';
+  /** Number display format slug (see NUMBER_FORMATS); display only, stored value keeps full precision. */
+  numberFormat?: string;
+  /** Peek-header placement (P-03): inline header (default), right sidebar panel, or under Show more. */
+  placement?: 'header' | 'sidebar' | 'hidden';
+  /** Date display tokens (verify-live A1913343 §1); schema-side display config only, stored value unchanged. Date types only. */
+  dateFormat?: string;
+  timeFormat?: 'hidden' | 'h:mm A' | 'H:mm';
+  includeTime?: boolean;
+  /** IANA time zone for display; unset = device local zone. */
+  timeZone?: string;
+  /** Ordered vault-local button actions (verify-live §3 Phase 1). Legacy single `action` (page action) still supported when unset. */
+  actions?: DbButtonAction[];
 }
+export type PeekPlacement = 'header' | 'sidebar' | 'hidden';
 export interface DbRow {
   id: string;
   values: Record<string, FormulaValue>;
+  /** Per-record peek placement overrides (P-03, Notion-first): win over view and schema placement. */
+  placements?: Record<string, PeekPlacement>;
   page?: string;
   templateBody?: string;
   created: string;
@@ -47,7 +89,7 @@ export interface DbRow {
 }
 export interface DbFilter {
   property: string;
-  operator: 'contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
+  operator: 'contains' | 'not-contains' | 'equals' | 'not-equals' | 'gt' | 'lt' | 'empty' | 'not-empty';
   value: string;
 }
 export interface DbFilterGroup {
@@ -69,7 +111,7 @@ export interface DbResolvedFormat {
   tone: DbFormatTone;
   bold: boolean;
 }
-export type DbSummaryAggregate = 'count' | 'sum' | 'average' | 'min' | 'max';
+export type DbSummaryAggregate = 'count' | 'count-values' | 'count-unique' | 'percent-empty' | 'percent-not-empty' | 'sum' | 'average' | 'median' | 'min' | 'max' | 'range' | 'earliest' | 'latest';
 export interface DbSummary {
   id: string;
   property: string;
@@ -79,7 +121,7 @@ export interface DbSummaryResult {
   id: string;
   property: string;
   aggregate: DbSummaryAggregate;
-  value: number | null;
+  value: number | string | null;
   values: number;
 }
 export interface DbGroupSubtotals {
@@ -114,6 +156,16 @@ export interface DbView {
   summaries?: DbSummary[];
   groupSubtotals?: DbSummary[];
   filterGroups?: DbFilterGroup[];
+  /** G-03 peek mode for records opened from this view; unset defaults by view type. */
+  peekMode?: 'side' | 'center' | 'full';
+  /** Per-view peek placement overrides (P-03): between per-record and schema placement. */
+  peekPlacements?: Record<string, PeekPlacement>;
+  /** Header property layout in the peek (P-03 / Anytype 0.47 third layout): line (default), list, or column. */
+  peekHeaderLayout?: 'line' | 'list' | 'column';
+  /** Board/grouping: hide groups with no records (Views API `hide_empty_groups`). Unset = show (no-value default unresolved live). */
+  hideEmptyGroups?: boolean;
+  /** Board/grouping: per-group sort (Views API group sort). Unset/manual = property option order, then first-seen. */
+  groupSort?: 'manual' | 'ascending' | 'descending';
 }
 export type DbLayoutScope = 'local' | 'shared';
 /** Explicit layout scope: a stored device choice wins; an existing personal override implies local, otherwise shared. */
@@ -175,7 +227,125 @@ export const VIEW_TYPES: ViewType[] = [
   'form',
 ];
 export const FORMAT_TONES: DbFormatTone[] = ['gray', 'blue', 'green', 'red'];
-export const SUMMARY_AGGREGATES: DbSummaryAggregate[] = ['count', 'sum', 'average', 'min', 'max'];
+export const SUMMARY_AGGREGATES: DbSummaryAggregate[] = ['count', 'count-values', 'count-unique', 'percent-empty', 'percent-not-empty', 'sum', 'average', 'median', 'min', 'max', 'range', 'earliest', 'latest'];
+export const SUMMARY_AGGREGATE_LABELS: Record<DbSummaryAggregate, string> = {
+  count: 'Count all',
+  'count-values': 'Count values',
+  'count-unique': 'Count unique',
+  'percent-empty': 'Percent empty',
+  'percent-not-empty': 'Percent not empty',
+  sum: 'Sum',
+  average: 'Average',
+  median: 'Median',
+  min: 'Min',
+  max: 'Max',
+  range: 'Range',
+  earliest: 'Earliest date',
+  latest: 'Latest date',
+};
+/** Exact Notion number display formats (spec §4 #3). Display only; the stored number is untouched. */
+export const NUMBER_FORMATS: string[] = ['number','number_with_commas','percent','dollar','australian_dollar','canadian_dollar','singapore_dollar','euro','pound','yen','ruble','rupee','won','yuan','real','lira','rupiah','franc','hong_kong_dollar','new_zealand_dollar','krona','norwegian_krone','mexican_peso','rand','new_taiwan_dollar','danish_krone','zloty','baht','forint','koruna','shekel','chilean_peso','philippine_peso','dirham','colombian_peso','riyal','ringgit','leu','argentine_peso','uruguayan_peso','peruvian_sol','vietnamese_dong','pakistani_rupee','nigerian_naira','bitcoin'];
+const NUMBER_FORMAT_CURRENCY: Record<string, string> = { dollar: 'USD', australian_dollar: 'AUD', canadian_dollar: 'CAD', singapore_dollar: 'SGD', euro: 'EUR', pound: 'GBP', yen: 'JPY', ruble: 'RUB', rupee: 'INR', won: 'KRW', yuan: 'CNY', real: 'BRL', lira: 'TRY', rupiah: 'IDR', franc: 'CHF', hong_kong_dollar: 'HKD', new_zealand_dollar: 'NZD', krona: 'SEK', norwegian_krone: 'NOK', mexican_peso: 'MXN', rand: 'ZAR', new_taiwan_dollar: 'TWD', danish_krone: 'DKK', zloty: 'PLN', baht: 'THB', forint: 'HUF', koruna: 'CZK', shekel: 'ILS', chilean_peso: 'CLP', philippine_peso: 'PHP', dirham: 'AED', colombian_peso: 'COP', riyal: 'SAR', ringgit: 'MYR', leu: 'RON', argentine_peso: 'ARS', uruguayan_peso: 'UYU', peruvian_sol: 'PEN', vietnamese_dong: 'VND', pakistani_rupee: 'PKR', nigerian_naira: 'NGN' };
+/** Display-format a number cell. Percent takes a fraction (0.25 -> 25%); currencies group via Intl; the underlying value is never rounded here. */
+export function formatNumberValue(value: number, format?: string): string {
+  if (!Number.isFinite(value)) return '';
+  if (format === 'percent')
+    return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(value);
+  if (format === 'bitcoin')
+    return '\u20bf' + new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+  const currency = format ? NUMBER_FORMAT_CURRENCY[format] : undefined;
+  if (currency) {
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
+    } catch { /* fall through to grouped number */ }
+  }
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+}
+export const FILTER_OPERATORS: DbFilter['operator'][] = ['contains', 'not-contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
+export const FILTER_OPERATOR_LABELS: Record<DbFilter['operator'], string> = {
+  contains: 'Contains',
+  'not-contains': 'Does not contain',
+  equals: 'Is',
+  'not-equals': 'Is not',
+  gt: 'Is greater than / after',
+  lt: 'Is less than / before',
+  empty: 'Is empty',
+  'not-empty': 'Is not empty',
+};
+/** Per-type filter operator sets (spec §4): Empty/NotEmpty everywhere; comparisons only where they make sense. */
+export function operatorsForProperty(p: DbProperty): DbFilter['operator'][] {
+  const emptyOps: DbFilter['operator'][] = ['empty', 'not-empty'];
+  switch (p.type) {
+    case 'number': case 'id': return ['equals', 'not-equals', 'gt', 'lt', ...emptyOps];
+    case 'checkbox': return ['equals', 'not-equals', ...emptyOps];
+    case 'date': case 'created': case 'updated': return ['equals', 'not-equals', 'gt', 'lt', ...emptyOps];
+    case 'select': case 'status': return ['equals', 'not-equals', 'contains', ...emptyOps];
+    case 'multi-select': case 'relation': case 'files': return ['contains', 'not-contains', ...emptyOps];
+    case 'button': return ['empty', 'not-empty'];
+    case 'formula': case 'rollup': return [...FILTER_OPERATORS];
+    default: return ['contains', 'not-contains', 'equals', 'not-equals', ...emptyOps];
+  }
+}
+/** G-03 default peek mode: center for gallery/calendar, side otherwise; a view setting always wins. */
+export function effectivePeekMode(view: DbView): 'side' | 'center' | 'full' {
+  return view.peekMode ?? (view.type === 'gallery' || view.type === 'calendar' ? 'center' : 'side');
+}
+/** Exact Date display tokens (verify-live A1913343 §1): six date formats; time format is a separate axis. */
+export const DATE_FORMATS: string[] = ['relative', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY/MM/DD', 'll', 'MMM d'];
+export const TIME_FORMATS: Array<'hidden' | 'h:mm A' | 'H:mm'> = ['hidden', 'h:mm A', 'H:mm'];
+export const isValidTimeZone = (zone: string): boolean => { try { new Intl.DateTimeFormat(undefined, { timeZone: zone }); return true; } catch { return false; } };
+/** Effective peek placement for a property: per-record override, then per-view override, then schema placement, then header. */
+export function effectivePlacement(row: DbRow | undefined, view: DbView | undefined, p: DbProperty): PeekPlacement {
+  return row?.placements?.[p.id] ?? view?.peekPlacements?.[p.id] ?? p.placement ?? 'header';
+}
+export interface DateDisplayOptions { dateFormat?: string; timeFormat?: 'hidden' | 'h:mm A' | 'H:mm'; includeTime?: boolean; timeZone?: string; }
+/**
+ * Display-format an ISO date/datetime string. Display only — never mutates the stored value.
+ * Relative renders Today/Yesterday/Tomorrow (and nearby day counts), falling back to the long form.
+ * Time is appended only when includeTime is set and timeFormat is not 'hidden'.
+ */
+export function formatDateValue(value: string, opts: DateDisplayOptions = {}): string {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return value;
+  const date = new Date(ms);
+  const zone = opts.timeZone && isValidTimeZone(opts.timeZone) ? opts.timeZone : undefined;
+  const parts = (options: Intl.DateTimeFormatOptions) => {
+    const out: Record<string, string> = {};
+    for (const part of new Intl.DateTimeFormat(undefined, { ...options, ...(zone ? { timeZone: zone } : {}) }).formatToParts(date)) out[part.type] = part.value;
+    return out;
+  };
+  const ymd = parts({ year: 'numeric', month: '2-digit', day: '2-digit' });
+  const longForm = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...(zone ? { timeZone: zone } : {}) }).format(date);
+  let text: string;
+  switch (opts.dateFormat) {
+    case 'MM/DD/YYYY': text = `${ymd['month']}/${ymd['day']}/${ymd['year']}`; break;
+    case 'DD/MM/YYYY': text = `${ymd['day']}/${ymd['month']}/${ymd['year']}`; break;
+    case 'YYYY/MM/DD': text = `${ymd['year']}/${ymd['month']}/${ymd['day']}`; break;
+    case 'MMM d': text = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', ...(zone ? { timeZone: zone } : {}) }).format(date); break;
+    case 'relative': {
+      const startOf = (d: Date) => { const x = zone ? new Date(d.toLocaleString(undefined, { timeZone: zone })) : new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+      const diff = Math.round((startOf(date) - startOf(new Date())) / 86400000);
+      text = diff === 0 ? 'Today' : diff === -1 ? 'Yesterday' : diff === 1 ? 'Tomorrow' : diff > 1 && diff <= 7 ? `in ${diff} days` : diff < 0 && diff >= -7 ? `${-diff} days ago` : longForm;
+      break;
+    }
+    case 'll': default: text = longForm; break;
+  }
+  if (opts.includeTime && opts.timeFormat !== 'hidden') {
+    const time = opts.timeFormat === 'H:mm'
+      ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(zone ? { timeZone: zone } : {}) }).format(date)
+      : new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: true, ...(zone ? { timeZone: zone } : {}) }).format(date);
+    text = `${text}, ${time}`;
+  }
+  return text;
+}
+/** Multi-value grouping keys (verify-live §2): a row explodes once per selected value; empty/no-value rows keep the single '' key. */
+export function groupKeysForValue(value: FormulaValue): string[] {
+  if (Array.isArray(value)) {
+    const keys = value.map((v) => (v === null || v === undefined ? '' : Array.isArray(v) ? v.map((x) => formatFormula(x)).join(', ') : String(v)));
+    return keys.length ? keys : [''];
+  }
+  return [formatFormula(value)];
+}
 export const uid = () => crypto.randomUUID();
 export const isDatabasePath = (path: string) => path.toLowerCase().endsWith('.database.json');
 export function newView(type: ViewType = 'table'): DbView {
@@ -255,6 +425,28 @@ export function parseDatabase(source: string): Database {
   if (
     db.properties.some(
       (p) =>
+        (p.dateFormat !== undefined &&
+          (!['date', 'created', 'updated'].includes(p.type) || !DATE_FORMATS.includes(p.dateFormat))) ||
+        (p.timeFormat !== undefined &&
+          (!['date', 'created', 'updated'].includes(p.type) || !TIME_FORMATS.includes(p.timeFormat))) ||
+        (p.includeTime !== undefined &&
+          (!['date', 'created', 'updated'].includes(p.type) || typeof p.includeTime !== 'boolean')) ||
+        (p.timeZone !== undefined &&
+          (!['date', 'created', 'updated'].includes(p.type) || typeof p.timeZone !== 'string' || !isValidTimeZone(p.timeZone))) ||
+        (p.actions !== undefined &&
+          (p.type !== 'button' || !Array.isArray(p.actions) || p.actions.length > 20 ||
+            p.actions.some((a) => !a || typeof a !== 'object' || !BUTTON_ACTIONS_PHASE1.concat(BUTTON_ACTIONS_PHASE2).includes(a.type) ||
+              (['property', 'value', 'database', 'text'] as const).some((k) => a[k] !== undefined && typeof a[k] !== 'string') ||
+              (a.variables !== undefined && (!a.variables || typeof a.variables !== 'object' || Array.isArray(a.variables) || Object.values(a.variables).some((v) => typeof v !== 'string')))))) ||
+        (p.placement !== undefined && !['header', 'sidebar', 'hidden'].includes(p.placement)) ||
+        (p.numberFormat !== undefined &&
+          (p.type !== 'number' || !NUMBER_FORMATS.includes(p.numberFormat))),
+    )
+  )
+    throw Error('Invalid property placement or number format.');
+  if (
+    db.properties.some(
+      (p) =>
         (p.required !== undefined &&
           (typeof p.required !== 'boolean' ||
             ['formula', 'rollup', 'created', 'updated', 'id', 'document', 'button'].includes(p.type))) ||
@@ -288,7 +480,10 @@ export function parseDatabase(source: string): Database {
         !Object.values(r.values).every((v) => value(v)) ||
         typeof r.created !== 'string' ||
         typeof r.updated !== 'string' ||
-        (r.page !== undefined && !safeVaultPath(r.page)),
+        (r.page !== undefined && !safeVaultPath(r.page)) ||
+        (r.placements !== undefined &&
+          (!r.placements || typeof r.placements !== 'object' || Array.isArray(r.placements) ||
+            Object.values(r.placements).some((v) => !['header', 'sidebar', 'hidden'].includes(v as string)))),
     )
   )
     throw Error('Invalid row data.');
@@ -329,12 +524,19 @@ export function parseDatabase(source: string): Database {
         return ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length);
       })) throw Error('Invalid table layout. Widths must be 100–600 px and row heights 32–1200 px.');
   }
-  const operators = ['contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
+  const operators: string[] = FILTER_OPERATORS;
   if (
     db.views.some(
       (v) =>
         typeof v.name !== 'string' ||
         !VIEW_TYPES.includes(v.type) ||
+        (v.peekMode !== undefined && !['side', 'center', 'full'].includes(v.peekMode)) ||
+        (v.peekHeaderLayout !== undefined && !['line', 'list', 'column'].includes(v.peekHeaderLayout)) ||
+        (v.hideEmptyGroups !== undefined && typeof v.hideEmptyGroups !== 'boolean') ||
+        (v.groupSort !== undefined && !['manual', 'ascending', 'descending'].includes(v.groupSort)) ||
+        (v.peekPlacements !== undefined &&
+          (!v.peekPlacements || typeof v.peekPlacements !== 'object' || Array.isArray(v.peekPlacements) ||
+            Object.values(v.peekPlacements).some((x) => !['header', 'sidebar', 'hidden'].includes(x as string)))) ||
         !['and', 'or'].includes(v.filterMode) ||
         !Array.isArray(v.filters) ||
         !Array.isArray(v.sorts) ||
@@ -530,24 +732,31 @@ export function databaseEvaluator(lookup: (path: string) => Database | null, now
             if (c.error) throw Error(c.error);
             return c.value;
           });
-          if (p.aggregate === 'show') value = values;
-          else {
-            const numbers = values.filter((v) => typeof v === 'number') as number[];
-            value =
-              p.aggregate === 'min'
-                ? numbers.length
-                  ? Math.min(...numbers)
-                  : null
-                : p.aggregate === 'max'
-                  ? numbers.length
-                    ? Math.max(...numbers)
-                    : null
-                  : p.aggregate === 'average'
-                    ? numbers.length
-                      ? numbers.reduce((a, b) => a + b, 0) / numbers.length
-                      : null
-                    : numbers.reduce((a, b) => a + b, 0);
-          }
+          const numbers = values.filter((v) => typeof v === 'number' && Number.isFinite(v)) as number[];
+          const present = values.filter((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
+          const sortedNums = [...numbers].sort((a, b) => a - b);
+          const median = !numbers.length ? null : sortedNums.length % 2 ? sortedNums[(sortedNums.length - 1) / 2]! : (sortedNums[sortedNums.length / 2 - 1]! + sortedNums[sortedNums.length / 2]!) / 2;
+          const earliestLatest = (pickMin: boolean) => {
+            if (present.length && present.every((v) => typeof v === 'number'))
+              return pickMin ? Math.min(...numbers) : Math.max(...numbers);
+            const times = present.map((v) => Date.parse(String(v))).filter(Number.isFinite);
+            return times.length ? new Date(pickMin ? Math.min(...times) : Math.max(...times)).toISOString().slice(0, 10) : null;
+          };
+          value =
+            p.aggregate === 'show' ? values
+            : p.aggregate === 'count-values' ? present.length
+            : p.aggregate === 'checked' ? values.filter((v) => v === true).length
+            : p.aggregate === 'unchecked' ? values.filter((v) => v === false).length
+            : p.aggregate === 'percent-checked' ? values.length ? (100 * values.filter((v) => v === true).length) / values.length : null
+            : p.aggregate === 'percent-unchecked' ? values.length ? (100 * values.filter((v) => v === false).length) / values.length : null
+            : p.aggregate === 'median' ? median
+            : p.aggregate === 'range' ? numbers.length ? Math.max(...numbers) - Math.min(...numbers) : null
+            : p.aggregate === 'earliest' ? earliestLatest(true)
+            : p.aggregate === 'latest' ? earliestLatest(false)
+            : p.aggregate === 'min' ? numbers.length ? Math.min(...numbers) : null
+            : p.aggregate === 'max' ? numbers.length ? Math.max(...numbers) : null
+            : p.aggregate === 'average' ? numbers.length ? numbers.reduce((a, b) => a + b, 0) / numbers.length : null
+            : numbers.reduce((a, b) => a + b, 0);
         }
       } else value = row.values[p.id] ?? null;
       result = { value };
@@ -567,6 +776,8 @@ export function cellMatches(cell: Cell, operator: DbFilter['operator'], value: s
   switch (operator) {
     case 'contains':
       return s.toLowerCase().includes(v.toLowerCase());
+    case 'not-contains':
+      return !s.toLowerCase().includes(v.toLowerCase());
     case 'equals':
       return s === v;
     case 'not-equals':
@@ -606,29 +817,50 @@ export function viewSummaries(
   rows: DbRow[],
   cell: (row: DbRow, id: string) => Cell,
 ): DbSummaryResult[] {
+  const isEmptyValue = (v: FormulaValue) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
   return (view.summaries ?? []).map((s) => {
-    if (s.aggregate === 'count')
-      return { id: s.id, property: s.property, aggregate: s.aggregate, value: rows.length, values: rows.length };
-    const nums: number[] = [];
-    for (const row of rows) {
-      const c = cell(row, s.property);
-      if (!c.error && typeof c.value === 'number' && Number.isFinite(c.value)) nums.push(c.value);
+    const cells = rows.map((r) => cell(r, s.property));
+    const present = cells.filter((c) => !c.error && !isEmptyValue(c.value));
+    const result = (value: number | string | null, values: number): DbSummaryResult => ({ id: s.id, property: s.property, aggregate: s.aggregate, value, values });
+    if (s.aggregate === 'count') return result(rows.length, rows.length);
+    if (s.aggregate === 'count-values') return result(present.length, present.length);
+    if (s.aggregate === 'count-unique') {
+      const unique = new Set(present.map((c) => formatFormula(c.value)));
+      return result(unique.size, unique.size);
     }
-    const value = !nums.length
-      ? null
-      : s.aggregate === 'sum'
-        ? nums.reduce((a, b) => a + b, 0)
-        : s.aggregate === 'average'
-          ? nums.reduce((a, b) => a + b, 0) / nums.length
-          : s.aggregate === 'min'
-            ? Math.min(...nums)
-            : Math.max(...nums);
-    return { id: s.id, property: s.property, aggregate: s.aggregate, value, values: nums.length };
+    if (s.aggregate === 'percent-empty')
+      return result(rows.length ? (100 * (rows.length - present.length)) / rows.length : null, rows.length);
+    if (s.aggregate === 'percent-not-empty')
+      return result(rows.length ? (100 * present.length) / rows.length : null, rows.length);
+    if (s.aggregate === 'earliest' || s.aggregate === 'latest') {
+      const pickMin = s.aggregate === 'earliest';
+      const values = present.map((c) => c.value);
+      if (values.length && values.every((v) => typeof v === 'number')) {
+        const nums = values as number[];
+        return result(pickMin ? Math.min(...nums) : Math.max(...nums), values.length);
+      }
+      const times = values.map((v) => Date.parse(String(v))).filter(Number.isFinite);
+      if (!times.length) return result(null, 0);
+      return result(new Date(pickMin ? Math.min(...times) : Math.max(...times)).toISOString().slice(0, 10), times.length);
+    }
+    const nums = present.map((c) => c.value).filter((v) => typeof v === 'number' && Number.isFinite(v)) as number[];
+    if (!nums.length) return result(null, 0);
+    const sorted = [...nums].sort((a, b) => a - b);
+    const value =
+      s.aggregate === 'sum' ? nums.reduce((a, b) => a + b, 0)
+      : s.aggregate === 'average' ? nums.reduce((a, b) => a + b, 0) / nums.length
+      : s.aggregate === 'median' ? sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2
+      : s.aggregate === 'range' ? Math.max(...nums) - Math.min(...nums)
+      : s.aggregate === 'min' ? Math.min(...nums)
+      : Math.max(...nums);
+    return result(value, nums.length);
   });
 }
 /** Display label for a summary aggregate: rounded to at most 6 fractional digits so sums like 110.56479999999999 read as 110.5648; null (no numeric values) is an em dash. */
-export function formatSummaryValue(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return '—';
+export function formatSummaryValue(value: number | string | null): string {
+  if (value === null) return '—';
+  if (typeof value === 'string') return value;
+  if (!Number.isFinite(value)) return '—';
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
 }
 /** Group subtotals run the shared summary engine over each caller-defined group of the visible rows, preserving first-seen key order. Count is the group's row count; numeric aggregates follow viewSummaries semantics (null when no numeric values remain in that group). */
@@ -636,16 +868,20 @@ export function viewGroupSubtotals(
   view: DbView,
   rows: DbRow[],
   cell: (row: DbRow, id: string) => Cell,
-  keyOf: (row: DbRow) => string,
+  keyOf: (row: DbRow) => string | string[],
 ): DbGroupSubtotals[] {
   const subtotals = view.groupSubtotals ?? [];
   if (!subtotals.length) return [];
   const groups = new Map<string, DbRow[]>();
   for (const row of rows) {
-    const key = keyOf(row);
-    const group = groups.get(key) ?? [];
-    group.push(row);
-    groups.set(key, group);
+    // Multi-value grouping explodes: one appearance per selected value, and
+    // each group's count counts appearances (verify-live A1913343 §2).
+    const raw = keyOf(row);
+    for (const key of Array.isArray(raw) ? raw : [raw]) {
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
+    }
   }
   const subView: DbView = { ...view, summaries: subtotals };
   return [...groups].map(([key, groupRows]) => ({

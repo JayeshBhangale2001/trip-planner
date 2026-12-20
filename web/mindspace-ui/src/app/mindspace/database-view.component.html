@@ -54,7 +54,7 @@
         <select aria-label="Add view" (change)="addView($event)" [disabled]="blocked()">
           <option value="">+ Add view</option>
           @for (type of viewTypes; track type) {
-            <option [value]="type">{{ type }}</option>
+            <option [value]="type">{{ viewLabel(type) }}</option>
           }
         </select>
       </nav>
@@ -144,7 +144,7 @@
         <span>{{ rows().length }} / {{ database.rows.length }} records</span>
         @for (s of summaries(); track s.id) {
           <span aria-label="View summary"
-            >{{ summaryName(s.property) }} {{ s.aggregate }}: {{ summaryText(s.value) }}</span
+            >{{ summaryName(s.property) }} {{ aggregateLabel(s.aggregate) }}: {{ summaryText(s.value, s.aggregate) }}</span
           >
         }
         <button
@@ -187,8 +187,58 @@
                 [disabled]="blocked()"
               >
                 @for (type of viewTypes; track type) {
-                  <option [value]="type">{{ type }}</option>
+                  <option [value]="type">{{ viewLabel(type) }}</option>
                 }
+              </select></label
+            >
+            <label
+              >Open pages in<select
+                aria-label="Open pages in"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="current.peekMode || ''"
+                (change)="editView('peekMode', text($event) || undefined)"
+                [disabled]="blocked()"
+              >
+                <option value="">Default for this layout</option>
+                <option value="side">Side peek</option>
+                <option value="center">Center peek</option>
+                <option value="full">Full page</option>
+              </select></label
+            >
+            <label
+              >Header layout<select
+                aria-label="Header layout"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="current.peekHeaderLayout || 'line'"
+                (change)="editView('peekHeaderLayout', text($event))"
+                [disabled]="blocked()"
+              >
+                <option value="line">Line</option>
+                <option value="list">List</option>
+                <option value="column">Column</option>
+              </select></label
+            >
+            <label
+              ><input
+                type="checkbox"
+                aria-label="Hide empty groups"
+                [checked]="!!current.hideEmptyGroups"
+                (change)="editView('hideEmptyGroups', checked($event))"
+                [disabled]="blocked()"
+              />
+              Hide empty groups</label
+            >
+            <label
+              >Group sort<select
+                aria-label="Group sort"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="current.groupSort || 'manual'"
+                (change)="editView('groupSort', text($event))"
+                [disabled]="blocked()"
+              >
+                <option value="manual">Manual</option>
+                <option value="ascending">Ascending</option>
+                <option value="descending">Descending</option>
               </select></label
             >
             <label
@@ -287,7 +337,7 @@
                     [disabled]="blocked()"
                   >
                     @for (p of database.properties; track p.id) {
-                      <option [value]="p.id">{{ p.name }}</option>
+                      @if (p.type !== 'button') { <option [value]="p.id">{{ p.name }}</option> }
                     }</select
                   ><select
                     [ngModelOptions]="{ standalone: true }"
@@ -296,13 +346,9 @@
                     (change)="filter(i, 'operator', $event)"
                     [disabled]="blocked()"
                   >
-                    <option value="contains">Contains</option>
-                    <option value="equals">Equals</option>
-                    <option value="not-equals">Does not equal</option>
-                    <option value="gt">Greater / after</option>
-                    <option value="lt">Less / before</option>
-                    <option value="empty">Is empty</option>
-                    <option value="not-empty">Is not empty</option></select
+                    @for (op of filterOperators(f.property, f.operator); track op) {
+                      <option [value]="op">{{ operatorLabel(op) }}</option>
+                    }</select
                   ><input
                     aria-label="Filter value"
                     [value]="f.value"
@@ -341,7 +387,7 @@
                       [disabled]="blocked()"
                     >
                       @for (prop of database.properties; track prop.id) {
-                        <option [value]="prop.id">{{ prop.name }}</option>
+                        @if (prop.type !== 'button') { <option [value]="prop.id">{{ prop.name }}</option> }
                       }</select
                     ><select
                       [ngModelOptions]="{ standalone: true }"
@@ -350,13 +396,9 @@
                       (change)="groupFilter(gi, fi, 'operator', $event)"
                       [disabled]="blocked()"
                     >
-                      <option value="contains">Contains</option>
-                      <option value="equals">Equals</option>
-                      <option value="not-equals">Does not equal</option>
-                      <option value="gt">Greater / after</option>
-                      <option value="lt">Less / before</option>
-                      <option value="empty">Is empty</option>
-                      <option value="not-empty">Is not empty</option></select
+                      @for (op of filterOperators(f.property, f.operator); track op) {
+                        <option [value]="op">{{ operatorLabel(op) }}</option>
+                      }</select
                     ><input
                       aria-label="Group filter value"
                       [value]="f.value"
@@ -437,13 +479,9 @@
                     (change)="formatRule(i, 'operator', $event)"
                     [disabled]="blocked()"
                   >
-                    <option value="contains">Contains</option>
-                    <option value="equals">Equals</option>
-                    <option value="not-equals">Does not equal</option>
-                    <option value="gt">Greater / after</option>
-                    <option value="lt">Less / before</option>
-                    <option value="empty">Is empty</option>
-                    <option value="not-empty">Is not empty</option></select
+                    @for (op of allFilterOperators; track op) {
+                      <option [value]="op">{{ operatorLabel(op) }}</option>
+                    }</select
                   ><input
                     aria-label="Formatting value"
                     [value]="r.value"
@@ -500,7 +538,7 @@
                     [disabled]="blocked()"
                   >
                     @for (a of summaryAggregates; track a) {
-                      <option [value]="a">{{ a }}</option>
+                      <option [value]="a">{{ aggregateLabel(a) }}</option>
                     }</select
                   ><button type="button" (click)="removeSummary(i)" [disabled]="blocked()">
                     Remove summary
@@ -534,7 +572,7 @@
                     [disabled]="blocked()"
                   >
                     @for (a of summaryAggregates; track a) {
-                      <option [value]="a">{{ a }}</option>
+                      <option [value]="a">{{ aggregateLabel(a) }}</option>
                     }</select
                   ><button type="button" (click)="removeGroupSubtotal(i)" [disabled]="blocked()">
                     Remove group subtotal
@@ -624,7 +662,7 @@
                             }
                           </span>
                         } @else if (p.type === 'button') {
-                          <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="'Open record ' + title(row)" (click)="openRow(row.id)">{{ p.action?.label || p.name }}</button>
+                          <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="'Open record ' + title(row)" (click)="p.actions?.length ? runButtonActions(row, p) : openRow(row.id)">{{ buttonLabel(p) }}</button>
                         } @else if (p.type === 'document') {
                           @if (format(row.values[p.id] ?? null); as documentPath) {
                             <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" (click)="openRow(row.id)">Open {{p.name}}</button>
@@ -633,7 +671,7 @@
                           @if (cell(row, p.id).error; as message) {
                             <output class="cell-error" [title]="message">⚠ {{ message }}</output>
                           } @else {
-                            <output>{{ display(row, p) }}</output>
+                            <output [attr.aria-label]="p.name + ' (calculated, read-only)'">{{ display(row, p) }}</output><span class="readonly-hint">Read-only</span>
                           }
                         } @else if (p.type === 'checkbox') {
                           <button type="button" class="cell-preview cell-check" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="p.name" [disabled]="blocked()" (click)="toggleCellCheckbox(row, p)">{{ row.values[p.id] === true ? '☑' : '☐' }}</button>
@@ -678,6 +716,7 @@
               <label>{{p.name}}
                 @if(p.type === 'select' || p.type === 'status'){<select [attr.aria-label]="p.name" [value]="formValues()[p.id] || ''" (change)="setForm(p.id,text($event))"><option value="">Choose…</option>@for(o of p.options || [];track o){<option [value]="o">{{o}}</option>}</select>}
                 @else if(p.type === 'checkbox'){<input type="checkbox" [attr.aria-label]="p.name" [checked]="formValues()[p.id] === 'true'" (change)="setForm(p.id,checked($event) ? 'true':'false')" />}
+                @else if(p.type === 'multi-select'){<span class="form-multi-select">@for(o of p.options || [];track o){<span class="form-multi-option"><input type="checkbox" [attr.aria-label]="p.name + ' ' + o" [checked]="formMultiHas(p, o)" (change)="toggleFormMulti(p, o, $event)" />{{ o }}</span>}</span>}
                 @else if(p.type === 'text' && p.editor === 'multiline'){<textarea rows="3" [attr.aria-label]="p.name" [required]="!!p.required" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))"></textarea>}
                 @else{<input [attr.aria-label]="p.name" [type]="p.type === 'number' ? 'number' : p.type === 'date' ? 'date' : 'text'" [required]="p.type === 'title' || !!p.required" [value]="formValues()[p.id] || ''" (input)="setForm(p.id,text($event))" />}
               </label>
@@ -698,7 +737,7 @@
                   ><small>{{ g.rows.length }}</small
                   >@for (s of groupSubtotalsFor(g.name); track s.id) {
                     <small aria-label="Group subtotal"
-                      >{{ summaryName(s.property) }} {{ s.aggregate }}: {{ summaryText(s.value) }}</small
+                      >{{ summaryName(s.property) }} {{ aggregateLabel(s.aggregate) }}: {{ summaryText(s.value, s.aggregate) }}</small
                     >
                   }<button
                     type="button"
@@ -714,7 +753,7 @@
                     type="button"
                     class="record-card"
                     draggable="true"
-                    (dragstart)="drag($event, row)"
+                    (dragstart)="drag($event, row, g.name)"
                     (click)="openRow(row.id)"
                   >
                     <ng-container
@@ -841,13 +880,26 @@
           </button>
         </header>
         <app-reminders [path]="path()" [rowId]="row.id" />
-        @for (p of database.properties; track p.id) {
-          <label class="record-property"
-            ><span><app-icon [name]="propertyIcon(p.type)" />{{ p.name }}</span
-            ><ng-container
-              [ngTemplateOutlet]="cellEditor"
-              [ngTemplateOutletContext]="{ $implicit: row, property: p, detail: true }"
-          /></label>
+        <div class="peek-header-props" [class.peek-layout-list]="peekHeaderLayout() === 'list'" [class.peek-layout-column]="peekHeaderLayout() === 'column'">
+          @for (p of peekHeaderProps(); track p.id) {
+            <ng-container [ngTemplateOutlet]="peekProperty" [ngTemplateOutletContext]="{ $implicit: row, property: p }" />
+          }
+        </div>
+        @if (peekSidebarProps().length) {
+          <div class="peek-sidebar-props">
+            <h3>Sidebar</h3>
+            @for (p of peekSidebarProps(); track p.id) {
+              <ng-container [ngTemplateOutlet]="peekProperty" [ngTemplateOutletContext]="{ $implicit: row, property: p }" />
+            }
+          </div>
+        }
+        @if (peekHiddenProps().length) {
+          <details class="peek-hidden-props">
+            <summary>Show more</summary>
+            @for (p of peekHiddenProps(); track p.id) {
+              <ng-container [ngTemplateOutlet]="peekProperty" [ngTemplateOutletContext]="{ $implicit: row, property: p }" />
+            }
+          </details>
         }
         <div class="db-toolbar">
           <button
@@ -908,13 +960,43 @@
               (change)="propertyType.set($any(text($event)))"
             >
               @if (property()?.type === 'title') {
-                <option value="title">title</option>
+                <option value="title">{{ propertyLabel('title') }}</option>
               }
               @for (type of types; track type) {
-                <option [value]="type">{{ type }}</option>
+                <option [value]="type">{{ propertyLabel(type) }}</option>
               }
             </select></label
           >
+          <p class="hint">{{ propertyDescription(propertyType()) }}</p>
+          @if (propertyType() !== 'title') {
+            <label>Placement<select name="placement" aria-label="Property placement" [disabled]="blocked()">
+              <option value="" [selected]="!property()?.placement">Header (default)</option>
+              <option value="header" [selected]="property()?.placement === 'header'">Header</option>
+              <option value="sidebar" [selected]="property()?.placement === 'sidebar'">Sidebar</option>
+              <option value="hidden" [selected]="property()?.placement === 'hidden'">Hidden</option>
+            </select></label>
+          }
+          @if (propertyType() === 'number') {
+            <label>Number format<select name="numberFormat" aria-label="Number format" [disabled]="blocked()">
+              @for (f of numberFormats; track f) {
+                <option [value]="f" [selected]="(property()?.numberFormat || 'number') === f">{{ numberFormatLabel(f) }}</option>
+              }
+            </select></label>
+          }
+          @if (['date', 'created', 'updated'].includes(propertyType())) {
+            <label>Date format<select name="dateFormat" aria-label="Date format" [disabled]="blocked()">
+              @for (f of dateFormats; track f) {
+                <option [value]="f" [selected]="(property()?.dateFormat || 'll') === f">{{ dateFormatLabel(f) }}</option>
+              }
+            </select></label>
+            <label>Time format<select name="timeFormat" aria-label="Time format" [disabled]="blocked()">
+              @for (f of timeFormats; track f) {
+                <option [value]="f" [selected]="(property()?.timeFormat || 'hidden') === f">{{ timeFormatLabel(f) }}</option>
+              }
+            </select></label>
+            <label><input type="checkbox" name="includeTime" aria-label="Include time" [checked]="!!property()?.includeTime" [disabled]="blocked()" /> Include time</label>
+            <label>Time zone<input name="timeZone" aria-label="Time zone" [value]="property()?.timeZone || ''" placeholder="Device local time zone (e.g. Asia/Kolkata)" [disabled]="blocked()" /></label>
+          }
           @if (propertyType() === 'text') {
             <label>Text format<select name="contentFormat" aria-label="Text format" [disabled]="blocked()">
               <option value="" [selected]="!property()?.contentFormat">Plain text</option>
@@ -942,10 +1024,28 @@
             /></label>
           }
           @if (propertyType() === 'button') {
+            <label>Button action<select name="buttonAction" aria-label="Button action" [ngModelOptions]="{ standalone: true }" [ngModel]="buttonActionType()" (change)="buttonActionType.set(text($event))" [disabled]="blocked()">
+              @for (t of buttonActionsPhase1; track t) { <option [value]="t">{{ buttonActionLabel(t) }}</option> }
+              @for (t of buttonActionsPhase2; track t) { <option [value]="t" disabled>{{ buttonActionLabel(t) }} (Phase 2, needs a connection)</option> }
+            </select></label>
+            @if (['edit-property', 'edit-pages-in', 'add-page-to'].includes(buttonActionType())) {
+              <label>Target property<input name="buttonProperty" aria-label="Button target property" [value]="property()?.actions?.[0]?.property || ''" placeholder="Status" [disabled]="blocked()" /></label>
+              <label>Value<input name="buttonValue" aria-label="Button value" [value]="property()?.actions?.[0]?.value || ''" placeholder="Done, @Name, a variable name, or =formula" [disabled]="blocked()" /></label>
+            }
+            @if (['add-page-to', 'edit-pages-in'].includes(buttonActionType())) {
+              <label>Target database<input name="buttonDatabase" aria-label="Button target database" [value]="property()?.actions?.[0]?.database || ''" placeholder="Other.database.json" [disabled]="blocked()" /></label>
+            }
+            @if (['show-confirmation', 'open-page-url'].includes(buttonActionType())) {
+              <label>{{ buttonActionType() === 'show-confirmation' ? 'Confirmation text' : 'Page path or URL' }}<input name="buttonText" aria-label="Button text" [value]="property()?.actions?.[0]?.text || ''" [disabled]="blocked()" /></label>
+            }
+            @if (buttonActionType() === 'define-variables') {
+              <label>Variables (one name=value per line)<textarea name="buttonVariables" aria-label="Button variables" rows="3" [value]="variablesText(property())" [disabled]="blocked()"></textarea></label>
+            }
+            <p class="hint">Vault-local actions run in order on the current record. Values accept @Property mentions, variable names, and =formulas. Notification, mail, webhook and Slack actions need a connection and are not available yet.</p>
             <label>Connected page path<input name="actionPage" aria-label="Button page path" [value]="property()?.action?.page || ''" placeholder="Workout.mindpage.json" [disabled]="blocked()" /></label>
             <label>Action ID<input name="actionId" aria-label="Button action ID" [value]="property()?.action?.id || ''" [disabled]="blocked()" /></label>
             <label>Button label<input name="actionLabel" [value]="property()?.action?.label || ''" [disabled]="blocked()" /></label>
-            <p>The action must target this database. The current row is available as Input.rowId. Buttons operate in Read mode when the vault is writable.</p>
+            <p class="hint">Legacy page action (optional): must target this database; the current row is available as Input.rowId.</p>
           }
           @if (propertyType() === 'document') {<p>Each record can hold an editable connected page, including formulas, HTML and React components. Row properties are available as Row.Name or Row.column-ID.</p>}
           @if (propertyType() === 'formula') {
@@ -1019,8 +1119,8 @@
                 [ngModel]="property()?.aggregate || 'count'"
                 [disabled]="blocked()"
               >
-                @for (agg of ['count', 'sum', 'average', 'min', 'max', 'show']; track agg) {
-                  <option [value]="agg">{{ agg }}</option>
+                @for (agg of ['count', 'count-values', 'sum', 'average', 'median', 'min', 'max', 'range', 'earliest', 'latest', 'checked', 'unchecked', 'percent-checked', 'percent-unchecked', 'show']; track agg) {
+                  <option [value]="agg">{{ rollupLabel(agg) }}</option>
                 }
               </select></label
             >
@@ -1050,9 +1150,16 @@
     }
   }
 </section>
+<ng-template #peekProperty let-row let-p="property">
+  <div class="record-property"><span><app-icon [name]="propertyIcon(p.type)" />{{ p.name }}</span><ng-container [ngTemplateOutlet]="cellEditor" [ngTemplateOutletContext]="{ $implicit: row, property: p, detail: true }" /></div>
+  @if (p.type !== 'title') {
+    <label class="peek-placement-label">Placement for {{ p.name }}<select class="peek-placement" [attr.aria-label]="'Placement for ' + p.name" [value]="peekPlacement(row, p)" (change)="setRowPlacement(row, p, $event)" [disabled]="blocked()"><option value="">Default placement</option><option value="header">Header</option><option value="sidebar">Sidebar</option><option value="hidden">Hidden</option></select></label>
+  }
+</ng-template>
 <ng-template #cellEditor let-row let-p="property" let-detail="detail">
   @if (p.type === 'button') {
-    <app-database-button [property]="p" [rowId]="row.id" [databasePath]="path()" />
+    @if (p.actions?.length) { <button type="button" class="cell-button" [attr.aria-label]="p.name" [disabled]="blocked() || buttonBusy()" (click)="runButtonActions(row, p)">{{ buttonLabel(p) }}</button> }
+    @else { <app-database-button [property]="p" [rowId]="row.id" [databasePath]="path()" /> }
   } @else if (p.type === 'document') {
     @if (format(row.values[p.id] ?? null); as documentPath) {
       @if (detail && isDocumentPath(documentPath)) { <app-rich-cell [path]="documentPath" [readonly]="blocked()" (openLink)="openLink.emit($event)" /> }
@@ -1062,7 +1169,7 @@
     @if (cell(row, p.id).error; as message) {
       <output class="cell-error" [title]="message">⚠ {{ message }}</output>
     } @else {
-      <output>{{ display(row, p) }}</output>
+      <output [attr.aria-label]="p.name + ' (calculated, read-only)'">{{ display(row, p) }}</output><span class="readonly-hint">Read-only</span>
     }
   } @else if (p.type === 'checkbox') {
     <input
@@ -1097,16 +1204,11 @@
       </select>
     </div>
   } @else if (p.type === 'multi-select') {
-    <select
-      multiple
-      [attr.aria-label]="p.name"
-      (change)="setCell(row, p, $event)"
-      [disabled]="blocked()"
-    >
+    <span class="multi-select-chips">
       @for (option of p.options || []; track option) {
-        <option [value]="option" [selected]="hasRelation(row, p, option)">{{ option }}</option>
-      }
-    </select>
+        <label class="multi-chip"><input type="checkbox" [attr.aria-label]="p.name + ' ' + option" [checked]="hasRelation(row, p, option)" (change)="toggleMultiOption(row, p, option, $event)" [disabled]="blocked()" />{{ option }}</label>
+      } @empty { <span>None selected</span> }
+    </span>
   } @else if (p.type === 'select' || p.type === 'status') {
     <select
       class="status-value"
