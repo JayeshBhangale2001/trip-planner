@@ -109,6 +109,12 @@ for (const mobile of [false, true]) {
     await expect(page.getByTestId('visual-editor')).toHaveCount(0);
     expect(a.writes).toHaveLength(0);
     await rows.first().getByRole('link', { name: 'Leh', exact: true }).click();
+    if (!mobile) {
+      // G-02: a fresh markdown tab opens in Visual on desktop; switch it to
+      // Read to keep asserting the reading view below.
+      await expect(page.getByTestId('visual-editor')).toContainText('Rest before exploring.');
+      await mode.getByRole('button', { name: 'Read', exact: true }).click();
+    }
     await expect(page.getByTestId('note-view')).toContainText('Rest before exploring.');
     await a.open('Welcome.md');
     await mode.getByRole('button', { name: 'Visual', exact: true }).click();
