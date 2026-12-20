@@ -13,6 +13,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
     public DbSet<AutomationRun> AutomationRuns => Set<AutomationRun>();
     public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
+    public DbSet<OAuthClient> OAuthClients => Set<OAuthClient>();
     public DbSet<PersonalAccessToken> PersonalAccessTokens => Set<PersonalAccessToken>();
     public DbSet<Vault> Vaults => Set<Vault>();
     public DbSet<VaultFile> VaultFiles => Set<VaultFile>();
@@ -84,6 +85,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(g => g.Subject);
             entity.HasIndex(g => g.AccessHash);
             entity.HasIndex(g => g.RefreshHash);
+        });
+        modelBuilder.Entity<OAuthClient>(entity =>
+        {
+            entity.HasIndex(c => c.ClientId).IsUnique();
+            entity.Property(c => c.ClientId).HasMaxLength(128);
+            entity.Property(c => c.ClientName).HasMaxLength(100);
+            entity.Property(c => c.TokenEndpointAuthMethod).HasMaxLength(40);
         });
 
         modelBuilder.Entity<PersonalAccessToken>(entity =>
