@@ -443,14 +443,118 @@ export function pageExtensions(context: PageEditorContext = {}): Extensions {
     Columns,
     Media,
     PreservedHTML,
+    BlockKeyboard,
     Markdown.configure({ marked: parser as unknown as MarkdownExtensionOptions['marked'] }),
   ];
   return extensions;
 }
+interface HistoryPluginLike {
+  key: string;
+  getState: (state: Editor['state']) => unknown;
+  spec: {
+    config?: unknown;
+    state?: { init?: (config: unknown, state: Editor['state']) => unknown };
+  };
+}
+function historyPlugin(editor: Editor): HistoryPluginLike | undefined {
+  return editor.state.plugins.find((plugin) => {
+    const key = (plugin as { key?: unknown }).key;
+    return typeof key === 'string' && key.startsWith('history$');
+  }) as unknown as HistoryPluginLike | undefined;
+}
+/**
+ * G-06: undo must be operation-scoped. TipTap's setContent records the
+ * initial document load as an undoable edit (it never marks the load
+ * transaction addToHistory:false), so repeated Ctrl+Z used to revert to
+ * the pre-load empty document. Reset the history plugin to a fresh empty
+ * state after every load; prosemirror-history's applyTransaction returns
+ * the supplied historyState directly, clearing both stacks.
+ */
+export function resetEditorHistory(editor: Editor): void {
+  const plugin = historyPlugin(editor);
+  if (!plugin) return;
+  const spec = plugin.spec as {
+    config?: unknown;
+    state?: { init?: (config: unknown, state: Editor['state']) => unknown };
+  };
+  let fresh: unknown;
+  try {
+    fresh = spec.state?.init?.call(spec.state, spec.config, editor.state);
+  } catch {
+    fresh = undefined;
+  }
+  const state = fresh ?? plugin.getState(editor.state);
+  if (!state) return;
+  editor.view.dispatch(editor.state.tr.setMeta(plugin.key, { historyState: state }));
+}
+/**
+ * B-01/B-03 (canonical spec A1912812): Enter splits blocks by context and
+ * Tab indents lists. Normal paragraph/heading/list splits keep ProseMirror
+ * and list-keymap defaults; this extension only claims the cases the
+ * defaults get wrong:
+ * - code blocks: Enter inserts a newline (Shift+Enter stays the only
+ *   soft-break path elsewhere, via StarterKit's hardBreak);
+ * - an empty list/task item, quote or callout at caret 0 reverts to a
+ *   plain paragraph (or outdents when nested) instead of trapping;
+ * - a heading at its end starts a paragraph below.
+ * Per the revised spec the code-block rule supersedes the older Notion
+ * exit-code behaviour; existing tests that relied on exiting a code
+ * block with Enter must now use ArrowDown/the next block instead.
+ */
+const BlockKeyboard = Extension.create({
+  name: 'mindspaceBlockKeyboard',
+  addKeyboardShortcuts() {
+    const ancestor = (editor: Editor, names: string[]) => {
+      const $from = editor.state.selection.$from;
+      for (let depth = $from.depth; depth > 0; depth--) {
+        const name = $from.node(depth).type.name;
+        if (names.includes(name)) return { depth, name };
+      }
+      return null;
+    };
+    return {
+      Enter: ({ editor }) => {
+        if (!editor.isEditable) return false;
+        const { $from } = editor.state.selection;
+        const parent = $from.parent;
+        if (!parent.isTextblock) return false;
+        if (parent.type.name === 'codeBlock') {
+          editor.commands.insertContent('\n');
+          return true;
+        }
+        const atEnd = $from.parentOffset === parent.content.size;
+        if (parent.type.name === 'heading' && atEnd && editor.state.selection.empty) {
+          return editor.commands.splitBlock();
+        }
+        if (parent.content.size === 0 && $from.parentOffset === 0) {
+          const list = ancestor(editor, ['listItem', 'taskItem']);
+          if (list) return editor.commands.liftListItem(list.name);
+          if (ancestor(editor, ['blockquote', 'callout', 'toggleBlock'])) {
+            return editor.commands.clearNodes();
+          }
+        }
+        return false;
+      },
+      Tab: ({ editor }) => {
+        if (!editor.isEditable || editor.isActive('table')) return false;
+        if (editor.isActive('taskItem')) return editor.commands.sinkListItem('taskItem');
+        if (editor.isActive('listItem')) return editor.commands.sinkListItem('listItem');
+        return false;
+      },
+      'Shift-Tab': ({ editor }) => {
+        if (!editor.isEditable || editor.isActive('table')) return false;
+        if (editor.isActive('taskItem')) return editor.commands.liftListItem('taskItem');
+        if (editor.isActive('listItem')) return editor.commands.liftListItem('listItem');
+        return false;
+      },
+    };
+  },
+});
 /** Parse through an allowlisted HTML boundary; unknown Markdown atoms remain source nodes. */
 export function setPageContent(editor: Editor, source: string): void {
   const { body } = splitFrontmatter(source);
   const parsed=readTableLayouts(body);
   editor.commands.setContent(parsed.body, { contentType: 'markdown', emitUpdate: false });
   if(parsed.layouts.length){let index=0;const tr=editor.state.tr;editor.state.doc.descendants((node,pos)=>{if(node.type.name!=='table')return;const layout=parsed.layouts[index++];if(!layout)return false;tr.setNodeMarkup(pos,undefined,{...node.attrs,layoutWrap:layout.wrap});let rowIndex=0;node.forEach((row,rowOffset)=>{const r=rowIndex++;tr.setNodeMarkup(pos+1+rowOffset,undefined,{...row.attrs,layoutHeight:layout.heights[r]??null});let cellIndex=0;row.forEach((cell,cellOffset)=>{const width=layout.widths[r]?.[cellIndex++];if(width)tr.setNodeMarkup(pos+2+rowOffset+cellOffset,undefined,{...cell.attrs,colwidth:width});});});return false;});editor.view.dispatch(tr.setMeta('preventUpdate',true));}
+  resetEditorHistory(editor);
 }

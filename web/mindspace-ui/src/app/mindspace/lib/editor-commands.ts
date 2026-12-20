@@ -178,6 +178,66 @@ export function filterPageCommands(query: string): PageCommand[] {
     ),
   ).sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category));
 }
+// B-05/B-06/B-07 (canonical spec A1912812): the slash menu shows working
+// commands only, in context. Table row/column commands exist only inside
+// a table; the empty-query top level lists block-insert commands only
+// (inline marks and page actions appear once the user types a query);
+// Turn Into lists only targets the current block can become in place.
+export const INLINE_OR_ACTION_COMMANDS = new Set([
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'highlight',
+  'code',
+  'subscript',
+  'superscript',
+  'clear',
+  'style',
+  'link',
+  'date',
+  'time',
+  'inline-math',
+  'inline-field',
+  'inline-formula',
+  'find',
+  'undo',
+  'redo',
+  'export',
+  'print',
+]);
+export const TURN_INTO_COMMANDS = new Set([
+  'paragraph',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'bullet',
+  'numbered',
+  'task',
+  'quote',
+  'divider',
+]);
+export interface PageCommandContext {
+  inTable?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  turnInto?: boolean;
+}
+export function contextualPageCommands(query: string, context: PageCommandContext = {}): PageCommand[] {
+  const bare = query.trim().replace(/^\//, '').trim() === '';
+  return filterPageCommands(query).filter((command) => {
+    if (context.turnInto) return TURN_INTO_COMMANDS.has(command.id);
+    if (!context.inTable && (/^(row-|column-)/.test(command.id) || ['table-header', 'table-delete', 'table-layout'].includes(command.id)))
+      return false;
+    if (command.id === 'undo' && context.canUndo === false) return false;
+    if (command.id === 'redo' && context.canRedo === false) return false;
+    if (bare && INLINE_OR_ACTION_COMMANDS.has(command.id)) return false;
+    return true;
+  });
+}
 export function pageSlashAt(
   before: string,
   code = false,
