@@ -110,6 +110,14 @@ interface ToastNote {
 @Component({
   selector: 'app-workspace',
   imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  // Slice 3 shell-chrome rules only (global SCSS is integrator-owned).
+  // Toasts anchor bottom-right so they never cover the sidebar foot (S-02);
+  // the global .toast-stack anchors at left:64px over the sidebar.
+  styles: [`
+    .toast-stack { right: 16px; left: auto; justify-items: end; }
+    .settings-panel .side-head { display: flex; align-items: center; justify-content: space-between; }
+    .settings-close { width: 36px; height: 36px; flex: none; }
+  `],
   template: `
     @if (!vault.ready()) {
       <section class="welcome mindspace-sign-in">
@@ -174,7 +182,7 @@ interface ToastNote {
               </section>
             </div>
             <div class="sidebar-foot">
-              <button type="button" (click)="settingsOpen.set(true)"><app-icon name="settings" /><span>Settings</span></button>
+              <button type="button" data-testid="open-settings" (click)="openSettings($event)"><app-icon name="settings" /><span>Settings</span></button>
               <button type="button" [class.active]="board() === 'trash'" (click)="showBoard('trash')"><app-icon name="trash" /><span>Trash</span></button>
             </div>
           </aside>
@@ -481,9 +489,9 @@ interface ToastNote {
       <app-palette [mode]="palette()!" [commands]="commands()" [actions]="quickActions()" [recent]="recentFiles()" (closed)="palette.set(null)" (openPath)="openFile($event)" />
     }
     @if (settingsOpen()) {
-      <div class="palette-backdrop" (click)="settingsOpen.set(false)"></div>
+      <div class="palette-backdrop" (click)="closeSettings()"></div>
       <div class="palette settings-panel" role="dialog" aria-label="Settings">
-        <header class="side-head"><strong>Settings</strong></header>
+        <header class="side-head"><strong>Settings</strong><button type="button" class="icon-btn settings-close" data-testid="settings-close" aria-label="Close settings" title="Close settings (Esc)" (click)="closeSettings()"><app-icon name="x" /></button></header>
         <div class="settings-body">
           <p class="quiet">A server vault stores files for this app. An assistant on /mcp can edit the same vault.</p>
           <label>Theme
@@ -627,6 +635,7 @@ export class WorkspaceComponent {
   private toastTimeout: ReturnType<typeof setTimeout> | null = null;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
+  private settingsTrigger: HTMLElement | null = null;
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
   protected readonly theme = signal<ThemeChoice>(readThemeChoice());
   protected readonly resolvedTheme = computed(() => resolveTheme(this.theme(), this.platform.systemDark()));
@@ -770,7 +779,7 @@ export class WorkspaceComponent {
     { id: 'canvas', title: 'Canvas: Create new canvas', run: () => void this.newCanvas() },
     { id: 'save', title: 'Save current file', shortcut: 'Ctrl S', run: () => this.saveAll() },
     { id: 'note', title: 'Create new note', shortcut: 'Ctrl N', run: () => void this.newNote() },
-    { id: 'settings', title: 'Settings: Open settings', run: () => this.settingsOpen.set(true) },
+    { id: 'settings', title: 'Settings: Open settings', run: () => this.openSettings() },
     { id: 'focus', title: 'Focus mode: Toggle focus mode', run: () => this.zen.update((on) => !on) },
     { id: 'toolbar', title: 'Editor: Toggle formatting toolbar', run: () => this.toggleToolbar() },
     { id: 'properties', title: 'Properties: Show properties in the sidebar', run: () => this.setProperties('sidebar') },
@@ -961,6 +970,20 @@ export class WorkspaceComponent {
         this.closeMindNote();
         return;
       }
+      if (this.settingsOpen()) {
+        event.preventDefault();
+        this.closeSettings();
+        return;
+      }
+      if (this.rightOpen() && !this.board()) {
+        const active = document.activeElement;
+        const inEditor = active instanceof HTMLElement && !!active.closest('.ProseMirror, [contenteditable="true"], app-editor');
+        if (!inEditor) {
+          event.preventDefault();
+          this.rightOpen.set(false);
+          return;
+        }
+      }
     }
     if(event.key === 'Escape' && this.breadcrumb()) {event.preventDefault();this.closeBreadcrumb(true);return;}
     const mod = event.metaKey || event.ctrlKey;
@@ -1057,6 +1080,23 @@ export class WorkspaceComponent {
     this.board.set(board);
     this.pageMenu.set('');
     if (board === 'trash') void this.loadTrash();
+  }
+
+  protected openSettings(event?: Event): void {
+    const target = event?.currentTarget;
+    this.settingsTrigger = target instanceof HTMLElement ? target
+      : document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.settingsOpen.set(true);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="settings-close"]')?.focus());
+  }
+
+  protected closeSettings(): void {
+    if (!this.settingsOpen()) return;
+    this.settingsOpen.set(false);
+    const trigger = this.settingsTrigger;
+    this.settingsTrigger = null;
+    if (trigger?.isConnected) trigger.focus();
+    else document.querySelector<HTMLElement>('[data-testid="open-settings"]')?.focus();
   }
 
   protected openInstalled(app: ShellApp): void {
