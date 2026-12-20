@@ -14,6 +14,7 @@ import { AuthService } from '../mindspace/auth.service';
 import { diaryDate, localDiaryDate } from '../mindspace/lib/diary-app';
 import { isNativeApp } from '../mindspace/lib/platform';
 import { VaultService } from '../mindspace/vault.service';
+import { loadPageState, pageStateKey, savePageState } from '../mindspace/lib/app-page-state';
 import { FitnessPalService } from './fitness-pal.service';
 import type { FitnessTab, ThemeChoice } from './fitness-pal.react';
 
@@ -59,6 +60,7 @@ function resolveDocumentTheme(choice: ThemeChoice): 'light' | 'dark' {
 })
 export class FitnessPalComponent {
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('surface');
+  private readonly hostEl = inject(ElementRef<HTMLElement>);
   private readonly vault = inject(VaultService);
   private readonly auth = inject(AuthService);
   private readonly fp = inject(FitnessPalService);
@@ -80,6 +82,43 @@ export class FitnessPalComponent {
   protected readonly error = signal('');
 
   private alive = true;
+  private scrollRestored = false;
+  private hideHandler?: () => void;
+  private pageHideHandler?: () => void;
+  private scrollHandler?: () => void;
+
+  /** Per-tab scroll position for this app page, restored on return. */
+  private scrollKey(): string {
+    const file = this.route.snapshot.paramMap.get('file') ?? '';
+    return pageStateKey(this.vault.name(), file || 'fitness-pal');
+  }
+
+  private saveScroll(): void {
+    try {
+      const el = this.hostEl.nativeElement;
+      savePageState(sessionStorage, this.scrollKey(), { scrollTop: el.scrollTop });
+    } catch {
+      /* storage unavailable: scroll simply resets */
+    }
+  }
+
+  private restoreScroll(): void {
+    if (this.scrollRestored) return;
+    this.scrollRestored = true;
+    try {
+      const saved = loadPageState(sessionStorage, this.scrollKey())?.scrollTop;
+      if (saved === undefined) return;
+      const apply = () => {
+        const el = this.hostEl.nativeElement;
+        if (el.scrollTop !== saved) el.scrollTop = saved;
+      };
+      apply();
+      setTimeout(apply, 60);
+      setTimeout(apply, 300);
+    } catch {
+      /* storage unavailable */
+    }
+  }
   private backHandle?: { remove: () => Promise<void> };
   private themeObserver?: MutationObserver;
   private onlineHandler?: () => void;
@@ -104,10 +143,28 @@ export class FitnessPalComponent {
         });
       };
       window.addEventListener('online', this.onlineHandler);
+      // Leaving full-screen keeps this component mounted; route changes,
+      // tab hides and pagehide unmount/hide it — save scroll in all cases so
+      // returning restores the same place. Drafts/sheets persist in React.
+      this.pageHideHandler = () => this.saveScroll();
+      window.addEventListener('pagehide', this.pageHideHandler);
+      this.hideHandler = () => {
+        if (document.visibilityState === 'hidden') this.saveScroll();
+      };
+      document.addEventListener('visibilitychange', this.hideHandler);
+      this.scrollHandler = () => this.saveScroll();
+      this.hostEl.nativeElement.addEventListener('scroll', this.scrollHandler, { passive: true });
     }
     void this.bindBack().catch(() => {});
 
     inject(DestroyRef).onDestroy(() => {
+      this.saveScroll();
+      if (typeof window !== 'undefined') {
+        if (this.pageHideHandler) window.removeEventListener('pagehide', this.pageHideHandler);
+        if (this.hideHandler) document.removeEventListener('visibilitychange', this.hideHandler);
+        if (this.scrollHandler)
+          this.hostEl.nativeElement.removeEventListener('scroll', this.scrollHandler);
+      }
       this.alive = false;
       this.themeObserver?.disconnect();
       if (typeof window !== 'undefined' && this.onlineHandler) {
@@ -142,6 +199,7 @@ export class FitnessPalComponent {
       this.fp.busy();
       this.fp.error();
       this.fp.status();
+      this.fp.statusSeq();
       this.fp.pending();
       this.fp.undoKey();
       this.fp.completion();
@@ -212,6 +270,7 @@ export class FitnessPalComponent {
         this.alive && context === this.vault.contextId() && account === this.auth.contextId();
       const vaultDisplay = this.vault.displayName() || 'Fitness';
 
+      this.restoreScroll();
       this.error.set('');
       this.root.render(
         this.react.createElement(this.view.FitnessPalApp, {
@@ -231,6 +290,7 @@ export class FitnessPalComponent {
           syncingQueue: this.fp.syncingQueue(),
           error: this.fp.error(),
           status: this.fp.status(),
+          statusSeq: this.fp.statusSeq(),
           canUndo: !!this.fp.undoKey(),
           files: this.fp.files(),
           closeSignal: this.closeSignal(),
@@ -343,6 +403,9 @@ export class FitnessPalComponent {
           },
           onUndo: () => {
             if (current()) void this.fp.undo();
+          },
+          onDismissStatus: () => {
+            if (current()) this.fp.dismissStatus();
           },
         }),
       );

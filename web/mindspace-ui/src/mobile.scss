@@ -138,6 +138,18 @@ app-mobile-shell { display: block; height: 100%; }
 
 .mobile-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(var(--keyboard-inset) + 8px); }
 .home, .search-screen, .inbox-screen, .settings, .page { padding: 1rem 1rem 5.5rem; }
+/* App pages own their padding (12-16px) so content runs edge-to-edge. */
+.page.app-page-host { padding: 0; }
+.page.app-page-host.app-fullscreen { padding: 0 0 env(safe-area-inset-bottom); }
+/* Shell toasts sit above the bottom nav / app tab bar, never covering it. */
+.mobile-toast-stack {
+  left: 12px;
+  right: 12px;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  justify-items: stretch;
+}
+.mobile-toast-stack .toast { width: 100%; box-sizing: border-box; border-radius: 12px; }
+.sheet-row { text-decoration: none; color: inherit; }
 
 .search-top {
   display: flex;

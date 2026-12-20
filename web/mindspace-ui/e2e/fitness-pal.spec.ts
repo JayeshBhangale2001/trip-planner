@@ -251,14 +251,22 @@ test('Fitness Pal Dashboard, Diary, Serving Picker, Barcode, and Progress work o
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.getByRole('button', { name: 'Vault files' }).click();
   await expect(page.getByTestId('bottom-nav')).toBeVisible();
-  await page.getByRole('button', { name: 'Fitness Pal' }).first().click();
+  // Open through the installed-apps entry (Home > Apps), not Recents/Pages:
+  // that entry opens the app full-screen with its own slim header.
+  await page.getByTestId('home-apps').getByRole('button', { name: 'Fitness Pal' }).click();
   await expect(page.locator('#fitness-pal')).toBeVisible();
 
-  // N6 (mobile): the app tab bar replaces the Mindspace bottom bar on the page,
-  // and Back from the app page returns Home with the Mindspace bar restored.
+  // Full-screen app (mobile): the app fills the screen; exiting from there
+  // returns to the embedded Mindspace page with the app untouched.
   await expect(page.getByTestId('bottom-nav')).toHaveCount(0);
-  await page.getByTestId('page-back').click();
-  await expect(page.getByTestId('bottom-nav')).toBeVisible();
+  await expect(page.getByTestId('app-fullscreen-bar')).toBeVisible();
+  await page.getByTestId('app-exit').click();
+  await expect(page.getByTestId('app-fullscreen-bar')).toHaveCount(0);
+  await expect(page.locator('#fitness-pal')).toBeVisible();
+  await expect(page.getByTestId('app-expand')).toBeVisible();
+  // Exit lands on the embedded Mindspace page (app state preserved). Browser
+  // Back from there re-enters the full-screen entry (push navigation), so the
+  // way Home is already proven above via Vault files -> bottom-nav.
 });
 
 test('Fitness Pal offline queue resends exact request, treats already-exists as saved, shows errors, and never blocks remaining items', async ({

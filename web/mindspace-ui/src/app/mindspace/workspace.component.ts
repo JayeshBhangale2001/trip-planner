@@ -41,7 +41,11 @@ import { PropertiesComponent } from './properties.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
 import { migrateBrowserStorage, storageKeys } from './lib/storage';
-import { buildVaultRoute, normalizeOpenRequest } from './lib/shell-contracts';
+import { APP_VIEW_FULL, APP_VIEW_QUERY, buildVaultRoute, isFullscreenAppQuery, normalizeOpenRequest } from './lib/shell-contracts';
+import {
+  createToastQueue, dismissVisibleToast, enqueueToast, pauseToastTimer, resumeToastTimer,
+  startToastTimer, toastBudgetMs, toastTimerRemaining, type ToastQueueState, type ToastTimer,
+} from './lib/toast-queue';
 import { VaultService } from './vault.service';
 import { VaultSwitcherComponent } from './vault-switcher.component';
 import { listShellApps, type ShellApp } from './lib/shell-apps';
@@ -100,6 +104,7 @@ interface ToastNote {
   text: string;
   hint: boolean;
   key?: string;
+  persistent?: boolean;
 }
 
 @Component({
@@ -268,7 +273,11 @@ interface ToastNote {
                           }
                         </nav>
                         <app-reminders [path]="file.path" /><app-automations [path]="file.path" />
-                        @if (appPageFor(file.path)) { <span class="app-pill">App</span> }
+                        @if (appPageFor(file.path)) { <span class="app-pill">App</span>
+                          @if (!appFullscreen()) {
+                            <button type="button" class="icon-btn" data-testid="app-expand" title="Open app full screen" aria-label="Open app full screen" (click)="enterAppFullscreen()"><app-icon name="maximize" /></button>
+                          }
+                        }
                         @if (!appPageFor(file.path)) { <app-file-mode [path]="file.path" [mode]="file.mode" [writable]="vault.writable()" (change)="setMode(pane.id, file.id, $event)" /> }
                         <button type="button" class="icon-btn" title="Favorite" [class.active]="bookmarks().includes(file.path)" [attr.aria-pressed]="bookmarks().includes(file.path)" (click)="toggleBookmarkPath(file.path)"><app-icon name="star" /></button>
                         @if (vault.kind() === 'server') {
@@ -283,6 +292,12 @@ interface ToastNote {
                               <button type="button" role="menuitem" data-testid="ribbon-mind-map" (click)="openMind(file.path); pageMenu.set('')">Mind map</button>
                               <button type="button" role="menuitem" (click)="zen.set(true); pageMenu.set('')">Focus mode</button>
                               <button type="button" role="menuitem" (click)="toggleToolbar(); pageMenu.set('')">Formatting toolbar</button>
+                              @if (appPageFor(file.path)) {
+                                <a role="menuitem" data-testid="app-open-new-tab" [href]="appTabUrl()" target="_blank" rel="noopener noreferrer">Open app in new tab</a>
+                                @if (!appFullscreen()) {
+                                  <button type="button" role="menuitem" (click)="enterAppFullscreen(); pageMenu.set('')">Open app full screen</button>
+                                }
+                              }
                             </div>
                           }
                         </div>
@@ -296,7 +311,21 @@ interface ToastNote {
                       <app-canvas-view [path]="file.path" [readonly]="file.mode === 'read'" (openLink)="openTarget($event)" />
                     </div>
                   } @else if (appPageFor(file.path) && showAppHost(file)) {
-                    <div class="pane-body app-page-host" data-testid="app-page-host">
+                    <div class="pane-body app-page-host" [class.app-fullscreen]="appFullscreen()" data-testid="app-page-host">
+                      @if (appFullscreen()) {
+                        <header class="app-fullscreen-bar" data-testid="app-fullscreen-bar">
+                          <span class="app-fullscreen-title">{{ appPageFor(file.path)?.title ?? displayPageName(stem(file.path)) }}</span>
+                          <span class="app-fullscreen-spacer"></span>
+                          <details class="app-actions-menu">
+                            <summary aria-label="App actions" title="App actions"><app-icon name="more" /></summary>
+                            <div class="app-actions-pop" role="menu">
+                              <a data-testid="app-open-new-tab" [href]="appTabUrl()" target="_blank" rel="noopener noreferrer">Open in new tab</a>
+                              <button type="button" (click)="exitAppFullscreen()">Exit full screen</button>
+                            </div>
+                          </details>
+                          <button type="button" class="icon-btn" data-testid="app-exit" aria-label="Exit app" title="Exit app" (click)="exitAppFullscreen()"><app-icon name="x" /></button>
+                        </header>
+                      }
                       @switch (appPageFor(file.path)?.kind) {
                         @case ('fitness-pal') { <app-fitness-pal /> }
                         @case ('diary') { <app-diary-app /> }
@@ -523,8 +552,23 @@ interface ToastNote {
           <button type="button" (click)="vault.overwriteConflict()">Keep mine</button>
         </div>
       }
-      @for (toast of toasts(); track toast.id) {
-        <button type="button" class="toast" (click)="dismissToast(toast)">{{ toast.text }}</button>
+      @if (visibleToast(); as toast) {
+        <div
+          class="toast toast-card app-toast"
+          role="status"
+          data-testid="app-toast"
+          (click)="dismissToast(toast)"
+          (mouseenter)="pauseToast()"
+          (mouseleave)="resumeToast()"
+          (focusin)="pauseToast()"
+          (focusout)="resumeToast()"
+          (touchstart)="pauseToast()"
+          (touchend)="resumeToast()"
+        >
+          <span class="app-toast-text">{{ toast.text }}</span>
+          @if (queuedToastCount()) { <small>{{ queuedToastCount() }} more</small> }
+          <button type="button" class="icon-btn app-toast-close" aria-label="Dismiss notification" (click)="dismissToast(toast)"><app-icon name="x" /></button>
+        </div>
       }
     </div>
   `
@@ -571,8 +615,16 @@ export class WorkspaceComponent {
   protected readonly revealPath = signal('');
   protected readonly revealTick = signal(0);
   protected readonly recentFiles = signal<string[]>([]);
-  protected readonly toasts = signal<ToastNote[]>([]);
+  protected readonly toastQueue = signal<ToastQueueState<ToastNote>>(createToastQueue<ToastNote>());
+  protected readonly visibleToast = computed(() => this.toastQueue().visible);
+  protected readonly queuedToastCount = computed(() => this.toastQueue().waiting.length);
+  /** Full-screen app view (`?appview=full`): the app host fills the window. */
+  protected readonly appFullscreen = signal(false);
+  /** Current route URL for "Open in new tab" (a method: router.url is not a signal). */
+  protected appTabUrl(): string { return this.router.url; }
   private toastSeq = 0;
+  private toastTimer: ToastTimer | null = null;
+  private toastTimeout: ReturnType<typeof setTimeout> | null = null;
   protected readonly searchQuery = signal('');
   protected readonly settingsOpen = signal(false);
   protected readonly serverVaultName = signal(localStorage.getItem(storageKeys.LAST_VAULT) || 'Mindspace');
@@ -735,6 +787,7 @@ export class WorkspaceComponent {
       void this.followRoute(params.get('vault'), params.get('file') ?? '', this.route.snapshot.queryParamMap.get('heading') ?? undefined);
     });
     combineLatest([this.route.paramMap, this.route.queryParamMap]).pipe(takeUntilDestroyed()).subscribe(([params,query]) => {
+      this.appFullscreen.set(isFullscreenAppQuery((n) => query.get(n)));
       void this.followRoute(params.get('vault'), params.get('file') ?? '', query.get('heading') ?? undefined);
     });
     effect(() => {
@@ -767,7 +820,7 @@ export class WorkspaceComponent {
       untracked(() => {
         this.vault.error.set('');
         this.inbox.recordNotice(message, 'error');
-        this.pushToast(message, false);
+        this.pushToast(message, false, undefined, true);
       });
     });
     effect(() => {
@@ -1022,11 +1075,43 @@ export class WorkspaceComponent {
             { kind: 'create', path: app.path, text: appPageSource(app.id) },
           ]),
         )
-        .then(() => this.openFile(app.path))
+        .then(() => { this.openFile(app.path, undefined, false, false); this.openAppInFullscreen(app.path); })
         .catch((e) => this.vault.error.set((e as Error).message));
       return;
     }
-    this.openFile(app.path);
+    this.openFile(app.path, undefined, false, false);
+    this.openAppInFullscreen(app.path);
+  }
+
+  /** Publish the app page URL and the full-screen flag in one navigation. */
+  private openAppInFullscreen(path: string): void {
+    const route = buildVaultRoute(this.vault.name(), path, { appView: APP_VIEW_FULL });
+    this.appFullscreen.set(true);
+    void this.router.navigate(route.commands, { queryParams: route.queryParams });
+  }
+
+  /** Open the current app page full-screen (pushes history, so browser Back exits). */
+  protected enterAppFullscreen(): void {
+    this.appFullscreen.set(true);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [APP_VIEW_QUERY]: APP_VIEW_FULL },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  /**
+   * Leave full-screen back to the Mindspace page. Only the query flag changes:
+   * the route and mounted components stay put, so app activity and page state
+   * (edits, drafts, scroll, selection) are preserved exactly as left.
+   */
+  protected exitAppFullscreen(): void {
+    this.appFullscreen.set(false);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { [APP_VIEW_QUERY]: null },
+      queryParamsHandling: 'merge',
+    });
   }
 
   protected appPageFor(path: string) {
@@ -1218,7 +1303,10 @@ export class WorkspaceComponent {
     const currentVault = this.route.snapshot.paramMap.get('vault');
     const currentFile = this.route.snapshot.paramMap.get('file') ?? '';
     if (currentVault === this.vault.name() && currentFile === path && (this.route.snapshot.queryParamMap.get('heading') ?? undefined) === heading) return;
-    const route = buildVaultRoute(this.vault.name(), path, { heading });
+    const route = buildVaultRoute(this.vault.name(), path, {
+      heading,
+      appView: isFullscreenAppQuery((n) => this.route.snapshot.queryParamMap.get(n)) ? APP_VIEW_FULL : undefined,
+    });
     void this.router.navigate(route.commands, {queryParams:route.queryParams, replaceUrl});
   }
 
@@ -1543,8 +1631,43 @@ export class WorkspaceComponent {
   }
 
   protected dismissToast(toast: ToastNote): void {
+    const visible = this.toastQueue().visible;
+    if (!visible || visible.id !== toast.id) return;
     if (toast.hint) localStorage.setItem(toast.key ?? 'mindspace-hint-server', 'off');
-    this.toasts.update((items) => items.filter((item) => item.id !== toast.id));
+    this.toastQueue.update((q) => dismissVisibleToast(q, toast.id));
+    this.armToastTimer();
+  }
+
+  /** Pause auto-dismissal while the person hovers, focuses or touches the toast. */
+  protected pauseToast(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    if (this.toastTimer) this.toastTimer = pauseToastTimer(this.toastTimer, Date.now());
+  }
+
+  protected resumeToast(): void {
+    if (!this.toastTimer || this.toastTimer.startedAt !== null) return;
+    this.toastTimer = resumeToastTimer(this.toastTimer, Date.now());
+    this.scheduleToastTimer();
+  }
+
+  private armToastTimer(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    const visible = this.toastQueue().visible;
+    this.toastTimer = visible ? startToastTimer(Date.now(), toastBudgetMs(visible)) : null;
+    this.scheduleToastTimer();
+  }
+
+  private scheduleToastTimer(): void {
+    if (this.toastTimeout) clearTimeout(this.toastTimeout);
+    this.toastTimeout = null;
+    const timer = this.toastTimer;
+    const visible = this.toastQueue().visible;
+    if (!timer || !visible || timer.startedAt === null) return;
+    const remaining = toastTimerRemaining(timer, Date.now());
+    if (!Number.isFinite(remaining)) return;
+    this.toastTimeout = setTimeout(() => this.dismissToast(visible), Math.max(0, remaining));
   }
 
   protected startResize(side: 'left' | 'right', event: PointerEvent): void {
@@ -1569,11 +1692,14 @@ export class WorkspaceComponent {
     window.addEventListener('pointercancel', up);
   }
 
-  private pushToast(text: string, hint: boolean, key?: string): void {
+  private pushToast(text: string, hint: boolean, key?: string, persistent = false): void {
     const id = ++this.toastSeq;
-    const toast: ToastNote = { id, text, hint, key };
-    this.toasts.update((items) => [...items, toast].slice(-4));
-    setTimeout(() => this.dismissToast(toast), hint ? 6000 : 4200);
+    const toast: ToastNote = { id, text, hint, key, persistent };
+    const hadVisible = this.toastQueue().visible !== null;
+    this.toastQueue.update((q) => enqueueToast(q, toast));
+    // A newly visible toast starts its minimum display time; queued toasts
+    // wait their turn instead of replacing the one being read.
+    if (!hadVisible) this.armToastTimer();
   }
 
   private rememberRecent(path: string): void {

@@ -93,9 +93,8 @@ export const FITNESS_PAL_CSS = `
 
 #fitness-pal .fp-shell {
   width: 100%;
-  max-width: 480px;
   min-width: 0;
-  margin: 0 auto;
+  margin: 0;
   padding: 12px 16px 28px;
   display: grid;
   gap: 10px;
@@ -680,7 +679,6 @@ export const FITNESS_PAL_CSS = `
 }
 
 #fitness-pal .fp-tabbar-inner {
-  max-width: 480px;
   margin: 0 auto;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -811,11 +809,23 @@ export const FITNESS_PAL_CSS = `
   color: var(--fp-primary);
 }
 
+#fitness-pal .fp-snackbar-text { flex: 1; min-width: 0; }
+#fitness-pal .fp-snackbar-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
 #fitness-pal .fp-snackbar {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(74px + env(safe-area-inset-bottom));
+  bottom: calc(82px + env(safe-area-inset-bottom));
   z-index: 45;
   width: min(448px, calc(100% - 24px));
   padding: 10px 14px;
