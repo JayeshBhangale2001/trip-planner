@@ -5,6 +5,7 @@ import { buildTree, type TreeNode } from './lib/tree';
 import { basename, dirname, ensureNotePath, joinPath, stem } from './lib/paths';
 import { collisionCount, destinationPath, prepareUpload, type ConflictMode, type LocalFile } from './lib/upload';
 import { VaultService } from './vault.service';
+import { newDatabase, serializeDatabase } from './lib/database';
 
 interface Row {
   node: TreeNode;
@@ -25,6 +26,7 @@ interface Row {
           }
           <button type="button" [disabled]="!vault.writable()" (click)="startCreate('', 'file'); overflow.set(false)">New page</button>
           <button type="button" [disabled]="!vault.writable()" (click)="startCreate('', 'folder'); overflow.set(false)">New folder</button>
+          <button type="button" data-testid="new-database" [disabled]="!vault.writable()" (click)="startCreate('', 'database'); overflow.set(false)">New database</button>
           <button type="button" (click)="refresh()">Refresh</button>
           <button type="button" (click)="collapseAll()">Collapse all</button>
           <button type="button" (click)="setSort('name')">Sort by name</button>
@@ -47,7 +49,7 @@ interface Row {
         }
         @if (creating() && creating()!.parent === row.node.path && row.node.kind === 'folder') {
           <form class="tree-create" [style.padding-left.px]="(row.depth + 1) * 14 + 8" (submit)="commitCreate($event)">
-            <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Page name'" required />
+            <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : creating()!.kind === 'database' ? 'Database name' : 'Page name'" required />
           </form>
         }
         <div
@@ -87,7 +89,7 @@ interface Row {
       }
       @if (creating()?.parent === '') {
         <form class="tree-create" (submit)="commitCreate($event)">
-          <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : 'Page name'" required />
+          <input name="name" [placeholder]="creating()!.kind === 'folder' ? 'Folder name' : creating()!.kind === 'database' ? 'Database name' : 'Page name'" required />
         </form>
       }
     </div>
@@ -103,6 +105,7 @@ interface Row {
           @if (item.node.kind === 'folder') {
             <button type="button" (click)="startCreate(item.node.path, 'file'); menu.set(null)">New page</button>
             <button type="button" (click)="startCreate(item.node.path, 'folder'); menu.set(null)">New folder</button>
+            <button type="button" data-testid="new-database-folder" (click)="startCreate(item.node.path, 'database'); menu.set(null)">New database</button>
           }
           <button type="button" (click)="renaming.set(item.node.path); menu.set(null)">Rename</button>
           <button type="button" (click)="duplicate(item.node)">Duplicate</button>
@@ -155,7 +158,7 @@ export class ExplorerComponent {
   protected readonly menu = signal<{ x: number; y: number; node: TreeNode } | null>(null);
   protected readonly sortMode = signal<'name' | 'name-desc' | 'type'>((localStorage.getItem('mindspace-explorer-sort') as 'name' | 'name-desc' | 'type') || 'name');
   protected readonly dropTarget = signal('');
-  protected readonly creating = signal<{ parent: string; kind: 'file' | 'folder' } | null>(null);
+  protected readonly creating = signal<{ parent: string; kind: 'file' | 'folder' | 'database' } | null>(null);
   protected readonly pending = signal<{ files: LocalFile[]; folder: string; includeHidden: boolean; conflict: ConflictMode } | null>(null);
   protected readonly ignoredCount = signal(0);
   private readonly filePicker = viewChild<ElementRef<HTMLInputElement>>('filePicker');
@@ -231,7 +234,7 @@ export class ExplorerComponent {
     this.opened.emit(node.path);
   }
 
-  protected startCreate(parent: string, kind: 'file' | 'folder', event?: Event): void {
+  protected startCreate(parent: string, kind: 'file' | 'folder' | 'database', event?: Event): void {
     event?.stopPropagation();
     if (parent) {
       const next = new Set(this.expanded());
@@ -250,7 +253,18 @@ export class ExplorerComponent {
     if (!name) return;
     const path = joinPath(draft.parent, name);
     if (draft.kind === 'folder') await this.vault.mkdir(path);
-    else {
+    else if (draft.kind === 'database') {
+      // S-06: human database names only; G-08 keeps the .database.json
+      // storage suffix internal and out of the displayed name.
+      let base = name.trim();
+      for (const suffix of ['.database.json', '.database', '.json']) {
+        if (base.toLowerCase().endsWith(suffix)) base = base.slice(0, -suffix.length).trim();
+      }
+      if (!base) base = 'Untitled database';
+      const file = joinPath(draft.parent, `${base}.database.json`);
+      await this.vault.createFile(file, serializeDatabase(newDatabase(base)));
+      this.opened.emit(file);
+    } else {
       const file = ensureNotePath(path);
       await this.vault.createFile(file, `# ${stem(file)}\n\n`);
       this.opened.emit(file);
