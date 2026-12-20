@@ -5,6 +5,7 @@ import {
   databaseEvaluator,
   formatRulesForCell,
   formatRulesForRow,
+  formatSummaryValue,
   newDatabase,
   newRow,
   newView,
@@ -273,6 +274,16 @@ describe('conditional formatting rules', () => {
   });
 });
 
+describe('summary aggregate formatting', () => {
+  it('rounds floating-point sums instead of showing binary noise', () => {
+    expect(formatSummaryValue(110.56479999999999)).toBe('110.5648');
+    expect(formatSummaryValue(306.62260000000003)).toBe('306.6226');
+  });
+  it('keeps integers and null readable', () => {
+    expect(formatSummaryValue(4)).toBe('4');
+    expect(formatSummaryValue(null)).toBe('—');
+  });
+});
 describe('configurable view summaries', () => {
   const sumRule = (patch: Record<string, unknown> = {}) =>
     ({ id: 's1', property: 'price', aggregate: 'sum', ...patch }) as DbSummary;

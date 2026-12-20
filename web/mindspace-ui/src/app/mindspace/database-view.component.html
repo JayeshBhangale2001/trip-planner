@@ -101,10 +101,10 @@
         <details class="table-layout-menu"><summary>Table layout</summary><div>
           <label>Grid engine <select aria-label="Grid engine" [value]="gridEngine()" (change)="setLayout({engine:$any(text($event))})"><option value="table">Document table</option><option value="community">AG Grid Community (virtualized)</option></select></label>
           <label><input type="checkbox" aria-label="Wrap table text" [checked]="layout().wrap !== false" (change)="setLayout({wrap:checked($event)})" /> Wrap text and headers</label>
-          <label>Row density <select aria-label="Row density" [value]="layout().density || 'comfortable'" (change)="setLayout({density:$any(text($event))})"><option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="tall">Tall</option></select></label>
+          <label>Row density <select aria-label="Row density" [value]="layout().density || 'compact'" (change)="setLayout({density:$any(text($event))})"><option value="compact">Compact</option><option value="comfortable">Comfortable</option><option value="tall">Tall</option></select></label>
           <label>Save layout <select aria-label="Layout scope" [value]="layoutScope()" [disabled]="!canShareLayout()" (change)="setLayoutScope($any(text($event)))"><option value="local">This device only</option><option value="shared">Everyone with this view</option></select></label><p>{{ !canShareLayout() ? 'Layout changes are personal on this device.' : layoutScope() === 'local' ? 'Layout changes stay on this device.' : 'Layout changes are saved with this view.' }}</p><button type="button" (click)="clearPersonalLayout()" [disabled]="!hasPersonalLayout()">Reset this device's layout</button>
           @for (p of properties(); track p.id) { <div class="column-layout-row"><span>{{p.name}}</span><button type="button" (click)="autoFit(p)" [attr.aria-label]="'Auto fit ' + p.name">Fit</button><button type="button" (click)="pinColumn(p.id)" [attr.aria-pressed]="layout().pinned?.includes(p.id)">Pin</button><button type="button" (click)="moveColumn(p.id,-1)" [attr.aria-label]="'Move ' + p.name + ' left'">←</button><button type="button" (click)="moveColumn(p.id,1)" [attr.aria-label]="'Move ' + p.name + ' right'">→</button></div> }
-          <button type="button" (click)="setLayout({widths:{},rowHeights:{},wrap:true,density:'comfortable',pinned:[],order:[]})">Reset layout</button>
+          <button type="button" (click)="setLayout({widths:{},rowHeights:{},wrap:true,density:'compact',pinned:[],order:[]})">Reset layout</button>
         </div></details>
       }
             <button type="button" (click)="exportCsv()">Export CSV</button>
@@ -307,6 +307,7 @@
                     aria-label="Filter value"
                     [value]="f.value"
                     (change)="filter(i, 'value', $event)"
+                    (keydown.enter)="$any($event.target).blur()"
                     [disabled]="blocked()"
                   /><button type="button" (click)="removeFilter(i)" [disabled]="blocked()">
                     Remove filter
@@ -360,6 +361,7 @@
                       aria-label="Group filter value"
                       [value]="f.value"
                       (change)="groupFilter(gi, fi, 'value', $event)"
+                      (keydown.enter)="$any($event.target).blur()"
                       [disabled]="blocked()"
                     /><button type="button" (click)="removeGroupFilter(gi, fi)" [disabled]="blocked()">
                       Remove group filter
@@ -446,6 +448,7 @@
                     aria-label="Formatting value"
                     [value]="r.value"
                     (change)="formatRule(i, 'value', $event)"
+                    (keydown.enter)="$any($event.target).blur()"
                     [disabled]="blocked()"
                   /><select
                     [ngModelOptions]="{ standalone: true }"
@@ -575,7 +578,7 @@
             <app-ag-database-grid (selectionChange)="communityMarked.set($event)" [properties]="properties()" [rows]="gridRows()" [layout]="layout()" [cellFormats]="cellFormats()" [rowFormats]="rowFormats()" [readonly]="blocked()" (cellChange)="gridCell($event)" (layoutChange)="setLayout($event)" (rowOpen)="openRow($event)" />
           } @else {
           <div class="db-table-scroll" tabindex="0" aria-label="Scrollable database table" data-testid="database-table" (keydown)="tableKeys($event)" (scroll)="onTableScroll($event)">
-            <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'comfortable'" [style.width.px]="tableWidth()">
+            <table class="layout-table" [class.no-wrap]="layout().wrap === false" [attr.data-density]="layout().density || 'compact'" [style.width.px]="tableWidth()">
               <colgroup><col style="width:44px" />@for(p of properties();track p.id){<col [attr.data-column]="p.id" [style.width.px]="columnWidth(p)" />}</colgroup>
               <thead>
                 <tr>

@@ -326,6 +326,21 @@ test('filters, sorting, relations, rollups, templates, CSV and pages', async ({ 
   await expect(page.locator('.db-error').first()).toContainText('Enter a valid number');
   await expect(page.locator('tbody tr')).toHaveCount(3);
 });
+test('filter value committed with Enter right after adding the filter is not dropped', async ({ page }) => {
+  await setup(page, false);
+  await openDb(page, false);
+  await page.getByText('View settings', { exact: true }).click();
+  await page.getByRole('button', { name: '+ Filter', exact: true }).click();
+  // No saved() waits between steps: typing/committing while the +Filter save
+  // is still in flight must queue, not silently discard the filter value.
+  await page.getByLabel('Filter property').selectOption({ label: 'Price' });
+  await page.getByLabel('Filter operator').selectOption('gt');
+  await page.getByLabel('Filter value').fill('100');
+  await page.getByLabel('Filter value').press('Enter');
+  await saved(page);
+  await expect(page.getByLabel('Filter value')).toHaveValue('100');
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+});
 test('failed save retains draft; retry and clean remote changes work', async ({ page }) => {
   const f = await setup(page, false);
   await openDb(page, false);
