@@ -24,6 +24,7 @@ public static class WidgetText
             "update_diary_entry" => "Updated diary entry " + Text(payload, "id"),
             "delete_diary_entry" => "Removed diary entry " + Text(payload, "id"),
             "create_custom_food" => "Saved custom food " + Text(payload, "name"),
+            "import_external_foods" => "Imported " + Num(payload, "created", 0) + " foods (" + Num(payload, "existing", 0) + " already present)",
             _ => Generic(tool, payload)
         };
         return OneLine(line);

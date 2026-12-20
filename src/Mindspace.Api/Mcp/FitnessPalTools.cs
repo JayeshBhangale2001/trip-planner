@@ -351,6 +351,44 @@ public sealed class FitnessPalTools(VaultService vaults, CommandService commands
         return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString());
     }
 
+    [McpServerTool(Name = "import_external_foods", Destructive = true, UseStructuredContent = true)]
+    [Description("Import a batch of external foods (USDA FoodData Central or Open Food Facts) into the Fitness Pal catalog, preserving each row's source and sourceId (the USDA FDC id or the Open Food Facts barcode) instead of forcing source=custom like create_custom_food. foods_json is an array of up to 200 items: {name, brand?, source ('usda'|'off'), sourceId, calories, protein, carbs, fat (per 100 g/ml), basis? ('per_100_g'|'per_100_ml'), aliases? (comma-separated), incomplete?, serving_label?, serving_grams?}. Every row is validated before anything is written; rows already present by (source, sourceId) are skipped and reported as existing, so re-imports are safe. Each new food gets a 100 g/ml serving. Initialize the vault first with init_fitness_pal. Pass vault: Fitness.")]
+    public async Task<JsonElement> ImportExternalFoods(string idempotency_key, string foods_json, string? vault = null, CancellationToken cancellationToken = default)
+    {
+        var foods = JsonSerializer.Deserialize<JsonElement>(foods_json);
+        if (foods.ValueKind != JsonValueKind.Array) throw new VaultException("foods_json must be a JSON array.");
+        var reqJson = JsonSerializer.Serialize(new { op = "import_external_foods", vault = vault ?? "", foods });
+        var (replayed, payloadJson, _) = await commands.SubmitWithRequest(
+            vault,
+            idempotency_key,
+            reqJson,
+            async () =>
+            {
+                var (files, revisions, _) = await ReadFilesAsync(vault, ["Fitness/Foods.database.json", "Fitness/Servings.database.json"], cancellationToken);
+                var res = DataEngine.Run("fitnessImportExternalFoods", new
+                {
+                    files = ToPayloadFiles(files),
+                    revisions = new
+                    {
+                        foods = revisions.GetValueOrDefault("Fitness/Foods.database.json"),
+                        servings = revisions.GetValueOrDefault("Fitness/Servings.database.json"),
+                    },
+                    input = new { foods },
+                    now = DateTimeOffset.UtcNow.ToString("O"),
+                });
+                var ops = res.GetProperty("operations").Deserialize<List<CommandOperation>>(McpJson.Serializer) ?? [];
+                var copy = JsonNode.Parse(res.GetRawText())!.AsObject();
+                copy.Remove("operations");
+                copy["idempotency_key"] = idempotency_key;
+                return (ops, copy.ToJsonString());
+            },
+            cancellationToken);
+
+        var node = JsonNode.Parse(payloadJson)!.AsObject();
+        node["replayed"] = replayed;
+        return JsonSerializer.Deserialize<JsonElement>(node.ToJsonString())!;
+    }
+
     [McpServerTool(Name = "log_recipe", Destructive = true, UseStructuredContent = true)]
     [Description("Expand a saved Fitness Pal recipe into diary entries for the required YYYY-MM-DD user's local date (Asia/Kolkata) and meal. Pass vault: Fitness.")]
     public async Task<JsonElement> LogRecipe(string idempotency_key, string recipe_id, string date, string meal = "lunch", double servings_multiplier = 1, string? vault = null, CancellationToken cancellationToken = default)

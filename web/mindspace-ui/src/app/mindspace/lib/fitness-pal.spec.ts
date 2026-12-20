@@ -5,6 +5,7 @@ import {
   getDaySummary,
   getProgressSummary,
   prepareCacheExternalFood,
+  prepareCacheExternalFoods,
   prepareCopyYesterday,
   prepareCreateCustomFood,
   prepareCreateRecipe,
@@ -405,5 +406,86 @@ describe('fitness-pal shared engine', () => {
     expect(res.status).toBe('logged');
     expect(res.operations).toHaveLength(11);
     expect(res.operations.every((o) => o.kind === 'create')).toBe(true);
+  });
+
+  it('imports external foods in batch preserving source identity, deduping, and staying atomic', () => {
+    let files = makeFiles();
+    const batch = [
+      {
+        name: 'Idli, steamed',
+        brand: '',
+        source: 'usda' as const,
+        sourceId: '2701234',
+        calories: 128,
+        protein: 3.5,
+        carbs: 26,
+        fat: 0.4,
+        aliases: 'idli,steamed rice cake',
+        servingLabel: '100 g',
+        servingGrams: 100,
+      },
+      {
+        name: 'Amul Malai Paneer',
+        brand: 'Amul',
+        source: 'off' as const,
+        sourceId: '8906005010116',
+        calories: 265,
+        protein: 18,
+        carbs: 3.6,
+        fat: 20,
+        aliases: 'amul paneer',
+      },
+      {
+        name: 'Idli, steamed (duplicate row)',
+        source: 'usda' as const,
+        sourceId: '2701234',
+        calories: 128,
+        protein: 3.5,
+        carbs: 26,
+        fat: 0.4,
+      },
+    ];
+
+    const first = prepareCacheExternalFoods(files, { foods: 1, servings: 1 }, batch, NOW);
+    expect(first.status).toBe('imported');
+    expect(first.created).toBe(2);
+    expect(first.existing).toBe(1);
+    expect(first.operations).toHaveLength(2);
+    files = { ...files, foods: first.operations[0]!.text, servings: first.operations[1]!.text };
+
+    const foodsDb = JSON.parse(files.foods!);
+    const idli = foodsDb.rows.find((r: any) => r.values['sourceId'] === '2701234');
+    expect(idli.values['source']).toBe('usda');
+    expect(idli.values['aliases']).toBe('idli,steamed rice cake');
+    const paneer = foodsDb.rows.find((r: any) => r.values['sourceId'] === '8906005010116');
+    expect(paneer.values['source']).toBe('off');
+    expect(paneer.values['brand']).toBe('Amul');
+
+    const servingsDb = JSON.parse(files.servings!);
+    expect(servingsDb.rows.filter((r: any) => r.values['food']?.[0] === idli.id)).toHaveLength(1);
+    expect(servingsDb.rows.filter((r: any) => r.values['food']?.[0] === paneer.id)).toHaveLength(1);
+
+    expect(searchFoods(files.foods, files.servings, 'idli').results).toHaveLength(1);
+    const amul = searchFoods(files.foods, files.servings, 'amul paneer').results[0];
+    expect(amul?.source).toBe('off');
+    expect(amul?.brand).toBe('Amul');
+
+    const again = prepareCacheExternalFoods(files, { foods: 2, servings: 2 }, batch, NOW);
+    expect(again.created).toBe(0);
+    expect(again.existing).toBe(3);
+    expect(again.operations).toHaveLength(0);
+
+    expect(() =>
+      prepareCacheExternalFoods(
+        files,
+        { foods: 2, servings: 2 },
+        [
+          { name: 'Fine row', source: 'usda', sourceId: '999', calories: 100, protein: 1, carbs: 1, fat: 1 },
+          { name: 'Bad source', source: 'custom', sourceId: '1', calories: 100, protein: 1, carbs: 1, fat: 1 } as any,
+        ],
+        NOW,
+      ),
+    ).toThrow(/source must be/);
+    expect(JSON.parse(files.foods!).rows.some((r: any) => r.values['sourceId'] === '999')).toBe(false);
   });
 });
