@@ -35,6 +35,9 @@ import { VaultService } from './vault.service';
       @if (!duplicateTitle()) {
         <p class="page-title">{{ pageTitle() }}</p>
       }
+      @if (description()) {
+        <p class="page-description">{{ description() }}</p>
+      }
       @if (editing()) {
         <form class="appearance-panel" aria-label="Page appearance" (submit)="save($event)">
           <label
@@ -64,6 +67,15 @@ import { VaultService } from './vault.service';
               placeholder="#e7e5e4 or Assets/cover.jpg"
               list="page-cover-images"
           /></label>
+          <label
+            >Page description<textarea
+              name="description"
+              aria-label="Page description"
+              rows="2"
+              maxlength="500"
+              [value]="description()"
+              placeholder="One-line summary shown under the title"
+          ></textarea></label>
           <datalist id="page-cover-images">
             @for (path of images(); track path) {
               <option [value]="path"></option>
@@ -106,6 +118,7 @@ export class PageAppearanceComponent {
   });
   protected readonly icon = computed(() => String(this.meta()['icon'] ?? ''));
   protected readonly cover = computed(() => String(this.meta()['cover'] ?? ''));
+  protected readonly description = computed(() => String(this.meta()['description'] ?? ''));
   protected readonly images = computed(() => this.vault.filePaths().filter(isImagePath));
   protected readonly paint = computed(() =>
     /^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(this.cover()) ? this.cover() : 'var(--hover)',
@@ -118,14 +131,18 @@ export class PageAppearanceComponent {
     });
   }
   protected async setIcon(icon: string): Promise<void> {
-    await this.write(icon, this.cover());
+    await this.write(icon, this.cover(), this.description());
   }
   protected async save(event: Event): Promise<void> {
     event.preventDefault();
     const data = new FormData(event.target as HTMLFormElement);
-    await this.write(String(data.get('icon') ?? ''), String(data.get('cover') ?? '').trim());
+    await this.write(
+      String(data.get('icon') ?? ''),
+      String(data.get('cover') ?? '').trim(),
+      String(data.get('description') ?? '').trim(),
+    );
   }
-  private async write(icon: string, cover: string): Promise<void> {
+  private async write(icon: string, cover: string, description: string): Promise<void> {
     if (this.saving() || this.readonly() || !this.vault.writable()) return;
     if (cover && !/^#[\da-f]{3}(?:[\da-f]{3})?$/i.test(cover) && !this.images().includes(cover)) {
       this.error.set('Choose a color or an image in this vault.');
@@ -141,9 +158,13 @@ export class PageAppearanceComponent {
         throw Error('Save or resolve this page before changing its appearance.');
       if (this.path() !== path || this.vault.name() !== name) return;
       const body = patchFrontmatterProperty(
-        patchFrontmatterProperty(this.vault.text(path), 'icon', icon || undefined),
-        'cover',
-        cover || undefined,
+        patchFrontmatterProperty(
+          patchFrontmatterProperty(this.vault.text(path), 'icon', icon || undefined),
+          'cover',
+          cover || undefined,
+        ),
+        'description',
+        description || undefined,
       );
       await this.vault.writeText(path, body, 'appearance');
       if (this.vault.text(path) !== body) throw Error('Could not save the page appearance.');

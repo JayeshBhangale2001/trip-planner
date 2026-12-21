@@ -467,7 +467,9 @@ button {
     top: auto;
     left: 8px;
     right: 8px;
-    bottom: calc(var(--keyboard-inset, 0px) + 8px);
+    /* Sit above the keyboard toolbar (.format-bar: 48px buttons + padding),
+       which this bar would otherwise cover completely. */
+    bottom: calc(var(--keyboard-inset, 0px) + 69px + env(safe-area-inset-bottom));
     z-index: 70;
     width: auto;
     flex-wrap: nowrap;

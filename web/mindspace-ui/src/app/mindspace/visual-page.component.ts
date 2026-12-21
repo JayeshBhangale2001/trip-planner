@@ -80,6 +80,8 @@ type Panel =
   | 'code-block'
   | 'callout'
   | 'toggle'
+  | 'inline-field'
+  | 'inline-formula'
   | 'raw'
   | 'find'
   | null;
@@ -742,14 +744,15 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
       void this.createDatabase();
       return;
     }
-    if (action === 'inline-field') {
-      this.insertMarkdown(
-        'Price:: 25\nQuantity:: 2\nTotal:: = prop("Price") * prop("Quantity")\n\nTotal: {{= prop("Total") }}',
-      );
-      return;
-    }
-    if (action === 'inline-formula') {
-      this.insertMarkdown('{{= prop("Total") }}');
+    if (action === 'inline-field' || action === 'inline-formula') {
+      if (action === 'inline-field') {
+        this.value.set('Price');
+        this.title.set('25');
+      } else {
+        this.value.set('prop("Total")');
+        this.title.set('');
+      }
+      this.panel.set(action);
       return;
     }
     if (action === 'mindspace-link') {
@@ -1001,6 +1004,20 @@ export class VisualPageComponent implements AfterViewInit, OnDestroy {
         return;
       }
       await this.insertMedia(value, panel === 'image');
+    } else if (panel === 'inline-field') {
+      const name = value.trim();
+      if (!name || name.includes('::') || /[\r\n]/.test(name)) {
+        this.error.set('Enter a field name without "::".');
+        return;
+      }
+      this.chain()?.insertContent(`${name}:: ${this.title().trim()}`).run();
+    } else if (panel === 'inline-formula') {
+      const expression = value.trim();
+      if (!expression || /[\r\n]/.test(expression)) {
+        this.error.set('Enter a formula expression.');
+        return;
+      }
+      this.chain()?.insertContent(`{{= ${expression} }}`).run();
     } else if (panel === 'tag') {
       if (!/^#?[\p{L}\p{N}_/-]+$/u.test(value)) {
         this.error.set('Use a tag name without spaces.');

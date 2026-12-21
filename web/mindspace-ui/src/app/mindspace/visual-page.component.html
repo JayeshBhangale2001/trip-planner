@@ -376,16 +376,29 @@
                 /></label>
               }
             } @else if (
-              kind === 'math' || kind === 'inline-math' || kind === 'mermaid' || kind === 'raw'
+              kind === 'math' || kind === 'inline-math' || kind === 'mermaid' || kind === 'raw' || kind === 'inline-formula'
             ) {
               <label
-                >Content<textarea
+                >{{ kind === 'inline-formula' ? 'Expression' : 'Content' }}<textarea
                   aria-label="Block content"
                   rows="8"
                   [value]="value()"
                   (input)="value.set(read($event))"
                 ></textarea>
               </label>
+            } @else if (kind === 'inline-field') {
+              <label
+                >Field name<input
+                  aria-label="Field name"
+                  [value]="value()"
+                  (input)="value.set(read($event))"
+              /></label>
+              <label
+                >Field value<input
+                  aria-label="Field value"
+                  [value]="title()"
+                  (input)="title.set(read($event))"
+              /></label>
             } @else if (kind === 'callout' || kind === 'toggle') {
               <label
                 >Title<input

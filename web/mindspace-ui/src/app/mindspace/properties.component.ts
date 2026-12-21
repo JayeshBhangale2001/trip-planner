@@ -2,6 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { patchFrontmatterProperty, frontmatterTags, parseFrontmatter, parsePropertyInput, type FrontmatterValue } from './lib/frontmatter';
 import { isMarkdownPath } from './lib/paths';
+import { parseRecordBinding } from './lib/record-header';
 import { VaultService } from './vault.service';
 
 @Component({
@@ -54,11 +55,14 @@ export class PropertiesComponent {
   protected readonly rows = computed(() => {
     if (!this.markdown()) return [];
     const data = parseFrontmatter(this.vault.text(this.path())).data;
-    return Object.entries(data).map(([key, value]) => ({
-      key,
-      list: Array.isArray(value) || key === 'tags' || key === 'tag',
-      display: displayValue(value)
-    }));
+    const binding = parseRecordBinding(this.vault.text(this.path()));
+    return Object.entries(data)
+      .filter(([key]) => !binding || (key !== 'database' && key !== 'record'))
+      .map(([key, value]) => ({
+        key,
+        list: Array.isArray(value) || key === 'tags' || key === 'tag',
+        display: displayValue(value)
+      }));
   });
 
   protected async commit(key: string, raw: string, list: boolean): Promise<void> {

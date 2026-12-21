@@ -38,6 +38,7 @@ import { parseWikiLinks, resolveLinkTarget } from './lib/wikilinks';
 import { PaletteComponent, type PaletteCommand } from './palette.component';
 import { ProfileMenuComponent } from './profile-menu.component';
 import { PropertiesComponent } from './properties.component';
+import { RecordHeaderComponent } from './record-header.component';
 import { ReadingComponent } from './reading.component';
 import { AuthService } from './auth.service';
 import { migrateBrowserStorage, storageKeys } from './lib/storage';
@@ -109,7 +110,7 @@ interface ToastNote {
 
 @Component({
   selector: 'app-workspace',
-  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
+  imports: [FitnessPalComponent, DiaryAppComponent, AppCompositionComponent, ConnectedDocumentComponent, FileModeComponent, FileViewComponent, RemindersComponent, AutomationsComponent, AccountSignInComponent, ProfileMenuComponent, PageAppearanceComponent, PageStyleComponent, StyleEditorComponent, DatabaseViewComponent, ImageViewComponent, ExplorerComponent, EditorComponent, ReadingComponent, PropertiesComponent, RecordHeaderComponent, CanvasViewComponent, GraphViewComponent, PaletteComponent, IconComponent, MindMapComponent, VaultSwitcherComponent],
   // Slice 3 shell-chrome rules only (global SCSS is integrator-owned).
   // Toasts anchor bottom-right so they never cover the sidebar foot (S-02);
   // the global .toast-stack anchors at left:64px over the sidebar.
@@ -383,6 +384,9 @@ interface ToastNote {
                       }
                       @if (propertiesMode() === 'inline' && isMarkdownPath(file.path)) {
                         <app-properties [readonly]="file.mode === 'read'" [path]="file.path" />
+                      }
+                      @if (isMarkdownPath(file.path)) {
+                        <app-record-header [readonly]="file.mode === 'read'" [path]="file.path" />
                       }
                       <div class="note-split">
                         <div class="note-editor">
@@ -892,7 +896,7 @@ export class WorkspaceComponent {
         for (const tab of pane.tabs) {
           if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault', focusPath: tab.focusPath ?? null });
           else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
-          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: 'read', mind: Boolean(tab.mind) });
+          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode === 'live' || tab.mode === 'source' ? tab.mode : tab.mode === 'read' ? 'read' : this.defaultFileMode(tab.path), mind: Boolean(tab.mind) });
         }
         return { id: index === 0 ? 'main' : uid(), tabs, activeId: (tabs.find(t => t.kind === 'file' && t.path === pane.activePath) ?? tabs[pane.activeIndex ?? 0] ?? tabs[0])?.id ?? '', focused:pane.focused };
       }).filter((pane) => pane.tabs.length);
@@ -1413,9 +1417,9 @@ export class WorkspaceComponent {
   // opened from a database link must open editable (live), even if its tab
   // already exists in Read. Fresh markdown tabs already default to live
   // (G-02 narrowed at integration); this covers the existing-tab case.
-  // The live P-03 properties header for full record pages remains the
-  // recorded follow-up: recordPageContent still writes interim snapshot
-  // lines, which the peek header already supersedes inside the database.
+  // Live P-03 header for full record pages is implemented by
+  // app-record-header (bound via frontmatter, edits commit to the database);
+  // recordPageContent no longer writes interim snapshot lines.
   protected openDatabaseLink(link: { target: string; path?: string }): Promise<void> {
     return this.openTarget(link).then(() => {
       if (link.path) this.ensureLive(link.path);

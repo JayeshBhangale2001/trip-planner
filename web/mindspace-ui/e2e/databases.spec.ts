@@ -879,16 +879,20 @@ test('notion-open: peek Open page expands to a full editable record page; nested
   expect([...files.keys()].some((k) => k.includes('pages/Untitled page.md'))).toBe(true);
   const recordText = files.get(storedDb().rows[0]!.page!)!;
   expect(recordText).toContain('database: Trips.database.json');
-  expect(recordText).toContain('**Price:** 25');
+  // Live record header (P-03): properties render from the bound database,
+  // no snapshot lines are written into the page file any more.
+  expect(recordText).not.toContain('**Price:** 25');
   expect(recordText).toContain('|Open page]]');
   // Integration ruling (G-02 narrowed + integrator (a)): a record page opened
   // from a database opens editable (Visual), not Read.
   await expect(page.getByTestId('visual-editor')).toContainText('Himachal');
-  await expect(page.getByTestId('visual-editor')).toContainText('Price');
-  await expect(page.getByTestId('visual-editor')).toContainText('25');
+  await expect(page.getByTestId('record-header')).toContainText('Price');
+  // Editable header: the value lives in the number input, not in text content.
+  await expect(page.getByTestId('record-header').getByLabel('Price', { exact: true })).toHaveValue('25');
   await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();
   await expect(page.getByTestId('note-view')).toContainText('Himachal');
-  await expect(page.getByTestId('note-view')).toContainText('Price');
+  await expect(page.getByTestId('record-header')).toContainText('Price');
+  await expect(page.getByTestId('record-header')).toContainText('25');
   await page.getByTestId('note-view').locator('a', { hasText: 'Open page' }).first().click();
   await expect(page.getByTestId('visual-editor')).toContainText('Back to Himachal');
   await page.getByRole('group', { name: 'File mode' }).getByRole('button', { name: 'Read', exact: true }).click();

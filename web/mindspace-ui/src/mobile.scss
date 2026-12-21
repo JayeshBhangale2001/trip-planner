@@ -698,3 +698,4 @@ html.mobile-shell .cm-content { font-size: 1.05rem; }
 html.mobile-shell .cm-editor { font-size: 17px; }
 
 .mobile-app .drawer { width:min(320px, calc(100vw - 48px)); }
+html.mobile-shell .page-tools [data-testid="insert-command"] { display: none; }
