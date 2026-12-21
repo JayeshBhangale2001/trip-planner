@@ -679,6 +679,8 @@
                           <button type="button" class="cell-preview" [attr.data-cell-preview]="row.id + ':' + p.id" [attr.aria-label]="'Edit ' + p.name" (click)="openRow(row.id)"><span class="value-pill">{{ gridPreviewText(row, p) }}</span></button>
                         } @else if ((p.type === 'url' || p.type === 'email' || p.type === 'phone') && blocked()) {
                           <a class="cell-link" [href]="cellHref(row,p)" target="_blank" rel="noopener noreferrer">{{display(row,p)}}</a>
+                        } @else if (blocked() && p.type === 'title') {
+                          <button type="button" class="cell-preview cell-title-open" [attr.data-cell-preview]="row.id + ':' + p.id" (click)="openRow(row.id)"><span class="cell-text">{{ display(row, p) }}</span></button>
                         } @else if (blocked()) {
                           <span class="cell-text">{{ display(row, p) }}</span>
                         } @else {
