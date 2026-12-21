@@ -957,11 +957,6 @@ export class DatabaseViewComponent {
       `# ${name}`,
       '',
     ];
-    for (const prop of this.db()?.properties ?? []) {
-      if (prop.type === 'title' || effectivePlacement(row, this.view(), prop) === 'hidden') continue;
-      const value = this.display(row, prop).replace(/[\r\n]+/g, ' ').trim();
-      if (value) lines.push(`- **${prop.name}:** ${value}`);
-    }
     if (row.templateBody?.trim()) lines.push('', row.templateBody);
     lines.push('', `[[${this.path()}|Back to database]]`, '');
     if (this.vault.filePaths().includes(nested))

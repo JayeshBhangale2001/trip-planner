@@ -232,7 +232,6 @@ summary:focus-visible,
 .note-scroll:not(.with-mind) > .editor-toolbar,
 .note-scroll:not(.with-mind) > app-properties,
 .note-scroll:not(.with-mind) > .note-split { width: min(720px, 100%); margin-inline: auto; }
-.page-tools > button:not([data-testid="insert-command"]) { display: none; }
 .page-tools { border-bottom: 0; min-height: 32px; background: transparent; }
 .sidebar .tree-row.active,
 .sidebar .tree-row:hover {
@@ -615,6 +614,12 @@ app-page-appearance {
   font-weight: 700;
   line-height: 1.15;
   color: var(--ink);
+}
+.page-description {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 @media (max-width: 767px) {
   .document-cover { height: 200px; max-height: 200px; min-height: 160px; }
