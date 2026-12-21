@@ -1,11 +1,12 @@
 using Mindspace.Infrastructure.Auth;
+using Mindspace.Infrastructure.Sms;
 using Mindspace.Api.OAuth;
 
 namespace Mindspace.Api.Auth;
 
 public sealed class BearerAuthMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, TokenService tokens, SharedAuthApi sharedAuth, VaultAccessContext access, OAuthService oauth)
+    public async Task InvokeAsync(HttpContext context, TokenService tokens, SharedAuthApi sharedAuth, VaultAccessContext access, OAuthService oauth, SmsIngestService smsIngest)
     {
         var path = context.Request.Path;
         var requiresAuth = path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp");
@@ -23,7 +24,13 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
         }
 
         Actor? actor;
-        if (raw.StartsWith("mso_", StringComparison.Ordinal) && !tokens.IsConfiguredAdmin(raw))
+        SmsDeviceIdentity? deviceIdentity = null;
+        if (raw.StartsWith(SmsIngestService.TokenPrefixKind, StringComparison.Ordinal))
+        {
+            deviceIdentity = await smsIngest.ResolveDeviceAsync(raw, context.RequestAborted);
+            actor = deviceIdentity is null ? null : new Actor(deviceIdentity.DeviceId, deviceIdentity.Label, false, deviceIdentity.Subject);
+        }
+        else if (raw.StartsWith("mso_", StringComparison.Ordinal) && !tokens.IsConfiguredAdmin(raw))
         {
             // Delegated tokens are only valid for MCP; never for web APIs or consent.
             if (!path.StartsWithSegments("/mcp") || !context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) { await Deny(context); return; }
@@ -56,6 +63,11 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
         }
 
         context.Items["actor"] = actor;
+        if (deviceIdentity is not null)
+        {
+            context.Items["smsDevice"] = true;
+            context.Items["smsDeviceIdentity"] = deviceIdentity;
+        }
         access.SetActor(actor);
         await next(context);
     }
@@ -65,6 +77,8 @@ public sealed class BearerAuthMiddleware(RequestDelegate next)
 
     private static string? ReadToken(HttpContext context)
     {
+        var deviceHeader = context.Request.Headers["X-Device-Token"].ToString();
+        if (!string.IsNullOrWhiteSpace(deviceHeader)) return deviceHeader.Trim();
         var header = context.Request.Headers.Authorization.ToString();
         if (header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {

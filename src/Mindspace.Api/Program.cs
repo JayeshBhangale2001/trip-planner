@@ -53,6 +53,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("fitness-external", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("sms-ingest", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
@@ -151,6 +154,7 @@ app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
 app.MapAutomationEndpoints();
 app.MapConnectorEndpoints();
+app.MapSmsIngestEndpoints();
 app.MapFitnessEndpoints();
 app.MapContentEndpoints();
 app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));

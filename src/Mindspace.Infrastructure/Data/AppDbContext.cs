@@ -9,6 +9,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<ConnectorCredential> ConnectorCredentials => Set<ConnectorCredential>();
     public DbSet<ConnectorGrant> ConnectorGrants => Set<ConnectorGrant>();
+    public DbSet<SmsDevice> SmsDevices => Set<SmsDevice>();
     public DbSet<ReminderRun> ReminderRuns => Set<ReminderRun>();
     public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
     public DbSet<AutomationRun> AutomationRuns => Set<AutomationRun>();
@@ -78,6 +79,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.Subject).HasMaxLength(200);
             entity.Property(item => item.Connector).HasMaxLength(40);
             entity.Property(item => item.Action).HasMaxLength(80);
+        });
+        modelBuilder.Entity<SmsDevice>(entity =>
+        {
+            entity.HasIndex(item => item.TokenHash).IsUnique();
+            entity.HasIndex(item => new { item.Subject, item.VaultName });
+            entity.Property(item => item.Subject).HasMaxLength(200);
+            entity.Property(item => item.VaultName).HasMaxLength(120);
+            entity.Property(item => item.Label).HasMaxLength(80);
+            entity.Property(item => item.TokenHash).HasMaxLength(64);
+            entity.Property(item => item.TokenPrefix).HasMaxLength(16);
         });
         modelBuilder.Entity<OAuthGrant>(entity =>
         {
