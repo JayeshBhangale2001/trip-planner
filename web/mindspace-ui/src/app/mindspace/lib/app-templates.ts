@@ -624,7 +624,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
     kind: 'mindspace-app',
     title: 'Wallet SMS',
     startScreen: 'review',
-    state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0 },
+    state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: '' },
     queries: {
       transactions: {
         path: WALLET_SMS_TRANSACTIONS,
@@ -803,6 +803,33 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         connector: 'wallet-budgetbakers',
         capability: 'list-categories',
       },
+      'save-sms-token': {
+        kind: 'invoke-native',
+        plugin: 'sms-sync',
+        method: 'configure',
+        payload: {
+          deviceToken: { state: 'smsDeviceToken' },
+          vault: { value: 'Wallet SMS' },
+        },
+      },
+      'clear-sms-token': { kind: 'set-state', state: 'smsDeviceToken', value: '' },
+      'configure-sms': { kind: 'sequence', actions: ['save-sms-token', 'clear-sms-token'] },
+      'enable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'enable' },
+      'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status' },
+      'preview-sms-import': {
+        kind: 'invoke-native',
+        plugin: 'sms-sync',
+        method: 'count-recent',
+        payload: { days: { value: 30 } },
+      },
+      'import-sms': {
+        kind: 'invoke-native',
+        plugin: 'sms-sync',
+        method: 'import-recent',
+        payload: { days: { value: 30 } },
+      },
+      'sync-sms-now': { kind: 'invoke-native', plugin: 'sms-sync', method: 'sync-now' },
+      'disable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'disable' },
     },
     screens: [
       {
@@ -946,8 +973,53 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
           heading('setup-title', 'Setup'),
           text(
             'setup-help',
-            'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once.',
+            'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once, then paste it under SMS capture below.',
           ),
+          heading('sms-capture-title', 'SMS capture (Android app)'),
+          text(
+            'sms-capture-help',
+            'Live capture runs only in the Mindspace Android app: it reads transaction SMS on the phone, drops OTPs and balance-only messages on the phone, and posts the rest as Review rows. Paste the once-shown device token here — it is stored only in encrypted phone storage, never in this vault, and the field clears after a successful save.',
+          ),
+          {
+            id: 'sms-token-input',
+            component: 'ui.input',
+            props: { label: 'Device token', state: 'smsDeviceToken' },
+          },
+          {
+            id: 'sms-configure-button',
+            component: 'ui.button',
+            props: { label: 'Save device token on this phone', action: 'configure-sms' },
+          },
+          {
+            id: 'sms-enable-button',
+            component: 'ui.button',
+            props: { label: 'Allow SMS access', action: 'enable-sms' },
+          },
+          {
+            id: 'sms-status-button',
+            component: 'ui.button',
+            props: { label: 'Check SMS capture', action: 'check-sms' },
+          },
+          {
+            id: 'sms-preview-button',
+            component: 'ui.button',
+            props: { label: 'Preview last 30 days', action: 'preview-sms-import' },
+          },
+          {
+            id: 'sms-import-button',
+            component: 'ui.button',
+            props: { label: 'Import last 30 days', action: 'import-sms' },
+          },
+          {
+            id: 'sms-sync-button',
+            component: 'ui.button',
+            props: { label: 'Sync queued SMS now', action: 'sync-sms-now' },
+          },
+          {
+            id: 'sms-disable-button',
+            component: 'ui.button',
+            props: { label: 'Pause SMS capture', action: 'disable-sms' },
+          },
           {
             id: 'check-button',
             component: 'ui.button',

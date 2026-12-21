@@ -191,6 +191,47 @@ describe('wallet sms composition template', () => {
       connector: 'wallet-budgetbakers',
       capability: 'sync-sms-transaction',
     });
+    expect(starter.app.state).toMatchObject({ smsDeviceToken: '' });
+    expect(starter.app.actions['save-sms-token']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'configure',
+      payload: { deviceToken: { state: 'smsDeviceToken' }, vault: { value: 'Wallet SMS' } },
+    });
+    expect(starter.app.actions['configure-sms']).toEqual({
+      kind: 'sequence',
+      actions: ['save-sms-token', 'clear-sms-token'],
+    });
+    expect(starter.app.actions['enable-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'enable',
+    });
+    expect(starter.app.actions['preview-sms-import']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'count-recent',
+      payload: { days: { value: 30 } },
+    });
+    expect(starter.app.actions['import-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'import-recent',
+      payload: { days: { value: 30 } },
+    });
+    expect(starter.app.actions['sync-sms-now']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'sync-now',
+    });
+    expect(starter.app.actions['disable-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'disable',
+    });
+    const setup = starter.app.screens.find((screen) => screen.id === 'setup');
+    expect(JSON.stringify(setup)).toContain('smsDeviceToken');
+    expect(JSON.stringify(setup)).toContain('configure-sms');
   });
 
   it('plans a fresh install with the registry last and preserves existing rows', () => {

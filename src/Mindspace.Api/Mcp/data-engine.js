@@ -3563,7 +3563,7 @@ function walletSmsStarter() {
         kind: 'mindspace-app',
         title: 'Wallet SMS',
         startScreen: 'review',
-        state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0 },
+        state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: '' },
         queries: {
             transactions: {
                 path: exports.WALLET_SMS_TRANSACTIONS,
@@ -3742,6 +3742,33 @@ function walletSmsStarter() {
                 connector: 'wallet-budgetbakers',
                 capability: 'list-categories',
             },
+            'save-sms-token': {
+                kind: 'invoke-native',
+                plugin: 'sms-sync',
+                method: 'configure',
+                payload: {
+                    deviceToken: { state: 'smsDeviceToken' },
+                    vault: { value: 'Wallet SMS' },
+                },
+            },
+            'clear-sms-token': { kind: 'set-state', state: 'smsDeviceToken', value: '' },
+            'configure-sms': { kind: 'sequence', actions: ['save-sms-token', 'clear-sms-token'] },
+            'enable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'enable' },
+            'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status' },
+            'preview-sms-import': {
+                kind: 'invoke-native',
+                plugin: 'sms-sync',
+                method: 'count-recent',
+                payload: { days: { value: 30 } },
+            },
+            'import-sms': {
+                kind: 'invoke-native',
+                plugin: 'sms-sync',
+                method: 'import-recent',
+                payload: { days: { value: 30 } },
+            },
+            'sync-sms-now': { kind: 'invoke-native', plugin: 'sms-sync', method: 'sync-now' },
+            'disable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'disable' },
         },
         screens: [
             {
@@ -3871,7 +3898,49 @@ function walletSmsStarter() {
                 title: 'Setup',
                 root: stack('setup-root', [
                     heading('setup-title', 'Setup'),
-                    text('setup-help', 'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once.'),
+                    text('setup-help', 'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once, then paste it under SMS capture below.'),
+                    heading('sms-capture-title', 'SMS capture (Android app)'),
+                    text('sms-capture-help', 'Live capture runs only in the Mindspace Android app: it reads transaction SMS on the phone, drops OTPs and balance-only messages on the phone, and posts the rest as Review rows. Paste the once-shown device token here — it is stored only in encrypted phone storage, never in this vault, and the field clears after a successful save.'),
+                    {
+                        id: 'sms-token-input',
+                        component: 'ui.input',
+                        props: { label: 'Device token', state: 'smsDeviceToken' },
+                    },
+                    {
+                        id: 'sms-configure-button',
+                        component: 'ui.button',
+                        props: { label: 'Save device token on this phone', action: 'configure-sms' },
+                    },
+                    {
+                        id: 'sms-enable-button',
+                        component: 'ui.button',
+                        props: { label: 'Allow SMS access', action: 'enable-sms' },
+                    },
+                    {
+                        id: 'sms-status-button',
+                        component: 'ui.button',
+                        props: { label: 'Check SMS capture', action: 'check-sms' },
+                    },
+                    {
+                        id: 'sms-preview-button',
+                        component: 'ui.button',
+                        props: { label: 'Preview last 30 days', action: 'preview-sms-import' },
+                    },
+                    {
+                        id: 'sms-import-button',
+                        component: 'ui.button',
+                        props: { label: 'Import last 30 days', action: 'import-sms' },
+                    },
+                    {
+                        id: 'sms-sync-button',
+                        component: 'ui.button',
+                        props: { label: 'Sync queued SMS now', action: 'sync-sms-now' },
+                    },
+                    {
+                        id: 'sms-disable-button',
+                        component: 'ui.button',
+                        props: { label: 'Pause SMS capture', action: 'disable-sms' },
+                    },
                     {
                         id: 'check-button',
                         component: 'ui.button',
@@ -5052,7 +5121,7 @@ function prepareAppRecordSequence(source, files, revisions, change, now, assets 
     if (!action)
         throw Error('Unknown app action.');
     const state = (0, app_composition_1.appState)(app, change.state);
-    if (['sequence', 'navigate', 'set-state', 'invoke-connector'].includes(action.kind))
+    if (['sequence', 'navigate', 'set-state', 'invoke-connector', 'invoke-native'].includes(action.kind))
         return { operations: [], effects: (0, app_composition_1.appActionEffects)(app, change.action, state) };
     const staged = { ...files }, operations = new Map();
     const prepare = (input) => {
@@ -6227,15 +6296,19 @@ function parseAppComposition(source) {
                 (!Object.hasOwn(a.state, action.state) ||
                     !scalar(action.value) ||
                     typeof action.value !== typeof a.state[action.state])) ||
-            !['navigate', 'set-state', 'invoke-connector', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
+            !['navigate', 'set-state', 'invoke-connector', 'invoke-native', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
         if (action.kind === 'set-state' &&
             Object.values(a.queries).some((q) => q.pageState === action.state) &&
             !pageIndex(action.value))
             throw Error('Pagination actions need a nonnegative integer page (0–9999).');
-        if (action.kind === 'invoke-connector') {
-            if (!safe(action.connector) || !safe(action.capability))
-                throw Error('Connector actions need a connector and capability name.');
+        if (action.kind === 'invoke-connector' || action.kind === 'invoke-native') {
+            const ownerName = action.kind === 'invoke-connector' ? action.connector : action.plugin;
+            const methodName = action.kind === 'invoke-connector' ? action.capability : action.method;
+            if (!safe(ownerName) || !safe(methodName))
+                throw Error(action.kind === 'invoke-connector'
+                    ? 'Connector actions need a connector and capability name.'
+                    : 'Native actions need a plugin and method name.');
             if (action.payload !== undefined) {
                 if (!object(action.payload) || Object.keys(action.payload).length > 20)
                     throw Error('Connector payloads need 0–20 bounded fields.');
@@ -6353,13 +6426,16 @@ function uiActionLeaves(app, id, stack = []) {
     const action = app.actions[id];
     if (!action)
         throw Error('UI action is unavailable.');
-    if (action.kind === 'navigate' || action.kind === 'set-state' || action.kind === 'invoke-connector')
+    if (action.kind === 'navigate' ||
+        action.kind === 'set-state' ||
+        action.kind === 'invoke-connector' ||
+        action.kind === 'invoke-native')
         return [action];
     if (action.kind !== 'sequence' ||
         !Array.isArray(action.actions) ||
         !action.actions.length ||
         action.actions.length > 12)
-        throw Error('UI sequences reference 1–12 navigation/state/connector actions, not record writes.');
+        throw Error('UI sequences reference 1–12 navigation/state/connector/native actions, not record writes.');
     const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
     if (leaves.length > 12 ||
         leaves.filter((a) => a.kind === 'navigate').length > 1 ||
@@ -6391,6 +6467,7 @@ function appActionEffects(app, id, input = {}) {
     let state = appState(app, input);
     let screen;
     const connectorCalls = [];
+    const nativeCalls = [];
     for (const action of uiActionLeaves(app, id)) {
         if (action.kind === 'set-state')
             state = updateAppState(app, state, action.state, action.value);
@@ -6402,8 +6479,19 @@ function appActionEffects(app, id, input = {}) {
                 capability: action.capability,
                 payload: connectorPayload(app, action.payload, state),
             });
+        else if (action.kind === 'invoke-native')
+            nativeCalls.push({
+                plugin: action.plugin,
+                method: action.method,
+                payload: connectorPayload(app, action.payload, state),
+            });
     }
-    return { state, ...(screen ? { screen } : {}), ...(connectorCalls.length ? { connectorCalls } : {}) };
+    return {
+        state,
+        ...(screen ? { screen } : {}),
+        ...(connectorCalls.length ? { connectorCalls } : {}),
+        ...(nativeCalls.length ? { nativeCalls } : {}),
+    };
 }
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 9999;

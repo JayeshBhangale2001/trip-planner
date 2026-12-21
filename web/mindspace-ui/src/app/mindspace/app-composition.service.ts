@@ -10,6 +10,7 @@ import { VaultApi } from './vault-api';
 import { AuthService } from './auth.service';
 import { AppCommandService } from './app-command.service';
 import { compositionStarter, parseAppComposition } from './lib/app-composition';
+import { invokeNativePlugin } from './sms-sync';
 import {
   DEFAULT_APP_PAGE_PATH,
   EXPENSES_PAGE_PATH,
@@ -171,6 +172,25 @@ export class AppCompositionService {
     if (!result.ok)
       throw Error(result.detail || result.errorCode || `${capability} failed`);
     return result.data ?? result;
+  }
+  async invokeNative(
+    plugin: string,
+    method: string,
+    payload: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    const context = this.vault.contextId(),
+      account = this.auth.contextId();
+    const result = await invokeNativePlugin(plugin, method, payload);
+    if (context !== this.vault.contextId() || account !== this.auth.contextId())
+      throw Error('Account or vault changed.');
+    if (
+      result !== null &&
+      typeof result === 'object' &&
+      'summary' in result &&
+      typeof (result as { summary: unknown }).summary === 'string'
+    )
+      this.vault.notice.set((result as { summary: string }).summary);
+    return result;
   }
   async uploadFile(
     action: string,

@@ -108,10 +108,16 @@ export interface ConnectorCall {
   capability: string;
   payload: Record<string, AppValue | null>;
 }
+export interface NativeCall {
+  plugin: string;
+  method: string;
+  payload: Record<string, AppValue | null>;
+}
 export type AppAction =
   | { kind: 'navigate'; screen: string }
   | { kind: 'set-state'; state: string; value: AppValue }
   | { kind: 'invoke-connector'; connector: string; capability: string; payload?: Record<string, ConnectorPayloadValue> }
+  | { kind: 'invoke-native'; plugin: string; method: string; payload?: Record<string, ConnectorPayloadValue> }
   | { kind: 'sequence'; actions: string[] }
   | {
       kind: 'save-record';
@@ -476,7 +482,7 @@ export function parseAppComposition(source: string): AppComposition {
         (!Object.hasOwn(a.state, action.state) ||
           !scalar(action.value) ||
           typeof action.value !== typeof a.state[action.state])) ||
-      !['navigate', 'set-state', 'invoke-connector', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
+      !['navigate', 'set-state', 'invoke-connector', 'invoke-native', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
     if (
@@ -485,9 +491,15 @@ export function parseAppComposition(source: string): AppComposition {
       !pageIndex(action.value)
     )
       throw Error('Pagination actions need a nonnegative integer page (0–9999).');
-    if (action.kind === 'invoke-connector') {
-      if (!safe(action.connector) || !safe(action.capability))
-        throw Error('Connector actions need a connector and capability name.');
+    if (action.kind === 'invoke-connector' || action.kind === 'invoke-native') {
+      const ownerName = action.kind === 'invoke-connector' ? action.connector : action.plugin;
+      const methodName = action.kind === 'invoke-connector' ? action.capability : action.method;
+      if (!safe(ownerName) || !safe(methodName))
+        throw Error(
+          action.kind === 'invoke-connector'
+            ? 'Connector actions need a connector and capability name.'
+            : 'Native actions need a plugin and method name.',
+        );
       if (action.payload !== undefined) {
         if (!object(action.payload) || Object.keys(action.payload).length > 20)
           throw Error('Connector payloads need 0–20 bounded fields.');
@@ -618,7 +630,12 @@ function uiActionLeaves(
     throw Error('UI action sequence has a missing action, cycle or depth above four.');
   const action = app.actions[id];
   if (!action) throw Error('UI action is unavailable.');
-  if (action.kind === 'navigate' || action.kind === 'set-state' || action.kind === 'invoke-connector')
+  if (
+    action.kind === 'navigate' ||
+    action.kind === 'set-state' ||
+    action.kind === 'invoke-connector' ||
+    action.kind === 'invoke-native'
+  )
     return [action];
   if (
     action.kind !== 'sequence' ||
@@ -626,7 +643,7 @@ function uiActionLeaves(
     !action.actions.length ||
     action.actions.length > 12
   )
-    throw Error('UI sequences reference 1–12 navigation/state/connector actions, not record writes.');
+    throw Error('UI sequences reference 1–12 navigation/state/connector/native actions, not record writes.');
   const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
   if (
     leaves.length > 12 ||
@@ -665,6 +682,7 @@ export function appActionEffects(
   let state = appState(app, input);
   let screen: string | undefined;
   const connectorCalls: ConnectorCall[] = [];
+  const nativeCalls: NativeCall[] = [];
   for (const action of uiActionLeaves(app, id)) {
     if (action.kind === 'set-state') state = updateAppState(app, state, action.state, action.value);
     else if (action.kind === 'navigate') screen = action.screen;
@@ -674,8 +692,19 @@ export function appActionEffects(
         capability: action.capability,
         payload: connectorPayload(app, action.payload, state),
       });
+    else if (action.kind === 'invoke-native')
+      nativeCalls.push({
+        plugin: action.plugin,
+        method: action.method,
+        payload: connectorPayload(app, action.payload, state),
+      });
   }
-  return { state, ...(screen ? { screen } : {}), ...(connectorCalls.length ? { connectorCalls } : {}) };
+  return {
+    state,
+    ...(screen ? { screen } : {}),
+    ...(connectorCalls.length ? { connectorCalls } : {}),
+    ...(nativeCalls.length ? { nativeCalls } : {}),
+  };
 }
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v: unknown): v is number =>

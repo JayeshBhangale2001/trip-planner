@@ -277,3 +277,77 @@ describe('generic invoke-connector actions', () => {
     expect(() => validateAppComposition(JSON.stringify(broken), files)).toThrow(/declared state/);
   });
 });
+
+describe('generic invoke-native actions', () => {
+  it('resolves native payloads from state through appActionEffects and clears the token after', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const effects = appActionEffects(starter.app, 'configure-sms', {
+      selectedId: '',
+      txPage: 0,
+      histPage: 0,
+      mapPage: 0,
+      smsDeviceToken: 'msd_testtoken',
+    });
+    expect(effects.nativeCalls).toEqual([
+      {
+        plugin: 'sms-sync',
+        method: 'configure',
+        payload: { deviceToken: 'msd_testtoken', vault: 'Wallet SMS' },
+      },
+    ]);
+    expect(effects.state.smsDeviceToken).toBe('');
+    expect(effects.connectorCalls).toBeUndefined();
+  });
+
+  it('resolves a literal days payload for the 30-day preview', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const effects = appActionEffects(starter.app, 'preview-sms-import', {
+      selectedId: '',
+      txPage: 0,
+      histPage: 0,
+      mapPage: 0,
+      smsDeviceToken: '',
+    });
+    expect(effects.nativeCalls).toEqual([
+      { plugin: 'sms-sync', method: 'count-recent', payload: { days: 30 } },
+    ]);
+  });
+
+  it('prepares an invoke-native change as effects only, with no vault operations', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const files = Object.fromEntries(starter.files.map((f) => [f.path, f.text]));
+    const revisions = Object.fromEntries(Object.keys(files).map((k) => [k, 4]));
+    const prepared = prepareAppRecordSequence(
+      JSON.stringify(starter.app),
+      files,
+      revisions,
+      {
+        action: 'configure-sms',
+        mode: 'create',
+        values: {},
+        state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: 'msd_testtoken' },
+      },
+      now,
+    );
+    expect(prepared.operations).toEqual([]);
+    expect(prepared.effects.nativeCalls).toEqual([
+      {
+        plugin: 'sms-sync',
+        method: 'configure',
+        payload: { deviceToken: 'msd_testtoken', vault: 'Wallet SMS' },
+      },
+    ]);
+  });
+
+  it('rejects native payload state that the app does not declare', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const broken = JSON.parse(JSON.stringify(starter.app));
+    broken.actions['save-sms-token'].payload = { deviceToken: { state: 'missingState' } };
+    const files = Object.fromEntries(starter.files.map((f) => [f.path, f.text]));
+    expect(() => validateAppComposition(JSON.stringify(broken), files)).toThrow(/declared state/);
+  });
+});

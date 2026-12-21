@@ -42,6 +42,11 @@ export interface CompositionProps {
     capability: string,
     payload: Record<string, AppValue | null>,
   ) => Promise<unknown>;
+  invokeNative?: (
+    plugin: string,
+    method: string,
+    payload: Record<string, AppValue | null>,
+  ) => Promise<unknown>;
   source: string;
   appPath?: string;
   revision: number;
@@ -404,7 +409,8 @@ export function CompositionApp(p: CompositionProps) {
     try {
       const effects = appActionEffects(draft, id, state);
       const calls = effects.connectorCalls ?? [];
-      if (!calls.length) {
+      const nativeCalls = effects.nativeCalls ?? [];
+      if (!calls.length && !nativeCalls.length) {
         setState(effects.state);
         if (effects.screen) p.navigate(effects.screen, false);
         setError('');
@@ -415,6 +421,10 @@ export function CompositionApp(p: CompositionProps) {
           for (const call of calls) {
             if (!p.invokeConnector) throw Error('Connector actions are not available here.');
             await p.invokeConnector(call.connector, call.capability, call.payload);
+          }
+          for (const call of nativeCalls) {
+            if (!p.invokeNative) throw Error('Native actions are not available here.');
+            await p.invokeNative(call.plugin, call.method, call.payload);
           }
           setState(effects.state);
           if (effects.screen) p.navigate(effects.screen, false);
@@ -610,7 +620,8 @@ export function CompositionApp(p: CompositionProps) {
                   try {
                     const effects = appActionEffects(draft, definition.onSuccess, state);
                     const calls = effects.connectorCalls ?? [];
-                    if (!calls.length) {
+                    const nativeCalls = effects.nativeCalls ?? [];
+                    if (!calls.length && !nativeCalls.length) {
                       setState(effects.state);
                       if (effects.screen) p.navigate(effects.screen, false);
                     } else {
@@ -620,6 +631,11 @@ export function CompositionApp(p: CompositionProps) {
                             if (!p.invokeConnector)
                               throw Error('Connector actions are not available here.');
                             await p.invokeConnector(call.connector, call.capability, call.payload);
+                          }
+                          for (const call of nativeCalls) {
+                            if (!p.invokeNative)
+                              throw Error('Native actions are not available here.');
+                            await p.invokeNative(call.plugin, call.method, call.payload);
                           }
                           setState(effects.state);
                           if (effects.screen) p.navigate(effects.screen, false);
