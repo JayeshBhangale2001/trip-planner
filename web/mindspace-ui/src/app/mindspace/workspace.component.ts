@@ -885,7 +885,7 @@ export class WorkspaceComponent {
     if (!raw) {
       const files = this.vault.filePaths();
       const start = routeFile && files.includes(routeFile) ? routeFile : files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md')) ?? files[0];
-      if (start) this.openFile(start, undefined, false, false);
+      if (start) this.openFile(start, undefined, false, false, 'read'); // startup landing defaults to reading mode; user-opened fresh tabs still default to Visual (G-02)
       return;
     }
     try {
@@ -896,7 +896,7 @@ export class WorkspaceComponent {
         for (const tab of pane.tabs) {
           if (tab.kind === 'graph') tabs.push({ id: uid(), kind: 'graph', scope: tab.scope ?? 'vault', focusPath: tab.focusPath ?? null });
           else if (tab.kind === 'mind' && tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'mind', path: tab.path });
-          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode === 'live' || tab.mode === 'source' ? tab.mode : tab.mode === 'read' ? 'read' : this.defaultFileMode(tab.path), mind: Boolean(tab.mind) });
+          else if (tab.path && files.has(tab.path)) tabs.push({ id: uid(), kind: 'file', path: tab.path, mode: tab.mode === 'live' || tab.mode === 'source' || tab.mode === 'read' ? tab.mode : 'read', mind: Boolean(tab.mind) });
         }
         return { id: index === 0 ? 'main' : uid(), tabs, activeId: (tabs.find(t => t.kind === 'file' && t.path === pane.activePath) ?? tabs[pane.activeIndex ?? 0] ?? tabs[0])?.id ?? '', focused:pane.focused };
       }).filter((pane) => pane.tabs.length);
@@ -914,7 +914,7 @@ export class WorkspaceComponent {
     if (!this.panes().some((pane) => pane.tabs.length)) {
       const files = this.vault.filePaths();
       const start = routeFile && files.includes(routeFile) ? routeFile : files.includes('Welcome.md') ? 'Welcome.md' : files.find((file) => file.endsWith('.md')) ?? files[0];
-      if (start) this.openFile(start, undefined, false, false);
+      if (start) this.openFile(start, undefined, false, false, 'read'); // startup landing defaults to reading mode; user-opened fresh tabs still default to Visual (G-02)
     }
   }
 
@@ -1373,7 +1373,7 @@ export class WorkspaceComponent {
     input.value = '';
   }
 
-  protected openFile(path: string, heading?: string, newTab = false, publish = true): void {
+  protected openFile(path: string, heading?: string, newTab = false, publish = true, mode?: FileMode): void {
     if (!path) return;
     this.board.set(null);
     this.pageMenu.set('');
@@ -1395,7 +1395,7 @@ export class WorkspaceComponent {
     const paneId = this.activePaneId();
     this.lastFile.set(path);
     // G-02 (narrowed at integration): fresh markdown tabs open editable (Visual); structured pages open in Read below.
-    const tab: FileTab = { id: uid(), kind: 'file', path, mode: this.defaultFileMode(path), heading };
+    const tab: FileTab = { id: uid(), kind: 'file', path, mode: mode ?? this.defaultFileMode(path), heading };
     this.panes.set(panes.map((pane) => pane.id === paneId ? { ...pane, tabs: [...pane.tabs, tab], activeId: tab.id } : pane));
     this.remember();
     if (publish) this.publishUrl(path, heading);
