@@ -3,7 +3,6 @@
    Fixes are layout, sizing and contrast only — no behaviour changes. */
 
 /* --- Stronger light-theme hierarchy (washed-out greys were the core complaint) --- */
-:root,
 [data-theme='light'] {
   --muted: #5c5a55;
   --faint: #76746f;
