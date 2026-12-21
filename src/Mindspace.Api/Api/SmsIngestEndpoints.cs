@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Mindspace.Infrastructure.Auth;
 using Mindspace.Infrastructure.Sms;
 using Mindspace.Infrastructure.Vault;
@@ -35,6 +36,24 @@ public static class SmsIngestEndpoints
         {
             RequireUserToken(context);
             return Results.Ok(await sync.SyncTransactionAsync(id, null, ct));
+        });
+
+        group.MapPost("/transactions/{id}/learn", async (string id, HttpContext context, WalletSmsLearningService learn, CancellationToken ct) =>
+        {
+            RequireUserToken(context);
+            return Results.Ok(await learn.LearnFromTransactionAsync(id, null, ct));
+        });
+
+        group.MapPost("/import/preview", async (JsonObject snapshot, HttpContext context, WalletSmsImportService import, CancellationToken ct) =>
+        {
+            RequireUserToken(context);
+            return Results.Ok(await import.PreviewAsync(snapshot, null, DateTimeOffset.UtcNow, ct));
+        });
+
+        group.MapPost("/import/apply", async (JsonObject snapshot, HttpContext context, WalletSmsImportService import, CancellationToken ct) =>
+        {
+            RequireUserToken(context);
+            return Results.Ok(await import.ApplyAsync(snapshot, null, DateTimeOffset.UtcNow, ct));
         });
 
         group.MapPost("/auto-sync", async (HttpContext context, WalletSmsSyncService sync, CancellationToken ct) =>

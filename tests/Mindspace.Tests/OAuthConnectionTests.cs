@@ -171,7 +171,7 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         var raw=await response.Content.ReadAsStringAsync();
         var json=raw.Contains("data:")?raw.Split('\n').First(x=>x.StartsWith("data:"))[5..].Trim():raw;
         var tools = JsonDocument.Parse(json).RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
-        Assert.Equal(160, tools.Length);
+        Assert.Equal(163, tools.Length);
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_food");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "log_exercise");
         var food = tools.Single(t => t.GetProperty("name").GetString() == "log_food");
@@ -191,6 +191,9 @@ public sealed class OAuthConnectionTests : IAsyncLifetime
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "sync_wallet_sms_transaction");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "sync_eligible_wallet_sms_transactions");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "register_sms_device");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "learn_wallet_sms_transaction");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "preview_wallet_sms_import");
+        Assert.Contains(tools, t => t.GetProperty("name").GetString() == "apply_wallet_sms_import");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "list_vault_apps");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "preview_publication");
         Assert.Contains(tools, t => t.GetProperty("name").GetString() == "inspect_style_contract");

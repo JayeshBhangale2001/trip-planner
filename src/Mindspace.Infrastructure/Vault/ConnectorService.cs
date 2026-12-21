@@ -86,6 +86,8 @@ public sealed class ConnectorService(
         // grants are still enforced inside those invokes. The Setup screen tells
         // the owner to grant those, so this capability needs no separate grant.
         new("sync-sms-transaction", "action", "external", false),
+        // Composite like sync: learns into the vault only; no Wallet call, no grant needed.
+        new("learn-sms-transaction", "action", "external", false),
     ];
 
     private readonly WalletBudgetbakersClient walletClient = wallet
@@ -331,6 +333,25 @@ public sealed class ConnectorService(
                 return new WalletCallResult(outcome.Status == "Synced",
                     outcome.Status == "Synced" ? "" : string.IsNullOrWhiteSpace(outcome.ErrorCode) ? "sync_blocked" : outcome.ErrorCode,
                     outcome.Detail, data);
+            }
+            case "learn-sms-transaction":
+            {
+                var transactionId = PayloadString(payload, "transactionId") ?? PayloadString(payload, "id");
+                if (string.IsNullOrWhiteSpace(transactionId))
+                    return Invalid("learn-sms-transaction needs transactionId.");
+                var learn = services?.GetService<WalletSmsLearningService>();
+                if (learn is null)
+                    return Invalid("Wallet SMS learning is unavailable on this server (the learning service is not registered).");
+                var outcome = await learn.LearnFromTransactionAsync(transactionId.Trim(), PayloadString(payload, "vault"), ct);
+                var data = new JsonObject
+                {
+                    ["transactionId"] = outcome.TransactionId,
+                    ["templateId"] = outcome.TemplateId,
+                    ["templateSkipReason"] = outcome.TemplateSkipReason,
+                    ["mappingLearned"] = outcome.MappingLearned,
+                    ["categoryLearned"] = outcome.CategoryLearned,
+                };
+                return new WalletCallResult(true, "", "Learned from this correction.", data);
             }
             default:
                 return Invalid($"Unknown wallet-budgetbakers action '{action}'.");

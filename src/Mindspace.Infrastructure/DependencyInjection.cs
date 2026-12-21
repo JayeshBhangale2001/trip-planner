@@ -39,6 +39,9 @@ public static class DependencyInjection
         services.AddScoped<SmsParser>();
         services.AddScoped<SmsIngestService>();
         services.AddScoped<WalletSmsSyncService>();
+        services.AddScoped<WalletSmsLearningService>();
+        services.AddScoped<WalletSmsImportService>();
+        services.AddScoped<WalletSmsCloudSuggestService>();
         services.AddScoped<WelcomeSeeder>();
         return services;
     }
