@@ -13,6 +13,14 @@ import {
   gymStarter,
   planExploreInstall,
   planGymInstall,
+  planWalletSmsInstall,
+  walletSmsStarter,
+  WALLET_SMS_APP_PATH,
+  WALLET_SMS_CATEGORIES,
+  WALLET_SMS_DEVICES,
+  WALLET_SMS_MAPPINGS,
+  WALLET_SMS_TEMPLATES,
+  WALLET_SMS_TRANSACTIONS,
 } from './app-templates';
 
 const row = (id: string, values: Record<string, unknown>) => ({
@@ -122,5 +130,146 @@ describe('explore world template', () => {
     expect(app.screens.some((screen: { root: { slots?: { content?: { component: string }[] } } }) =>
       JSON.stringify(screen).includes('preset:place-title'),
     )).toBe(true);
+  });
+});
+
+describe('wallet sms composition template', () => {
+  it('builds the five databases with the server property ids', () => {
+    const starter = walletSmsStarter();
+    expect(starter.app.title).toBe('Wallet SMS');
+    expect(starter.app.startScreen).toBe('review');
+    expect(starter.app.screens.map((screen) => screen.id)).toEqual([
+      'review',
+      'detail',
+      'history',
+      'learn',
+      'setup',
+    ]);
+    const transactions = JSON.parse(
+      starter.files.find((file) => file.path === WALLET_SMS_TRANSACTIONS)!.text,
+    );
+    expect(transactions.properties.map((prop: { id: string }) => prop.id)).toEqual([
+      'name',
+      'fingerprint',
+      'sender',
+      'rawbody',
+      'receivedat',
+      'transactiondate',
+      'amountminor',
+      'currency',
+      'kind',
+      'merchant',
+      'accountkey',
+      'walletaccount',
+      'category',
+      'status',
+      'reasons',
+      'templateid',
+      'walletrecordid',
+      'syncmarker',
+      'reference',
+    ]);
+    const mappings = JSON.parse(
+      starter.files.find((file) => file.path === WALLET_SMS_MAPPINGS)!.text,
+    );
+    expect(
+      mappings.properties.find((prop: { id: string }) => prop.id === 'walletaccountname')?.name,
+    ).toBe('To Wallet account');
+    const templates = JSON.parse(
+      starter.files.find((file) => file.path === WALLET_SMS_TEMPLATES)!.text,
+    );
+    expect(templates.properties.map((prop: { id: string }) => prop.id)).toEqual([
+      'name',
+      'senderpattern',
+      'spec',
+      'enabled',
+      'hits',
+      'origin',
+    ]);
+    expect(starter.app.actions['sync-wallet']).toMatchObject({
+      kind: 'invoke-connector',
+      connector: 'wallet-budgetbakers',
+      capability: 'sync-sms-transaction',
+    });
+    expect(starter.app.state).toMatchObject({ smsDeviceToken: '' });
+    expect(starter.app.actions['save-sms-token']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'configure',
+      payload: { deviceToken: { state: 'smsDeviceToken' }, vault: { value: 'Wallet SMS' } },
+    });
+    expect(starter.app.actions['configure-sms']).toEqual({
+      kind: 'sequence',
+      actions: ['save-sms-token', 'clear-sms-token'],
+    });
+    expect(starter.app.actions['enable-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'enable',
+    });
+    expect(starter.app.actions['preview-sms-import']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'count-recent',
+      payload: { days: { value: 30 } },
+    });
+    expect(starter.app.actions['import-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'import-recent',
+      payload: { days: { value: 30 } },
+    });
+    expect(starter.app.actions['sync-sms-now']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'sync-now',
+    });
+    expect(starter.app.actions['disable-sms']).toMatchObject({
+      kind: 'invoke-native',
+      plugin: 'sms-sync',
+      method: 'disable',
+    });
+    const setup = starter.app.screens.find((screen) => screen.id === 'setup');
+    expect(JSON.stringify(setup)).toContain('smsDeviceToken');
+    expect(JSON.stringify(setup)).toContain('configure-sms');
+  });
+
+  it('plans a fresh install with the registry last and preserves existing rows', () => {
+    const starter = walletSmsStarter();
+    const fresh = planWalletSmsInstall([]);
+    expect(fresh.map((op) => op.path)).toEqual([
+      WALLET_SMS_TRANSACTIONS,
+      WALLET_SMS_MAPPINGS,
+      WALLET_SMS_CATEGORIES,
+      WALLET_SMS_TEMPLATES,
+      WALLET_SMS_DEVICES,
+      WALLET_SMS_APP_PATH,
+      APPS_PATH,
+    ]);
+    const registry = JSON.parse(fresh.find((op) => op.path === APPS_PATH)!.text);
+    expect(registry.active).toBe('wallet-sms');
+    expect(registry.apps.map((app: { id: string }) => app.id)).toContain('wallet-sms');
+
+    const transactions = JSON.parse(starter.files[0].text);
+    transactions.rows = [
+      row('sms-1', { name: 'DMART', fingerprint: 'fp-1', status: 'Review' }),
+    ];
+    const ops = planWalletSmsInstall([
+      { path: WALLET_SMS_TRANSACTIONS, text: JSON.stringify(transactions), revision: 3 },
+    ]);
+    expect(ops.some((op) => op.path === WALLET_SMS_TRANSACTIONS)).toBe(false);
+  });
+
+  it('refuses an incompatible existing Transactions database', () => {
+    const starter = walletSmsStarter();
+    const transactions = JSON.parse(starter.files[0].text);
+    transactions.properties = transactions.properties.filter(
+      (prop: { id: string }) => prop.id !== 'amountminor',
+    );
+    expect(() =>
+      planWalletSmsInstall([
+        { path: WALLET_SMS_TRANSACTIONS, text: JSON.stringify(transactions), revision: 1 },
+      ]),
+    ).toThrow(/amountminor/);
   });
 });

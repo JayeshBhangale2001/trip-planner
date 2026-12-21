@@ -11,6 +11,7 @@ using Mindspace.Api.Auth;
 using Mindspace.Api.Mcp;
 using Mindspace.Infrastructure;
 using Mindspace.Infrastructure.Data;
+using Mindspace.Infrastructure.Connectors;
 using Mindspace.Infrastructure.Vault;
 
 var port = Environment.GetEnvironmentVariable("PORT");
@@ -43,6 +44,7 @@ builder.Services.AddScoped<CommandService>();
 builder.Services.AddScoped<AiMapService>();
 builder.Services.AddHttpClient("map-ai", c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddHttpClient("fitness-nutrition", c => c.Timeout = TimeSpan.FromSeconds(12));
+builder.Services.AddHttpClient<WalletBudgetbakersClient>(c => { c.BaseAddress = new Uri(WalletBudgetbakersClient.DefaultBaseAddress); c.Timeout = TimeSpan.FromSeconds(30); });
 builder.Services.AddScoped<OAuthService>();
 builder.Services.AddRateLimiter(options =>
 {
@@ -53,6 +55,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("fitness-external", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("sms-ingest", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
@@ -151,6 +156,7 @@ app.MapCalculationEndpoints();
 app.MapReminderEndpoints();
 app.MapAutomationEndpoints();
 app.MapConnectorEndpoints();
+app.MapSmsIngestEndpoints();
 app.MapFitnessEndpoints();
 app.MapContentEndpoints();
 app.MapPost("/api/components/action", (ComponentActionRequest r, ComponentLibraryService s, CancellationToken ct) => s.Action(r.Path,r.ActionId,r.ExpectedRevision,r.IdempotencyKey,r.InputsJson,r.TargetExpectedRevision,r.Vault,ct));

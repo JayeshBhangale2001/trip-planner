@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Nodes;
 using Mindspace.Infrastructure.Vault;
 using ModelContextProtocol.Server;
 
@@ -12,23 +13,36 @@ public sealed class ConnectorTools(ConnectorService connectors)
     public Task<IReadOnlyList<ConnectorStatus>> List(CancellationToken cancellationToken = default) => connectors.ListAsync(cancellationToken);
 
     [McpServerTool(Name = "save_connector_credential", Destructive = false, UseStructuredContent = true)]
-    [Description("Store this account's mock-connector secret. It is encrypted at rest per user and is not returned. No other connector is available, and nothing is sent.")]
-    public async Task<object> Save(string secret, CancellationToken cancellationToken = default)
+    [Description("Store this account's connector secret (default mock; wallet-budgetbakers for Wallet by BudgetBakers). It is encrypted at rest per user and is not returned. Nothing is sent.")]
+    public async Task<object> Save(string secret, string connector = ConnectorService.Mock, CancellationToken cancellationToken = default)
     {
-        await connectors.SaveAsync(ConnectorService.Mock, secret, cancellationToken);
-        return new { connector = ConnectorService.Mock, configured = true };
+        await connectors.SaveAsync(connector, secret, cancellationToken);
+        return new { connector, configured = true };
     }
 
     [McpServerTool(Name = "disconnect_connector", Idempotent = true, Destructive = true, UseStructuredContent = true)]
-    [Description("Delete this account's mock-connector secret and revoke all its action authorizations. The page and vault are unchanged.")]
-    public async Task<object> Disconnect(CancellationToken cancellationToken = default)
+    [Description("Delete this account's connector secret (default mock; wallet-budgetbakers for Wallet) and revoke all its action authorizations. The page and vault are unchanged.")]
+    public async Task<object> Disconnect(string connector = ConnectorService.Mock, CancellationToken cancellationToken = default)
     {
-        await connectors.DisconnectAsync(ConnectorService.Mock, cancellationToken);
-        return new { connector = ConnectorService.Mock, configured = false };
+        await connectors.DisconnectAsync(connector, cancellationToken);
+        return new { connector, configured = false };
     }
 
     [McpServerTool(Name = "invoke_mock_connector", Idempotent = false, Destructive = false, UseStructuredContent = true)]
     [Description("Run one declared mock-connector capability and report only the secret's length. Actions: health (read), count-secret (default), send-test (external effect; returns authorization_required until the owner grants it in Connectors). The mock sends nothing outside this server and never returns the secret. Rate limited to 30 calls per minute per account and action.")]
     public Task<ConnectorResult> Invoke(string? action = null, CancellationToken cancellationToken = default) =>
         connectors.InvokeAsync(ConnectorService.Mock, cancellationToken, action);
+
+    [McpServerTool(Name = "invoke_connector", Idempotent = false, Destructive = false, UseStructuredContent = true)]
+    [Description("Run one declared capability of any granted connector (mock or wallet-budgetbakers). External-effect actions return authorization_required until the owner grants them in Connectors. Wallet actions: list-accounts, list-categories, find-by-marker (payload {marker}), create-record (payload {accountId, amountMinor signed, currencyCode, categoryId?, counterParty?, title?, marker, recordDate?}), create-transfer (payload {accountId source, destinationAccountId, amountMinor, currencyCode, marker}). Writes are spaced at least 20 seconds apart. The stored secret is never returned. Rate limited to 30 calls per minute per account, connector and action.")]
+    public Task<ConnectorInvokeResult> InvokeConnector(string connector, string? action = null, string? payloadJson = null, CancellationToken cancellationToken = default)
+    {
+        JsonObject? payload = null;
+        if (!string.IsNullOrWhiteSpace(payloadJson))
+        {
+            payload = JsonNode.Parse(payloadJson) as JsonObject
+                ?? throw new VaultException("payloadJson must be a JSON object.");
+        }
+        return connectors.InvokeAsync(connector, action, payload, cancellationToken);
+    }
 }

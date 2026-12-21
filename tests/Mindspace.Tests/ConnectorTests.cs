@@ -28,7 +28,7 @@ public sealed class ConnectorTests
         await service.SaveAsync(ConnectorService.Mock, secret, CancellationToken.None);
         var stored = await t.Db.ConnectorCredentials.AsNoTracking().SingleAsync();
         Assert.DoesNotContain(secret, stored.Ciphertext);
-        var listed = Assert.Single(await service.ListAsync(CancellationToken.None));
+        var listed = (await service.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock);
         Assert.True(listed.Configured);
         Assert.Equal("local", listed.Delivery);
         var json = System.Text.Json.JsonSerializer.Serialize(listed);
@@ -39,10 +39,10 @@ public sealed class ConnectorTests
         await service.SaveAsync(ConnectorService.Mock, "rotated-token", CancellationToken.None);
         Assert.Equal(1, await t.Db.ConnectorCredentials.CountAsync());
         var bob = new ConnectorService(t.Db, Access("bob"), Protector());
-        Assert.False(Assert.Single(await bob.ListAsync(CancellationToken.None)).Configured);
+        Assert.False((await bob.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock).Configured);
         await Assert.ThrowsAsync<VaultException>(() => bob.InvokeAsync(ConnectorService.Mock, CancellationToken.None));
         await service.DisconnectAsync(ConnectorService.Mock, CancellationToken.None);
-        Assert.False(Assert.Single(await service.ListAsync(CancellationToken.None)).Configured);
+        Assert.False((await service.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock).Configured);
         var texts = await t.Db.VaultFiles.Select(file => file.Text).ToListAsync();
         Assert.DoesNotContain(secret, string.Join('\n', texts));
     }
@@ -65,7 +65,7 @@ public sealed class ConnectorTests
         const string secret = "synthetic-token";
         await service.SaveAsync(ConnectorService.Mock, secret, CancellationToken.None);
 
-        var listed = Assert.Single(await service.ListAsync(CancellationToken.None));
+        var listed = (await service.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock);
         Assert.Equal(1, listed.Version);
         Assert.Equal("local", listed.Delivery);
         Assert.Contains(listed.Capabilities, c => c.Id == "health" && c.Kind == "read" && c.Effect == "local" && !c.RequiresAuthorization);
@@ -96,7 +96,7 @@ public sealed class ConnectorTests
         await service.GrantAsync(ConnectorService.Mock, "send-test", CancellationToken.None);
         await service.GrantAsync(ConnectorService.Mock, "send-test", CancellationToken.None);
         Assert.Equal(1, await t.Db.ConnectorGrants.CountAsync());
-        Assert.Contains("send-test", Assert.Single(await service.ListAsync(CancellationToken.None)).GrantedActions);
+        Assert.Contains("send-test", (await service.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock).GrantedActions);
         var sent = await service.InvokeAsync(ConnectorService.Mock, CancellationToken.None, "send-test");
         Assert.True(sent.Ok);
         Assert.Equal("external", sent.Effect);
@@ -113,7 +113,7 @@ public sealed class ConnectorTests
         // Disconnect revokes grants too, and no vault text ever held the secret.
         await service.GrantAsync(ConnectorService.Mock, "send-test", CancellationToken.None);
         await service.DisconnectAsync(ConnectorService.Mock, CancellationToken.None);
-        Assert.Empty(Assert.Single(await service.ListAsync(CancellationToken.None)).GrantedActions);
+        Assert.Empty((await service.ListAsync(CancellationToken.None)).Single(status => status.Connector == ConnectorService.Mock).GrantedActions);
         Assert.Equal(0, await t.Db.ConnectorGrants.CountAsync(g => g.Subject == "alice-contract"));
         var texts = await t.Db.VaultFiles.Select(file => file.Text).ToListAsync();
         Assert.DoesNotContain(secret, string.Join('\n', texts));
