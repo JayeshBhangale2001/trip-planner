@@ -37,6 +37,11 @@ export interface CompositionProps {
   revisions: Record<string, number>;
   draftScope: string;
   mutate: (change: AppRecordChange, appRevision: number, dataRevision: number) => Promise<void>;
+  invokeConnector?: (
+    connector: string,
+    capability: string,
+    payload: Record<string, AppValue | null>,
+  ) => Promise<unknown>;
   source: string;
   appPath?: string;
   revision: number;
@@ -398,9 +403,26 @@ export function CompositionApp(p: CompositionProps) {
     if (!a) return;
     try {
       const effects = appActionEffects(draft, id, state);
-      setState(effects.state);
-      if (effects.screen) p.navigate(effects.screen, false);
-      setError('');
+      const calls = effects.connectorCalls ?? [];
+      if (!calls.length) {
+        setState(effects.state);
+        if (effects.screen) p.navigate(effects.screen, false);
+        setError('');
+        return;
+      }
+      void (async () => {
+        try {
+          for (const call of calls) {
+            if (!p.invokeConnector) throw Error('Connector actions are not available here.');
+            await p.invokeConnector(call.connector, call.capability, call.payload);
+          }
+          setState(effects.state);
+          if (effects.screen) p.navigate(effects.screen, false);
+          setError('');
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      })();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -587,8 +609,25 @@ export function CompositionApp(p: CompositionProps) {
                   }
                   try {
                     const effects = appActionEffects(draft, definition.onSuccess, state);
-                    setState(effects.state);
-                    if (effects.screen) p.navigate(effects.screen, false);
+                    const calls = effects.connectorCalls ?? [];
+                    if (!calls.length) {
+                      setState(effects.state);
+                      if (effects.screen) p.navigate(effects.screen, false);
+                    } else {
+                      void (async () => {
+                        try {
+                          for (const call of calls) {
+                            if (!p.invokeConnector)
+                              throw Error('Connector actions are not available here.');
+                            await p.invokeConnector(call.connector, call.capability, call.payload);
+                          }
+                          setState(effects.state);
+                          if (effects.screen) p.navigate(effects.screen, false);
+                        } catch (e) {
+                          setError((e as Error).message);
+                        }
+                      })();
+                    }
                   } catch (e) {
                     setError((e as Error).message);
                   }

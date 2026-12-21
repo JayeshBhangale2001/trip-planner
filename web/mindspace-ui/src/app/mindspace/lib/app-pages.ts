@@ -14,6 +14,7 @@ export const TRIP_PLANNER_PAGE_PATH = 'Apps/Trip Planner.md';
 export const EXPLORE_WORLD_PAGE_PATH = 'Apps/Explore World.md';
 export const GYM_PAGE_PATH = 'Apps/Gym.md';
 export const EXPENSES_PAGE_PATH = 'Apps/Expenses.md';
+export const WALLET_SMS_PAGE_PATH = 'Apps/Wallet Sms.md';
 export const DEFAULT_APP_PAGE_PATH = 'Apps/Personal Hub.md';
 
 export type AppPageKind = 'fitness-pal' | 'diary' | 'composition';
@@ -40,6 +41,7 @@ const KNOWN_PATHS: Record<string, string> = {
   [EXPLORE_WORLD_PAGE_PATH]: EXPLORE_WORLD_APP_ID,
   [GYM_PAGE_PATH]: 'gym',
   [EXPENSES_PAGE_PATH]: 'expenses',
+  [WALLET_SMS_PAGE_PATH]: 'wallet-sms',
   [DEFAULT_APP_PAGE_PATH]: 'default',
 };
 
@@ -79,6 +81,8 @@ export function canonicalAppPagePath(id: string, title?: string): string {
       return GYM_PAGE_PATH;
     case 'expenses':
       return EXPENSES_PAGE_PATH;
+    case 'wallet-sms':
+      return WALLET_SMS_PAGE_PATH;
     case 'default':
       return DEFAULT_APP_PAGE_PATH;
     default: {

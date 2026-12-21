@@ -23,7 +23,7 @@ export function prepareAppRecordSequence(
     action = app.actions[change.action];
   if (!action) throw Error('Unknown app action.');
   const state = appState(app, change.state);
-  if (['sequence', 'navigate', 'set-state'].includes(action.kind))
+  if (['sequence', 'navigate', 'set-state', 'invoke-connector'].includes(action.kind))
     return { operations: [], effects: appActionEffects(app, change.action, state) };
   const staged = { ...files },
     operations = new Map<string, ReturnType<typeof prepareAppRecord>>();

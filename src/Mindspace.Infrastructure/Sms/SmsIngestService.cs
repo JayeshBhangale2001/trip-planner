@@ -218,7 +218,7 @@ public static class WalletSmsSchema
             Prop("amountminor", "Amount (minor units)", "number"),
             Prop("currency", "Currency", "select", "INR"),
             Prop("kind", "Type", "select", "expense", "income", "transfer", "repayment", "unknown"),
-            Prop("merchant", "Merchant", "text"),
+            Prop("merchant", "Parsed merchant", "text"),
             Prop("accountkey", "Bank account key", "text"),
             Prop("walletaccount", "Wallet account", "text"),
             Prop("category", "Category", "text"),

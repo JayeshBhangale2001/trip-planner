@@ -31,6 +31,18 @@ public static class SmsIngestEndpoints
             return Results.Ok(await service.IngestForSubjectAsync(request, ct));
         }).RequireRateLimiting("sms-ingest");
 
+        group.MapPost("/transactions/{id}/sync", async (string id, HttpContext context, WalletSmsSyncService sync, CancellationToken ct) =>
+        {
+            RequireUserToken(context);
+            return Results.Ok(await sync.SyncTransactionAsync(id, null, ct));
+        });
+
+        group.MapPost("/auto-sync", async (HttpContext context, WalletSmsSyncService sync, CancellationToken ct) =>
+        {
+            RequireUserToken(context);
+            return Results.Ok(await sync.AutoSyncAsync(null, WalletSmsSyncService.AutoSyncCap, ct));
+        });
+
         group.MapPost("/devices", async (RegisterDeviceBody body, HttpContext context, SmsIngestService service, CancellationToken ct) =>
         {
             RequireUserToken(context);

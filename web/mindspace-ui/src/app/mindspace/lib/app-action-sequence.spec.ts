@@ -221,3 +221,59 @@ describe('bounded native action sequences', () => {
     expect(s.run).toThrow('1.5 MB');
   });
 });
+
+describe('generic invoke-connector actions', () => {
+  it('resolves connector payloads from state through appActionEffects', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const effects = appActionEffects(starter.app, 'sync-wallet', {
+      selectedId: 'tx-9',
+      txPage: 0,
+      histPage: 0,
+      mapPage: 0,
+    });
+    expect(effects.connectorCalls).toEqual([
+      {
+        connector: 'wallet-budgetbakers',
+        capability: 'sync-sms-transaction',
+        payload: { transactionId: 'tx-9' },
+      },
+    ]);
+  });
+
+  it('prepares an invoke-connector change as effects only, with no vault operations', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const files = Object.fromEntries(starter.files.map((f) => [f.path, f.text]));
+    const revisions = Object.fromEntries(Object.keys(files).map((k) => [k, 4]));
+    const prepared = prepareAppRecordSequence(
+      JSON.stringify(starter.app),
+      files,
+      revisions,
+      {
+        action: 'sync-wallet',
+        mode: 'create',
+        values: {},
+        state: { selectedId: 'tx-9', txPage: 0, histPage: 0, mapPage: 0 },
+      },
+      now,
+    );
+    expect(prepared.operations).toEqual([]);
+    expect(prepared.effects.connectorCalls).toEqual([
+      {
+        connector: 'wallet-budgetbakers',
+        capability: 'sync-sms-transaction',
+        payload: { transactionId: 'tx-9' },
+      },
+    ]);
+  });
+
+  it('rejects payload state that the app does not declare', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const broken = JSON.parse(JSON.stringify(starter.app));
+    broken.actions['sync-wallet'].payload = { transactionId: { state: 'missingState' } };
+    const files = Object.fromEntries(starter.files.map((f) => [f.path, f.text]));
+    expect(() => validateAppComposition(JSON.stringify(broken), files)).toThrow(/declared state/);
+  });
+});

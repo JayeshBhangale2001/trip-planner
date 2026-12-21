@@ -2994,17 +2994,25 @@ function prepareCacheExternalFoods(files, revisions, inputs, now) {
 "./app-templates":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.GYM_APP_PATH = void 0;
+exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.WALLET_SMS_DEVICES = exports.WALLET_SMS_TEMPLATES = exports.WALLET_SMS_CATEGORIES = exports.WALLET_SMS_MAPPINGS = exports.WALLET_SMS_TRANSACTIONS = exports.WALLET_SMS_APP_PATH = exports.GYM_APP_PATH = void 0;
 exports.gymStarter = gymStarter;
 exports.databaseSchemaCompatible = databaseSchemaCompatible;
 exports.planGymInstall = planGymInstall;
 exports.exploreStarter = exploreStarter;
 exports.planExploreInstall = planExploreInstall;
+exports.walletSmsStarter = walletSmsStarter;
+exports.planWalletSmsInstall = planWalletSmsInstall;
 const diary_app_1 = require("./diary-app");
 const database_1 = require("./database");
 const app_composition_1 = require("./app-composition");
 const app_registry_1 = require("./app-registry");
 exports.GYM_APP_PATH = 'Apps/Gym.app.json';
+exports.WALLET_SMS_APP_PATH = 'Apps/WalletSms.app.json';
+exports.WALLET_SMS_TRANSACTIONS = 'Wallet SMS/Transactions.database.json';
+exports.WALLET_SMS_MAPPINGS = 'Wallet SMS/AccountMappings.database.json';
+exports.WALLET_SMS_CATEGORIES = 'Wallet SMS/MerchantCategories.database.json';
+exports.WALLET_SMS_TEMPLATES = 'Wallet SMS/Templates.database.json';
+exports.WALLET_SMS_DEVICES = 'Wallet SMS/Devices.database.json';
 exports.FOOD_DATABASE = 'Fitness/Food diary.database.json';
 exports.GOAL_DATABASE = 'Fitness/Nutrition goals.database.json';
 const stack = (id, content) => ({
@@ -3487,6 +3495,439 @@ function exploreStarter() {
 }
 function planExploreInstall(existing = []) {
     return planInstall(exploreStarter(), { id: 'explore', title: 'Explore World', path: exports.EXPLORE_APP_PATH }, existing);
+}
+const countMetric = (id, label, query) => ({
+    id,
+    component: 'ui.metric',
+    props: { label },
+    bindings: { value: { query, field: 'count' } },
+});
+function walletSmsStarter() {
+    const transactions = emptyDatabase('Transactions', [
+        { id: 'name', name: 'Merchant', type: 'title' },
+        { id: 'fingerprint', name: 'Fingerprint', type: 'text' },
+        { id: 'sender', name: 'Sender', type: 'text' },
+        { id: 'rawbody', name: 'Raw SMS', type: 'text' },
+        { id: 'receivedat', name: 'Received at', type: 'text' },
+        { id: 'transactiondate', name: 'Transaction date', type: 'date' },
+        { id: 'amountminor', name: 'Amount (minor units)', type: 'number' },
+        { id: 'currency', name: 'Currency', type: 'select', options: ['INR'] },
+        { id: 'kind', name: 'Type', type: 'select', options: ['expense', 'income', 'transfer', 'repayment', 'unknown'] },
+        { id: 'merchant', name: 'Parsed merchant', type: 'text' },
+        { id: 'accountkey', name: 'Bank account key', type: 'text' },
+        { id: 'walletaccount', name: 'Wallet account', type: 'text' },
+        { id: 'category', name: 'Category', type: 'text' },
+        {
+            id: 'status',
+            name: 'Status',
+            type: 'select',
+            options: ['Review', 'Queued', 'Sending', 'Synced', 'Ignored', 'Linked', 'Uncertain'],
+        },
+        { id: 'reasons', name: 'Reasons', type: 'text' },
+        { id: 'templateid', name: 'Template', type: 'text' },
+        { id: 'walletrecordid', name: 'Wallet record', type: 'text' },
+        { id: 'syncmarker', name: 'Sync marker', type: 'text' },
+        { id: 'reference', name: 'Bank reference', type: 'text' },
+    ]);
+    const mappings = emptyDatabase('Account mappings', [
+        { id: 'name', name: 'Source account', type: 'title' },
+        { id: 'sourcekey', name: 'Bank account key', type: 'text' },
+        { id: 'walletaccountid', name: 'Wallet account ID', type: 'text' },
+        { id: 'walletaccountname', name: 'To Wallet account', type: 'text' },
+        { id: 'currency', name: 'Currency', type: 'select', options: ['INR'] },
+    ]);
+    const categories = emptyDatabase('Merchant categories', [
+        { id: 'name', name: 'Merchant', type: 'title' },
+        { id: 'merchantkey', name: 'Merchant key', type: 'text' },
+        { id: 'categoryid', name: 'Category ID', type: 'text' },
+        { id: 'categoryname', name: 'Category', type: 'text' },
+    ]);
+    const templates = emptyDatabase('Templates', [
+        { id: 'name', name: 'Template', type: 'title' },
+        { id: 'senderpattern', name: 'Sender pattern', type: 'text' },
+        { id: 'spec', name: 'Compiled spec', type: 'text' },
+        { id: 'enabled', name: 'Enabled', type: 'checkbox' },
+        { id: 'hits', name: 'Hits', type: 'number' },
+        { id: 'origin', name: 'Origin', type: 'select', options: ['manual', 'ai'] },
+    ]);
+    const devices = emptyDatabase('Devices', [
+        { id: 'name', name: 'Device', type: 'title' },
+        { id: 'deviceid', name: 'Device ID', type: 'text' },
+        { id: 'label', name: 'Label', type: 'text' },
+        { id: 'lastseen', name: 'Last seen', type: 'text' },
+        { id: 'revoked', name: 'Revoked', type: 'checkbox' },
+    ]);
+    const byStatus = (status) => [{ property: 'status', equals: status }];
+    const app = {
+        version: 2,
+        kind: 'mindspace-app',
+        title: 'Wallet SMS',
+        startScreen: 'review',
+        state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0 },
+        queries: {
+            transactions: {
+                path: exports.WALLET_SMS_TRANSACTIONS,
+                sorts: [{ property: 'receivedat', direction: 'desc' }],
+                limit: 50,
+                pageState: 'txPage',
+            },
+            review: {
+                path: exports.WALLET_SMS_TRANSACTIONS,
+                filters: byStatus('Review'),
+                sorts: [{ property: 'receivedat', direction: 'desc' }],
+                limit: 50,
+            },
+            synced: { path: exports.WALLET_SMS_TRANSACTIONS, filters: byStatus('Synced'), limit: 50 },
+            uncertain: { path: exports.WALLET_SMS_TRANSACTIONS, filters: byStatus('Uncertain'), limit: 50 },
+            history: {
+                path: exports.WALLET_SMS_TRANSACTIONS,
+                sorts: [{ property: 'receivedat', direction: 'desc' }],
+                limit: 50,
+                pageState: 'histPage',
+            },
+            mappings: {
+                path: exports.WALLET_SMS_MAPPINGS,
+                sorts: [{ property: 'name', direction: 'asc' }],
+                limit: 50,
+                pageState: 'mapPage',
+            },
+            categories: {
+                path: exports.WALLET_SMS_CATEGORIES,
+                sorts: [{ property: 'name', direction: 'asc' }],
+                limit: 50,
+            },
+            templates: {
+                path: exports.WALLET_SMS_TEMPLATES,
+                sorts: [{ property: 'name', direction: 'asc' }],
+                limit: 50,
+            },
+            devices: {
+                path: exports.WALLET_SMS_DEVICES,
+                sorts: [{ property: 'name', direction: 'asc' }],
+                limit: 50,
+            },
+        },
+        variants: {},
+        actions: {
+            'save-transaction': {
+                kind: 'save-record',
+                query: 'transactions',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'fingerprint' },
+                    { property: 'sender' },
+                    { property: 'rawbody' },
+                    { property: 'receivedat' },
+                    { property: 'transactiondate' },
+                    { property: 'amountminor', min: 0, max: 10000000000 },
+                    { property: 'currency' },
+                    { property: 'kind', required: true },
+                    { property: 'merchant' },
+                    { property: 'accountkey' },
+                    { property: 'walletaccount' },
+                    { property: 'category' },
+                    { property: 'status' },
+                    { property: 'reasons' },
+                    { property: 'templateid' },
+                    { property: 'walletrecordid' },
+                    { property: 'syncmarker' },
+                    { property: 'reference' },
+                ],
+            },
+            'save-pasted-sms': {
+                kind: 'save-record',
+                query: 'transactions',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'sender' },
+                    { property: 'rawbody' },
+                    { property: 'receivedat' },
+                    { property: 'amountminor', min: 0, max: 10000000000 },
+                    { property: 'currency' },
+                    { property: 'kind' },
+                    { property: 'merchant' },
+                    { property: 'accountkey' },
+                    { property: 'status' },
+                ],
+            },
+            'save-review-transaction': {
+                kind: 'save-record',
+                query: 'review',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'fingerprint' },
+                    { property: 'sender' },
+                    { property: 'rawbody' },
+                    { property: 'receivedat' },
+                    { property: 'transactiondate' },
+                    { property: 'amountminor', min: 0, max: 10000000000 },
+                    { property: 'currency' },
+                    { property: 'kind', required: true },
+                    { property: 'merchant' },
+                    { property: 'accountkey' },
+                    { property: 'walletaccount' },
+                    { property: 'category' },
+                    { property: 'status' },
+                    { property: 'reasons' },
+                    { property: 'templateid' },
+                    { property: 'walletrecordid' },
+                    { property: 'syncmarker' },
+                    { property: 'reference' },
+                ],
+            },
+            'remove-review-transaction': { kind: 'delete-record', query: 'review' },
+            'remove-transaction': { kind: 'delete-record', query: 'transactions' },
+            'save-mapping': {
+                kind: 'save-record',
+                query: 'mappings',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'sourcekey', required: true },
+                    { property: 'walletaccountid', required: true },
+                    { property: 'walletaccountname' },
+                    { property: 'currency' },
+                ],
+            },
+            'remove-mapping': { kind: 'delete-record', query: 'mappings' },
+            'save-category': {
+                kind: 'save-record',
+                query: 'categories',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'merchantkey', required: true },
+                    { property: 'categoryid' },
+                    { property: 'categoryname' },
+                ],
+            },
+            'remove-category': { kind: 'delete-record', query: 'categories' },
+            'save-template': {
+                kind: 'save-record',
+                query: 'templates',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'senderpattern' },
+                    { property: 'spec' },
+                    { property: 'enabled' },
+                    { property: 'hits', min: 0, max: 1000000000 },
+                    { property: 'origin' },
+                ],
+            },
+            'remove-template': { kind: 'delete-record', query: 'templates' },
+            'save-device': {
+                kind: 'save-record',
+                query: 'devices',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'deviceid' },
+                    { property: 'label' },
+                    { property: 'lastseen' },
+                    { property: 'revoked' },
+                ],
+            },
+            'remove-device': { kind: 'delete-record', query: 'devices' },
+            'sync-wallet': {
+                kind: 'invoke-connector',
+                connector: 'wallet-budgetbakers',
+                capability: 'sync-sms-transaction',
+                payload: { transactionId: { state: 'selectedId' } },
+            },
+            'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health' },
+            'load-wallet-accounts': {
+                kind: 'invoke-connector',
+                connector: 'wallet-budgetbakers',
+                capability: 'list-accounts',
+            },
+            'load-wallet-categories': {
+                kind: 'invoke-connector',
+                connector: 'wallet-budgetbakers',
+                capability: 'list-categories',
+            },
+        },
+        screens: [
+            {
+                id: 'review',
+                title: 'Review',
+                root: stack('review-root', [
+                    heading('review-title', 'Review'),
+                    text('review-help', 'Transaction SMS captured by the Mindspace APK land here first. Correct anything uncertain, then approve and sync. OTPs and balance-only messages never leave the phone.'),
+                    {
+                        id: 'review-metrics',
+                        component: 'ui.grid',
+                        props: { columns: 3 },
+                        slots: {
+                            content: [
+                                countMetric('needs-review', 'Needs review', 'review'),
+                                countMetric('synced-count', 'Synced', 'synced'),
+                                countMetric('uncertain-count', 'Uncertain', 'uncertain'),
+                            ],
+                        },
+                    },
+                    {
+                        id: 'review-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'review',
+                            fields: 'merchant,amountminor,currency,kind,accountkey,status,reasons',
+                            editForm: 'review-form',
+                            deleteAction: 'remove-review-transaction',
+                            empty: 'Nothing needs review.',
+                        },
+                    },
+                ]),
+            },
+            {
+                id: 'detail',
+                title: 'Review detail',
+                root: stack('detail-root', [
+                    heading('detail-title', 'Review detail'),
+                    text('detail-help', 'The raw SMS is kept only until you decide. After a successful sync it is deleted; the fingerprint and sync marker stay for reconciliation. Open a transaction by entering its ID from the queue.'),
+                    {
+                        id: 'detail-select',
+                        component: 'ui.input',
+                        props: { label: 'Transaction ID', state: 'selectedId' },
+                    },
+                    {
+                        id: 'detail-record',
+                        component: 'ui.record-detail',
+                        props: { query: 'transactions', state: 'selectedId' },
+                    },
+                    {
+                        id: 'review-form',
+                        component: 'ui.record-form',
+                        props: { action: 'save-review-transaction', label: 'Save corrections' },
+                    },
+                    {
+                        id: 'sync-button',
+                        component: 'ui.button',
+                        props: { label: 'Approve and sync to Wallet', action: 'sync-wallet' },
+                    },
+                ]),
+            },
+            {
+                id: 'history',
+                title: 'History',
+                root: stack('history-root', [
+                    heading('history-title', 'History'),
+                    text('history-help', 'Every captured transaction, including synced and ignored ones. Synced rows no longer carry the raw SMS text.'),
+                    {
+                        id: 'history-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'history',
+                            fields: 'merchant,amountminor,currency,kind,status,walletrecordid,transactiondate',
+                            empty: 'No transactions yet.',
+                        },
+                    },
+                    { id: 'history-pages', component: 'ui.pagination', props: { query: 'history', label: 'History' } },
+                ]),
+            },
+            {
+                id: 'learn',
+                title: 'Learn',
+                root: stack('learn-root', [
+                    heading('learn-title', 'Learn'),
+                    text('learn-help', 'Account mappings connect a bank account key (for example HDFC:ACCOUNT:9012) to your Wallet account. Merchant categories remember the Wallet category for a merchant. Learned formats come from corrected reviews.'),
+                    { id: 'mapping-form', component: 'ui.record-form', props: { action: 'save-mapping', label: 'Save mapping' } },
+                    {
+                        id: 'mapping-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'mappings',
+                            fields: 'name,sourcekey,walletaccountid,walletaccountname,currency',
+                            editForm: 'mapping-form',
+                            deleteAction: 'remove-mapping',
+                            empty: 'No account mappings yet.',
+                        },
+                    },
+                    { id: 'mapping-pages', component: 'ui.pagination', props: { query: 'mappings', label: 'Mappings' } },
+                    { id: 'category-form', component: 'ui.record-form', props: { action: 'save-category', label: 'Save merchant category' } },
+                    {
+                        id: 'category-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'categories',
+                            fields: 'name,merchantkey,categoryid,categoryname',
+                            editForm: 'category-form',
+                            deleteAction: 'remove-category',
+                            empty: 'No merchant categories yet.',
+                        },
+                    },
+                    { id: 'template-form', component: 'ui.record-form', props: { action: 'save-template', label: 'Save learned format' } },
+                    {
+                        id: 'template-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'templates',
+                            fields: 'name,senderpattern,enabled,hits,origin',
+                            editForm: 'template-form',
+                            deleteAction: 'remove-template',
+                            empty: 'No learned formats yet.',
+                        },
+                    },
+                ]),
+            },
+            {
+                id: 'setup',
+                title: 'Setup',
+                root: stack('setup-root', [
+                    heading('setup-title', 'Setup'),
+                    text('setup-help', 'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once.'),
+                    {
+                        id: 'check-button',
+                        component: 'ui.button',
+                        props: { label: 'Check Wallet connection', action: 'check-wallet' },
+                    },
+                    {
+                        id: 'accounts-button',
+                        component: 'ui.button',
+                        props: { label: 'Load Wallet accounts', action: 'load-wallet-accounts' },
+                    },
+                    {
+                        id: 'categories-button',
+                        component: 'ui.button',
+                        props: { label: 'Load Wallet categories', action: 'load-wallet-categories' },
+                    },
+                    { id: 'paste-form', component: 'ui.record-form', props: { action: 'save-pasted-sms', label: 'Add pasted SMS' } },
+                    text('setup-paste-help', 'Web fallback: paste an SMS above to create a Review row. Live capture happens in the Mindspace APK.'),
+                    { id: 'device-form', component: 'ui.record-form', props: { action: 'save-device', label: 'Save device note' } },
+                    {
+                        id: 'device-table',
+                        component: 'ui.record-table',
+                        props: {
+                            query: 'devices',
+                            fields: 'name,label,lastseen,revoked',
+                            editForm: 'device-form',
+                            deleteAction: 'remove-device',
+                            empty: 'No devices recorded here yet. Device tokens are managed server-side.',
+                        },
+                    },
+                ]),
+            },
+        ],
+        theme: { accent: 'teal', colorScheme: 'inherit', useVault: true },
+    };
+    (0, app_composition_1.parseAppComposition)(JSON.stringify(app));
+    (0, app_composition_1.validateAppComposition)(JSON.stringify(app), {
+        [exports.WALLET_SMS_TRANSACTIONS]: transactions,
+        [exports.WALLET_SMS_MAPPINGS]: mappings,
+        [exports.WALLET_SMS_CATEGORIES]: categories,
+        [exports.WALLET_SMS_TEMPLATES]: templates,
+        [exports.WALLET_SMS_DEVICES]: devices,
+    });
+    return {
+        app,
+        files: [
+            { path: exports.WALLET_SMS_TRANSACTIONS, text: transactions, preserve: true },
+            { path: exports.WALLET_SMS_MAPPINGS, text: mappings, preserve: true },
+            { path: exports.WALLET_SMS_CATEGORIES, text: categories, preserve: true },
+            { path: exports.WALLET_SMS_TEMPLATES, text: templates, preserve: true },
+            { path: exports.WALLET_SMS_DEVICES, text: devices, preserve: true },
+            { path: exports.WALLET_SMS_APP_PATH, text: JSON.stringify(app, null, 2) },
+        ],
+    };
+}
+function planWalletSmsInstall(existing = []) {
+    return planInstall(walletSmsStarter(), { id: 'wallet-sms', title: 'Wallet SMS', path: exports.WALLET_SMS_APP_PATH }, existing);
 }
 
 },
@@ -4611,7 +5052,7 @@ function prepareAppRecordSequence(source, files, revisions, change, now, assets 
     if (!action)
         throw Error('Unknown app action.');
     const state = (0, app_composition_1.appState)(app, change.state);
-    if (['sequence', 'navigate', 'set-state'].includes(action.kind))
+    if (['sequence', 'navigate', 'set-state', 'invoke-connector'].includes(action.kind))
         return { operations: [], effects: (0, app_composition_1.appActionEffects)(app, change.action, state) };
     const staged = { ...files }, operations = new Map();
     const prepare = (input) => {
@@ -5425,6 +5866,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.APP_COMPONENTS = exports.APP_ROW_LIMITS = void 0;
 exports.isCompositionSource = isCompositionSource;
 exports.parseAppComposition = parseAppComposition;
+exports.connectorPayload = connectorPayload;
 exports.appActionEffects = appActionEffects;
 exports.appState = appState;
 exports.updateAppState = updateAppState;
@@ -5785,12 +6227,35 @@ function parseAppComposition(source) {
                 (!Object.hasOwn(a.state, action.state) ||
                     !scalar(action.value) ||
                     typeof action.value !== typeof a.state[action.state])) ||
-            !['navigate', 'set-state', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
+            !['navigate', 'set-state', 'invoke-connector', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
         if (action.kind === 'set-state' &&
             Object.values(a.queries).some((q) => q.pageState === action.state) &&
             !pageIndex(action.value))
             throw Error('Pagination actions need a nonnegative integer page (0–9999).');
+        if (action.kind === 'invoke-connector') {
+            if (!safe(action.connector) || !safe(action.capability))
+                throw Error('Connector actions need a connector and capability name.');
+            if (action.payload !== undefined) {
+                if (!object(action.payload) || Object.keys(action.payload).length > 20)
+                    throw Error('Connector payloads need 0–20 bounded fields.');
+                for (const [key, value] of Object.entries(action.payload)) {
+                    if (!safe(key))
+                        throw Error('Invalid connector payload field.');
+                    const ok = scalar(value) ||
+                        value === null ||
+                        (object(value) &&
+                            Object.keys(value).length === 1 &&
+                            ('state' in value
+                                ? typeof value.state === 'string' && Object.hasOwn(a.state, value.state)
+                                : 'value' in value
+                                    ? scalar(value.value) || value.value === null
+                                    : false));
+                    if (!ok)
+                        throw Error('Connector payload values must be literals or declared state.');
+                }
+            }
+        }
         if (action.kind === 'save-record' || action.kind === 'delete-record') {
             if (!Object.hasOwn(a.queries, action.query))
                 throw Error('Unknown record action query.');
@@ -5888,13 +6353,13 @@ function uiActionLeaves(app, id, stack = []) {
     const action = app.actions[id];
     if (!action)
         throw Error('UI action is unavailable.');
-    if (action.kind === 'navigate' || action.kind === 'set-state')
+    if (action.kind === 'navigate' || action.kind === 'set-state' || action.kind === 'invoke-connector')
         return [action];
     if (action.kind !== 'sequence' ||
         !Array.isArray(action.actions) ||
         !action.actions.length ||
         action.actions.length > 12)
-        throw Error('UI sequences reference 1–12 navigation/state actions, not record writes.');
+        throw Error('UI sequences reference 1–12 navigation/state/connector actions, not record writes.');
     const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
     if (leaves.length > 12 ||
         leaves.filter((a) => a.kind === 'navigate').length > 1 ||
@@ -5902,16 +6367,43 @@ function uiActionLeaves(app, id, stack = []) {
         throw Error('UI sequences allow up to 12 steps and one final navigation.');
     return leaves;
 }
+function connectorPayload(app, payload, state) {
+    const result = {};
+    for (const [key, value] of Object.entries(payload ?? {})) {
+        if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+            if ('state' in value) {
+                result[key] = state[String(value.state)] ?? '';
+            }
+            else {
+                result[key] = value.value;
+            }
+        }
+        else if (value === null || scalar(value)) {
+            result[key] = value;
+        }
+        else {
+            result[key] = '';
+        }
+    }
+    return result;
+}
 function appActionEffects(app, id, input = {}) {
     let state = appState(app, input);
     let screen;
+    const connectorCalls = [];
     for (const action of uiActionLeaves(app, id)) {
         if (action.kind === 'set-state')
             state = updateAppState(app, state, action.state, action.value);
         else if (action.kind === 'navigate')
             screen = action.screen;
+        else if (action.kind === 'invoke-connector')
+            connectorCalls.push({
+                connector: action.connector,
+                capability: action.capability,
+                payload: connectorPayload(app, action.payload, state),
+            });
     }
-    return { state, ...(screen ? { screen } : {}) };
+    return { state, ...(screen ? { screen } : {}), ...(connectorCalls.length ? { connectorCalls } : {}) };
 }
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 9999;
@@ -12890,4 +13382,4 @@ function portableDocument(d, resolve, files) {
     return { markdown, html, nativeJson: JSON.stringify(d, null, 2) + '\n', manifest };
 }
 
-}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='fitnessPalStarter')return JSON.stringify(load('./fitness-pal').fitnessPalStarter(p.existing||[]));if(op==='fitnessSearchFoods')return JSON.stringify(load('./fitness-pal').searchFoods(p.foods,p.servings,p.query,p.limit));if(op==='fitnessDaySummary')return JSON.stringify(load('./fitness-pal').getDaySummary(p.files||{},p.date));if(op==='fitnessLogFood')return JSON.stringify(load('./fitness-pal').resolveAndPrepareLogFood(p.files||{},p.revisions||{},p.input,p.now,p.options||{}));if(op==='fitnessUpdateDiary')return JSON.stringify(load('./fitness-pal').prepareUpdateDiaryEntry(p.files||{},p.revision,p.patch,p.now,p.options||{}));if(op==='fitnessDeleteDiary')return JSON.stringify(load('./fitness-pal').prepareDeleteDiaryEntry(p.files||{},p.revision,p.id));if(op==='fitnessSetGoals')return JSON.stringify(load('./fitness-pal').prepareSetGoals(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogWeight')return JSON.stringify(load('./fitness-pal').prepareLogWeight(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogWater')return JSON.stringify(load('./fitness-pal').prepareLogWater(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogExercise')return JSON.stringify(load('./fitness-pal').prepareLogExercise(p.files||{},p.revision,p.input,p.now));if(op==='fitnessCreateCustomFood')return JSON.stringify(load('./fitness-pal').prepareCreateCustomFood(p.files||{},p.revisions||{},p.input,p.now));if(op==='fitnessImportExternalFoods')return JSON.stringify(load('./fitness-pal').prepareCacheExternalFoods(p.files||{},p.revisions||{},p.input?.foods||[],p.now));if(op==='fitnessLogRecipe')return JSON.stringify(load('./fitness-pal').prepareLogRecipe(p.files||{},p.revisions||{},p.input,p.now));if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(p.template==='explore'?load('./app-templates').planExploreInstall(p.existing||[]):load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym','explore'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():p.template==='explore'?load('./app-templates').exploreStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentCatalog')return JSON.stringify(load('./component-template').COMPONENT_CATALOG);if(op==='componentTemplateEdit')return JSON.stringify({source:load('./component-template').editComponentTemplate(p.source,p.element,p.property,p.value??undefined)});if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='databaseBulkEditsPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdits(p.source,p.ids,p.edits,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases)),p.files??undefined));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,summaries:db.viewSummaries(view,all,cell),rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();
+}};const cache={};function load(name){if(!Object.hasOwn(modules,name))throw Error('Unknown module');if(!cache[name]){const exports={};cache[name]=exports;modules[name](exports,load);}return cache[name];}const db=load('./database'),inline=load('./inline-fields'),f=load('./formula');return function(op,json){const p=JSON.parse(json);if(op==='fitnessPalStarter')return JSON.stringify(load('./fitness-pal').fitnessPalStarter(p.existing||[]));if(op==='fitnessSearchFoods')return JSON.stringify(load('./fitness-pal').searchFoods(p.foods,p.servings,p.query,p.limit));if(op==='fitnessDaySummary')return JSON.stringify(load('./fitness-pal').getDaySummary(p.files||{},p.date));if(op==='fitnessLogFood')return JSON.stringify(load('./fitness-pal').resolveAndPrepareLogFood(p.files||{},p.revisions||{},p.input,p.now,p.options||{}));if(op==='fitnessUpdateDiary')return JSON.stringify(load('./fitness-pal').prepareUpdateDiaryEntry(p.files||{},p.revision,p.patch,p.now,p.options||{}));if(op==='fitnessDeleteDiary')return JSON.stringify(load('./fitness-pal').prepareDeleteDiaryEntry(p.files||{},p.revision,p.id));if(op==='fitnessSetGoals')return JSON.stringify(load('./fitness-pal').prepareSetGoals(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogWeight')return JSON.stringify(load('./fitness-pal').prepareLogWeight(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogWater')return JSON.stringify(load('./fitness-pal').prepareLogWater(p.files||{},p.revision,p.input,p.now));if(op==='fitnessLogExercise')return JSON.stringify(load('./fitness-pal').prepareLogExercise(p.files||{},p.revision,p.input,p.now));if(op==='fitnessCreateCustomFood')return JSON.stringify(load('./fitness-pal').prepareCreateCustomFood(p.files||{},p.revisions||{},p.input,p.now));if(op==='fitnessImportExternalFoods')return JSON.stringify(load('./fitness-pal').prepareCacheExternalFoods(p.files||{},p.revisions||{},p.input?.foods||[],p.now));if(op==='fitnessLogRecipe')return JSON.stringify(load('./fitness-pal').prepareLogRecipe(p.files||{},p.revisions||{},p.input,p.now));if(op==='appStructureEdit')return JSON.stringify(load('./app-structure').editAppStructure(p.source,p.files,p.edit));if(op==='appCompositionQuery')return JSON.stringify(load('./app-composition').queryAppRecords(p.source,p.files,p.query,p.state===undefined?{}:p.state,p.recordId??undefined));if(op==='appRelationOptions')return JSON.stringify(load('./app-relations').queryRelationOptions(p.source,p.files,p.state===undefined?{}:p.state,p.action,p.property,p.search??'',p.page??0));if(op==='appFileOptions')return JSON.stringify(load('./app-files').queryFileOptions(p.source,p.files,p.assets??[],p.action,p.property,p.search??'',p.page??0));if(op==='appFileRule'){const a=load('./app-composition').validateAppComposition(p.source,p.files);return JSON.stringify(load('./app-files').appFileField(a,p.files,p.action,p.property));}if(op==='appFileCheck')return JSON.stringify(load('./app-file-policy').fileAllowed(p.rule,p.file));if(op==='appDefinitionList')return JSON.stringify(load('./app-definition-authoring').appDefinitionList(p.files));if(op==='appDefinitionPrepare')return JSON.stringify(load('./app-definition-authoring').prepareAppDefinition(p.source,p.files,p.path,p.definition,p.revision,p.appRevision,p.appPath));if(op==='appDefinitionPromote')return JSON.stringify(load('./app-definition-authoring').promoteAppDefinition(p.source,p.files,p.revision,p.node,p.path,p.id,p.name,p.appPath));if(op==='appTemplateInstall')return JSON.stringify(p.template==='explore'?load('./app-templates').planExploreInstall(p.existing||[]):p.template==='wallet-sms'?load('./app-templates').planWalletSmsInstall(p.existing||[]):load('./app-templates').planGymInstall(p.existing||[]));if(op==='appRecordSequence')return JSON.stringify(load('./app-action-sequence').prepareAppRecordSequence(p.source,p.files,p.revisions,p.change,p.now,p.assets??[]));if(op==='appRecordPrepare')return JSON.stringify(load('./app-records').prepareAppRecord(p.source,p.files,p.revision,p.change,p.now,p.assets??[]));if(op==='styleContract')return JSON.stringify(load('./app-styles').styleContract());if(op==='appRegistryList')return JSON.stringify(load('./app-registry').listVaultApps(p.source||''));if(op==='appRegistrySwitch')return JSON.stringify({text:load('./app-registry').switchVaultApp(p.source||'',p.id,!!p.writable)});if(op==='appRegistryAdd')return JSON.stringify(load('./app-registry').addVaultApp(p.source||'',p.id,p.title));if(op==='previewPublication')return JSON.stringify(load('./app-preview').previewPublication(p));if(op==='previewSnapshot')return JSON.stringify({text:load('./app-preview').previewSnapshot(p),path:load('./app-preview').previewPath(p.id)});if(op==='styleNormalize')return JSON.stringify({text:load('./app-styles').normalizeVaultStyles(p.source)});if(op==='appCompositionCatalog')return JSON.stringify(load('./app-composition').APP_COMPONENTS);if(op==='appCompositionStarter'){if(p.template&& !['hub','expenses','gym','explore','wallet-sms'].includes(p.template))throw Error('Unknown app template');return JSON.stringify(p.template==='expenses'?load('./app-records').expenseStarter():p.template==='gym'?load('./app-templates').gymStarter():p.template==='explore'?load('./app-templates').exploreStarter():p.template==='wallet-sms'?load('./app-templates').walletSmsStarter():load('./app-composition').compositionStarter());}if(op==='appCompositionParse')return JSON.stringify(load('./app-composition').parseAppComposition(p.source));if(op==='appCompositionValidate')return JSON.stringify(load('./app-composition').validateAppComposition(p.source,p.files));if(op==='appStarter')return JSON.stringify(load('./diary-app').appStarter());if(op==='appManifest')return JSON.stringify(load('./diary-app').parseAppManifest(p.source));if(op==='diarySummary')return JSON.stringify(load('./diary-app').diarySummary(p.entries,p.goals,p.date));if(op==='diaryChange')return JSON.stringify(load('./diary-app').prepareDiaryChange(p.manifest,p.source,p.revision,p.change,p.now));if(op==='componentCatalog')return JSON.stringify(load('./component-template').COMPONENT_CATALOG);if(op==='componentTemplateEdit')return JSON.stringify({source:load('./component-template').editComponentTemplate(p.source,p.element,p.property,p.value??undefined)});if(op==='componentContext'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(Object.fromEntries(doc.evaluateDocument(d,doc.documentDataContext(d,databases)).filter(v=>!v.error).map(v=>[v.name,v.value])));}if(op==='componentStarter')return JSON.stringify(load('./component-library').createLibraryComponent(p.id,p.name,p.starter));if(op==='componentFileValidate')return JSON.stringify(load('./component-library').parseComponentFile(p.source));if(op==='componentRegistry')return JSON.stringify(load('./component-library').componentRegistry(p.files));if(op==='componentPublish')return JSON.stringify(load('./component-library').publishLibraryComponent(p.current,p.draft));if(op==='componentInstanceValidate')return JSON.stringify(load('./component-library').resolveComponentInstance({...p.definition,disabled:false},{...p.instance,disabled:false},p.context));if(op==='databaseBulkPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdit(p.source,p.ids,p.property,p.text,p.now));if(op==='databaseBulkEditsPreview')return JSON.stringify(load('./database-bulk-edit').previewDatabaseBulkEdits(p.source,p.ids,p.edits,p.now));if(op==='documentBundle'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(load('./portable-document').portableDocument(d,doc.documentContext(d,{},doc.documentDataContext(d,databases)),p.files??undefined));}if(op==='documentPromote')return JSON.stringify(load('./markdown-promotion').promoteMarkdown(p.source,p.path,p.id,p.files??[],p.revision));if(op==='formulaInspect')return JSON.stringify(load('./formula-diagnostics').previewFormula(p.expression,p.values??{}));if(op==='documentInspect'||op==='databaseInspect'){const databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),diagnostics=load('./formula-diagnostics');return JSON.stringify(op==='documentInspect'?diagnostics.inspectDocumentDependencies(load('./connected-document').parseDocument(p.source),databases):diagnostics.inspectDatabaseDependencies(p.path,databases));}if(op==='documentValidate')return JSON.stringify(load('./connected-document').parseDocument(p.source));if(op==='documentEvaluate'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));return JSON.stringify(doc.evaluateDocument(d,doc.documentDataContext(d,databases)));}if(op==='documentForm'||op==='documentView'){const doc=load('./connected-document'),d=doc.parseDocument(p.source),databases=Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)]));if(op==='documentForm')return JSON.stringify(doc.validateDocumentForm(d,p.form,p.input??{},databases));const block=doc.findBlock(d,p.block);if(!block||!['database','map','chart'].includes(block.type))throw Error('View block not found');const result=doc.documentViewRows(d,block,databases);return JSON.stringify({...result,total:result.rows.length,rows:result.rows.slice(p.offset??0,(p.offset??0)+(p.limit??100))});}if(op==='documentEdit')return JSON.stringify(load('./connected-document').applyDocumentOperations(load('./connected-document').parseDocument(p.source),p.operations,p.input??{}));if(op==='documentAction')return JSON.stringify(load('./connected-document').runDocumentAction(load('./connected-document').parseDocument(p.source),p.action,p.target,p.input??{},p.key,p.now,Object.fromEntries(Object.entries(p.databases??{}).map(([path,source])=>[path,db.parseDatabase(source)])),p.form));if(op==='documentExport')return JSON.stringify(load('./connected-document').documentMarkdown(load('./connected-document').parseDocument(p.source)));if(op==='componentValidate')return JSON.stringify(load('./component-template').parseComponentTemplate(p.source));if(op==='mapBuild')return JSON.stringify(load('./content-map').buildContentMap(p.path,p.files,p.revisions,p.options,p.digests));if(op==='mapValidate')return load('./content-map').mapForSave(load('./content-map').validateMapDocument(p.document,p.files));if(op==='validate')return JSON.stringify(db.parseDatabase(p.source));if(op==='formula')return JSON.stringify(f.formula(p.expression,{property:n=>{if(!Object.hasOwn(p.values,n))throw Error('Unknown property: '+n);return p.values[n];}}));if(op==='inline'){const c=inline.inlineCalculator(p.source);return JSON.stringify(c.names.map(name=>{try{return {name,value:c.property(name)}}catch(e){return {name,error:e.message}}}));}if(op==='query'||op==='csv'){const databases=Object.fromEntries(Object.entries(p.databases).map(([path,source])=>[path,db.parseDatabase(source)]));const data=databases[p.path];const view=p.view?data.views.find(v=>v.id===p.view):data.views[0];if(!view)throw Error('View does not exist');const evaluate=db.databaseEvaluator(path=>databases[path]??null);const cell=(row,id)=>evaluate(p.path,data,row,id);const all=db.visibleRows(data,view,cell);if(op==='csv')return JSON.stringify(db.csvExport(data,cell,all));return JSON.stringify({total:all.length,view,properties:data.properties,summaries:db.viewSummaries(view,all,cell),rows:all.slice(p.offset,p.offset+p.limit).map(row=>({...row,cells:Object.fromEntries(data.properties.map(prop=>[prop.id,cell(row,prop.id)]))}))});}if(op==='csvParse')return JSON.stringify(db.parseCsv(p.source));throw Error('Unknown operation');};})();

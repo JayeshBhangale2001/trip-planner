@@ -98,9 +98,20 @@ export interface RecordStep {
   values: Record<string, RecordStepValue>;
   when?: 'save' | 'create';
 }
+export type ConnectorPayloadValue =
+  | AppValue
+  | null
+  | { state: string }
+  | { value: AppValue | null };
+export interface ConnectorCall {
+  connector: string;
+  capability: string;
+  payload: Record<string, AppValue | null>;
+}
 export type AppAction =
   | { kind: 'navigate'; screen: string }
   | { kind: 'set-state'; state: string; value: AppValue }
+  | { kind: 'invoke-connector'; connector: string; capability: string; payload?: Record<string, ConnectorPayloadValue> }
   | { kind: 'sequence'; actions: string[] }
   | {
       kind: 'save-record';
@@ -465,7 +476,7 @@ export function parseAppComposition(source: string): AppComposition {
         (!Object.hasOwn(a.state, action.state) ||
           !scalar(action.value) ||
           typeof action.value !== typeof a.state[action.state])) ||
-      !['navigate', 'set-state', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
+      !['navigate', 'set-state', 'invoke-connector', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
     if (
@@ -474,6 +485,28 @@ export function parseAppComposition(source: string): AppComposition {
       !pageIndex(action.value)
     )
       throw Error('Pagination actions need a nonnegative integer page (0–9999).');
+    if (action.kind === 'invoke-connector') {
+      if (!safe(action.connector) || !safe(action.capability))
+        throw Error('Connector actions need a connector and capability name.');
+      if (action.payload !== undefined) {
+        if (!object(action.payload) || Object.keys(action.payload).length > 20)
+          throw Error('Connector payloads need 0–20 bounded fields.');
+        for (const [key, value] of Object.entries(action.payload)) {
+          if (!safe(key)) throw Error('Invalid connector payload field.');
+          const ok =
+            scalar(value) ||
+            value === null ||
+            (object(value) &&
+              Object.keys(value).length === 1 &&
+              ('state' in value
+                ? typeof value.state === 'string' && Object.hasOwn(a.state, value.state)
+                : 'value' in value
+                  ? scalar(value.value) || value.value === null
+                  : false));
+          if (!ok) throw Error('Connector payload values must be literals or declared state.');
+        }
+      }
+    }
     if (action.kind === 'save-record' || action.kind === 'delete-record') {
       if (!Object.hasOwn(a.queries, action.query)) throw Error('Unknown record action query.');
       if (action.kind === 'save-record') {
@@ -585,14 +618,15 @@ function uiActionLeaves(
     throw Error('UI action sequence has a missing action, cycle or depth above four.');
   const action = app.actions[id];
   if (!action) throw Error('UI action is unavailable.');
-  if (action.kind === 'navigate' || action.kind === 'set-state') return [action];
+  if (action.kind === 'navigate' || action.kind === 'set-state' || action.kind === 'invoke-connector')
+    return [action];
   if (
     action.kind !== 'sequence' ||
     !Array.isArray(action.actions) ||
     !action.actions.length ||
     action.actions.length > 12
   )
-    throw Error('UI sequences reference 1–12 navigation/state actions, not record writes.');
+    throw Error('UI sequences reference 1–12 navigation/state/connector actions, not record writes.');
   const leaves = action.actions.flatMap((child) => uiActionLeaves(app, child, [...stack, id]));
   if (
     leaves.length > 12 ||
@@ -602,6 +636,27 @@ function uiActionLeaves(
     throw Error('UI sequences allow up to 12 steps and one final navigation.');
   return leaves;
 }
+export function connectorPayload(
+  app: AppComposition,
+  payload: Record<string, ConnectorPayloadValue> | undefined,
+  state: Record<string, AppValue>,
+): Record<string, AppValue | null> {
+  const result: Record<string, AppValue | null> = {};
+  for (const [key, value] of Object.entries(payload ?? {})) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      if ('state' in value) {
+        result[key] = state[String(value.state)] ?? '';
+      } else {
+        result[key] = (value as { value: AppValue | null }).value;
+      }
+    } else if (value === null || scalar(value)) {
+      result[key] = value;
+    } else {
+      result[key] = '';
+    }
+  }
+  return result;
+}
 export function appActionEffects(
   app: AppComposition,
   id: string,
@@ -609,11 +664,18 @@ export function appActionEffects(
 ) {
   let state = appState(app, input);
   let screen: string | undefined;
+  const connectorCalls: ConnectorCall[] = [];
   for (const action of uiActionLeaves(app, id)) {
     if (action.kind === 'set-state') state = updateAppState(app, state, action.state, action.value);
     else if (action.kind === 'navigate') screen = action.screen;
+    else if (action.kind === 'invoke-connector')
+      connectorCalls.push({
+        connector: action.connector,
+        capability: action.capability,
+        payload: connectorPayload(app, action.payload, state),
+      });
   }
-  return { state, ...(screen ? { screen } : {}) };
+  return { state, ...(screen ? { screen } : {}), ...(connectorCalls.length ? { connectorCalls } : {}) };
 }
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const pageIndex = (v: unknown): v is number =>

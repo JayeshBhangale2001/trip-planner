@@ -315,6 +315,10 @@ export class AppCompositionComponent {
             if (!current()) throw Error('Account or vault changed.');
             await this.service.mutate(change, appRevision, dataRevision, active.path);
           },
+          invokeConnector: async (connector, capability, payload) => {
+            if (!current()) throw Error('Account or vault changed.');
+            return this.service.invokeConnector(connector, capability, payload);
+          },
           assets: this.vault
             .files()
             .filter((f) => f.kind === 'file')

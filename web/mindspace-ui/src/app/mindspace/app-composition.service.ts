@@ -2,7 +2,7 @@ import { exportFile } from './lib/file-export';
 import { appFileName, type AppFileInfo } from './lib/app-file-policy';
 import { expenseStarter, type AppRecordChange } from './lib/app-records';
 import { APPS_PATH } from './lib/app-registry';
-import { planExploreInstall, planGymInstall } from './lib/app-templates';
+import { planExploreInstall, planGymInstall, planWalletSmsInstall } from './lib/app-templates';
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { VaultService } from './vault.service';
@@ -16,6 +16,7 @@ import {
   EXPLORE_WORLD_APP_ID,
   EXPLORE_WORLD_PAGE_PATH,
   GYM_PAGE_PATH,
+  WALLET_SMS_PAGE_PATH,
   appPageSource,
 } from './lib/app-pages';
 @Injectable({ providedIn: 'root' })
@@ -99,6 +100,46 @@ export class AppCompositionService {
         });
         return;
       }
+      if (template === 'wallet-sms') {
+        const wanted = [
+          'Wallet SMS/Transactions.database.json',
+          'Wallet SMS/AccountMappings.database.json',
+          'Wallet SMS/MerchantCategories.database.json',
+          'Wallet SMS/Templates.database.json',
+          'Wallet SMS/Devices.database.json',
+          'Apps/WalletSms.app.json',
+          APPS_PATH,
+          'Mindspace.app.json',
+        ];
+        if (wanted.some((path) => this.vault.dirty(path)))
+          throw Error('Resolve drafts before installing an app.');
+        const existing = wanted
+          .filter((path) => this.vault.filePaths().includes(path))
+          .map((path) => ({
+            path,
+            text: this.vault.text(path),
+            revision: this.vault.revision(path),
+          }));
+        const ops = planWalletSmsInstall(existing);
+        const allOps = [...ops];
+        if (!this.vault.filePaths().includes(WALLET_SMS_PAGE_PATH))
+          allOps.push({
+            kind: 'create',
+            path: WALLET_SMS_PAGE_PATH,
+            text: appPageSource('wallet-sms'),
+          });
+        await this.commands.run(allOps);
+        const registry = JSON.parse(ops.find((op) => op.path === APPS_PATH)!.text);
+        if (existing.some((file) => file.path.endsWith('.database.json')))
+          this.vault.notice.set('Existing Wallet SMS databases were left unchanged.');
+        await this.router.navigate(['/v', this.vault.name(), ...WALLET_SMS_PAGE_PATH.split('/')], {
+          queryParams:
+            registry.active === 'wallet-sms'
+              ? { screen: 'review', design: null, builder: null }
+              : { builder: '1' },
+        });
+        return;
+      }
       const s = template === 'expenses' ? expenseStarter() : compositionStarter();
       const pagePath = template === 'expenses' ? EXPENSES_PAGE_PATH : DEFAULT_APP_PAGE_PATH;
       const fileOps = s.files.map((f) => ({ kind: 'create', path: f.path, text: f.text }));
@@ -116,6 +157,20 @@ export class AppCompositionService {
       this.commands.error.set((e as Error).message);
       throw e;
     }
+  }
+  async invokeConnector(
+    connector: string,
+    capability: string,
+    payload: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    const context = this.vault.contextId(),
+      account = this.auth.contextId();
+    const result = await this.api.invokeConnectorFor(connector, capability, payload);
+    if (context !== this.vault.contextId() || account !== this.auth.contextId())
+      throw Error('Account or vault changed.');
+    if (!result.ok)
+      throw Error(result.detail || result.errorCode || `${capability} failed`);
+    return result.data ?? result;
   }
   async uploadFile(
     action: string,

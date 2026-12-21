@@ -245,6 +245,21 @@ export class VaultApi {
   async revokeConnector(action: string): Promise<void> {
     await this.send(`/api/connectors/mock/grants/${encodeURIComponent(action)}`, { method: 'DELETE' });
   }
+  invokeConnectorFor(connector: string, action: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; detail: string; action?: string; effect?: string; errorCode?: string; data?: unknown }> {
+    return this.sendJson(`/api/connectors/${encodeURIComponent(connector)}/invoke`, { action, payload });
+  }
+  saveConnectorFor(connector: string, secret: string): Promise<{ configured: boolean }> {
+    return this.sendJson(`/api/connectors/${encodeURIComponent(connector)}`, { secret });
+  }
+  async disconnectConnectorFor(connector: string): Promise<void> {
+    await this.send(`/api/connectors/${encodeURIComponent(connector)}`, { method: 'DELETE' });
+  }
+  grantConnectorFor(connector: string, action: string): Promise<{ granted: boolean }> {
+    return this.sendJson(`/api/connectors/${encodeURIComponent(connector)}/grants`, { action });
+  }
+  async revokeConnectorFor(connector: string, action: string): Promise<void> {
+    await this.send(`/api/connectors/${encodeURIComponent(connector)}/grants/${encodeURIComponent(action)}`, { method: 'DELETE' });
+  }
   reminders(vault: string): Promise<Omit<ReminderView, 'vault'>[]> {
     return this.json(`/api/reminders?vault=${encodeURIComponent(vault)}`);
   }

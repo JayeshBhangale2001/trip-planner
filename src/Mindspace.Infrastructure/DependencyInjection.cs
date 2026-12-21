@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Mindspace.Infrastructure.Auth;
+using Mindspace.Infrastructure.Connectors;
 using Mindspace.Infrastructure.Data;
 using Mindspace.Infrastructure.Vault;
 using Mindspace.Infrastructure.Sms;
@@ -28,9 +30,15 @@ public static class DependencyInjection
         services.AddScoped<VaultService>();
         services.AddScoped<ReminderService>();
         services.AddScoped<AutomationService>();
-        services.AddScoped<ConnectorService>();
+        services.AddScoped<ConnectorService>(sp => new ConnectorService(
+            sp.GetRequiredService<AppDbContext>(),
+            sp.GetRequiredService<VaultAccessContext>(),
+            sp.GetRequiredService<IDataProtectionProvider>(),
+            sp.GetService<WalletBudgetbakersClient>(),
+            sp));
         services.AddScoped<SmsParser>();
         services.AddScoped<SmsIngestService>();
+        services.AddScoped<WalletSmsSyncService>();
         services.AddScoped<WelcomeSeeder>();
         return services;
     }

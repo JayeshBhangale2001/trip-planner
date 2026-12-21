@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Mindspace.Infrastructure.Auth;
 using Mindspace.Infrastructure.Connectors;
+using Mindspace.Infrastructure.Sms;
 using Mindspace.Infrastructure.Data;
 
 namespace Mindspace.Infrastructure.Vault;
@@ -54,7 +56,8 @@ public sealed class ConnectorService(
     AppDbContext db,
     VaultAccessContext access,
     IDataProtectionProvider protection,
-    WalletBudgetbakersClient? wallet = null)
+    WalletBudgetbakersClient? wallet = null,
+    IServiceProvider? services = null)
 {
     public const string Mock = "mock";
     public const string WalletBudgetbakers = "wallet-budgetbakers";
@@ -79,6 +82,10 @@ public sealed class ConnectorService(
         new("find-by-marker", "read", "external", false),
         new("create-record", "action", "external", true),
         new("create-transfer", "action", "external", true),
+        // Composite: delegates to create-record/create-transfer, whose per-user
+        // grants are still enforced inside those invokes. The Setup screen tells
+        // the owner to grant those, so this capability needs no separate grant.
+        new("sync-sms-transaction", "action", "external", false),
     ];
 
     private readonly WalletBudgetbakersClient walletClient = wallet
@@ -304,6 +311,26 @@ public sealed class ConnectorService(
                     source.Trim(), destination.Trim(), Math.Abs(amountMinor.Value), currency.Trim(),
                     PayloadString(payload, "title") ?? PayloadString(payload, "noteTitle"),
                     marker.Trim(), PayloadDate(payload, "recordDate")), ct);
+            }
+            case "sync-sms-transaction":
+            {
+                var transactionId = PayloadString(payload, "transactionId") ?? PayloadString(payload, "id");
+                if (string.IsNullOrWhiteSpace(transactionId))
+                    return Invalid("sync-sms-transaction needs transactionId.");
+                var sync = services?.GetService<WalletSmsSyncService>();
+                if (sync is null)
+                    return Invalid("Wallet SMS sync is unavailable on this server (the sync service is not registered).");
+                var outcome = await sync.SyncTransactionAsync(transactionId.Trim(), PayloadString(payload, "vault"), ct);
+                var data = new JsonObject
+                {
+                    ["transactionId"] = outcome.TransactionId,
+                    ["status"] = outcome.Status,
+                    ["walletRecordId"] = outcome.WalletRecordId,
+                    ["marker"] = outcome.Marker,
+                };
+                return new WalletCallResult(outcome.Status == "Synced",
+                    outcome.Status == "Synced" ? "" : string.IsNullOrWhiteSpace(outcome.ErrorCode) ? "sync_blocked" : outcome.ErrorCode,
+                    outcome.Detail, data);
             }
             default:
                 return Invalid($"Unknown wallet-budgetbakers action '{action}'.");
