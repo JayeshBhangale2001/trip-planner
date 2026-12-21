@@ -792,6 +792,12 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         capability: 'sync-sms-transaction',
         payload: { transactionId: { state: 'selectedId' } },
       },
+      'learn-wallet-sms': {
+        kind: 'invoke-connector',
+        connector: 'wallet-budgetbakers',
+        capability: 'learn-sms-transaction',
+        payload: { transactionId: { state: 'selectedId' } },
+      },
       'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health' },
       'load-wallet-accounts': {
         kind: 'invoke-connector',
@@ -873,7 +879,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
           heading('detail-title', 'Review detail'),
           text(
             'detail-help',
-            'The raw SMS is kept only until you decide. After a successful sync it is deleted; the fingerprint and sync marker stay for reconciliation. Open a transaction by entering its ID from the queue.',
+            'The raw SMS is kept only until you decide. After a successful sync it is deleted; the fingerprint and sync marker stay for reconciliation. Open a transaction by entering its ID from the queue. After saving corrections, Learn remembers this SMS format, account mapping and merchant category for next time.',
           ),
           {
             id: 'detail-select',
@@ -894,6 +900,11 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
             id: 'sync-button',
             component: 'ui.button',
             props: { label: 'Approve and sync to Wallet', action: 'sync-wallet' },
+          },
+          {
+            id: 'learn-button',
+            component: 'ui.button',
+            props: { label: 'Learn from these corrections', action: 'learn-wallet-sms' },
           },
         ]),
       },

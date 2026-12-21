@@ -21,7 +21,7 @@ public sealed record SmsIngestOutcome(string Outcome, string Fingerprint, string
 /// schema the MCP install recipe creates in S3), deduplicated by fingerprint.
 /// Ignored SMS (OTP/balance-only/…) never reach the vault.
 /// </summary>
-public sealed class SmsIngestService(AppDbContext db, VaultService vaults, VaultAccessContext access, SmsParser parser)
+public sealed class SmsIngestService(AppDbContext db, VaultService vaults, VaultAccessContext access, SmsParser parser, WalletSmsLearningService? learning = null)
 {
     public const string DefaultVault = "Wallet SMS";
     public const string TransactionsPath = "Wallet SMS/Transactions.database.json";
@@ -165,6 +165,11 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
             try
             {
                 await vaults.WriteTextAsync(vaultName, TransactionsPath, database.ToJsonString(), null, file.Revision, false, ct);
+                if (learning is not null && parsed.TemplateId is not null)
+                {
+                    try { await learning.RecordTemplateHitAsync(vaultName, parsed.TemplateId, ct); }
+                    catch (VaultException) { /* hit counting is best-effort */ }
+                }
                 return new SmsIngestOutcome("created", parsed.Fingerprint, "Review", parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, rowId, parsed.Reasons);
             }
             catch (VaultConflictException) when (attempt < 3) { /* re-read and retry */ }
@@ -297,6 +302,63 @@ public static class WalletSmsSchema
             ["templates"] = new JsonArray(),
         }.ToJsonString();
     }
+
+    /// <summary>AccountMappings schema (same property ids as the TS starter).</summary>
+    public static string MappingsDatabaseJson() => new JsonObject
+    {
+        ["version"] = 1,
+        ["name"] = "Account mappings",
+        ["properties"] = new JsonArray
+        {
+            Prop("name", "Source account", "title"),
+            Prop("sourcekey", "Bank account key", "text"),
+            Prop("walletaccountid", "Wallet account ID", "text"),
+            Prop("walletaccountname", "To Wallet account", "text"),
+            Prop("currency", "Currency", "select", "INR"),
+        },
+        ["rows"] = new JsonArray(),
+        ["views"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["id"] = "all",
+                ["name"] = "All mappings",
+                ["type"] = "table",
+                ["filters"] = new JsonArray(),
+                ["filterMode"] = "and",
+                ["sorts"] = new JsonArray(),
+            },
+        },
+        ["templates"] = new JsonArray(),
+    }.ToJsonString();
+
+    /// <summary>MerchantCategories schema (same property ids as the TS starter).</summary>
+    public static string CategoriesDatabaseJson() => new JsonObject
+    {
+        ["version"] = 1,
+        ["name"] = "Merchant categories",
+        ["properties"] = new JsonArray
+        {
+            Prop("name", "Merchant", "title"),
+            Prop("merchantkey", "Merchant key", "text"),
+            Prop("categoryid", "Category ID", "text"),
+            Prop("categoryname", "Category", "text"),
+        },
+        ["rows"] = new JsonArray(),
+        ["views"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["id"] = "all",
+                ["name"] = "All merchant categories",
+                ["type"] = "table",
+                ["filters"] = new JsonArray(),
+                ["filterMode"] = "and",
+                ["sorts"] = new JsonArray(),
+            },
+        },
+        ["templates"] = new JsonArray(),
+    }.ToJsonString();
 
     private static JsonObject Prop(string id, string name, string type, params string[] options)
     {
