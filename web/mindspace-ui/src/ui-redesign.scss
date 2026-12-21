@@ -1,0 +1,284 @@
+/* UI/UX redesign pass (21 Dec 2026): loaded last so these rules win over
+   mobile.scss / mindspace.scss / notion.scss at equal specificity.
+   Fixes are layout, sizing and contrast only — no behaviour changes. */
+
+/* --- Stronger light-theme hierarchy (washed-out greys were the core complaint) --- */
+[data-theme='light'] {
+  --muted: #5c5a55;
+  --faint: #76746f;
+  --line: #d9d7d0;
+  --sidebar: #f4f3f0;
+  --rail: #f4f3f0;
+  --hover: rgba(55, 53, 47, 0.09);
+}
+
+/* --- Desktop shell --- */
+/* .vault-current span{flex:1} (mindspace.scss) stretched the vault mark. */
+.vault-current .vault-mark {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+}
+.vault-current .vault-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.notion-nav button,
+.sidebar-foot button,
+.nav-row {
+  min-height: 34px;
+  font-size: 14px;
+}
+.icon-btn,
+.explorer-actions .icon-btn,
+.note-actions .icon-btn,
+.editor-toolbar .icon-btn,
+.canvas-dock .icon-btn,
+.tabbar .icon-btn,
+.canvas-search .icon-btn,
+.note-actions .note-actions .icon-btn {
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+}
+.explorer-actions .tree-new {
+  color: var(--ink);
+  font-weight: 600;
+  min-height: 36px;
+}
+.pane-toolbar {
+  min-height: 38px;
+}
+.toast-stack .toast {
+  max-width: min(360px, calc(100vw - 32px));
+  font-size: 14px;
+}
+
+/* --- Sign-in: local actions read as real buttons, card sits lower on phones --- */
+.sign-in-local-actions {
+  gap: 10px;
+}
+.sign-in-local-actions .sign-in-local-action,
+.sign-in-recent .recent-row button {
+  flex: 1 1 150px;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+}
+.sign-in-local-actions .sign-in-local-action:hover {
+  background: var(--accent-soft);
+}
+@media (max-width: 767px) {
+  .welcome.mindspace-sign-in {
+    margin-top: max(2rem, 9vh);
+  }
+}
+
+/* --- Mobile shell: drawer rows are icon + label in a row (mobile.scss set
+       flex-direction:column, later sheets then shrank the targets) --- */
+html.mobile-shell .row,
+html.mobile-shell .tree-item,
+html.mobile-shell .sheet-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  font-size: 1rem;
+}
+html.mobile-shell .drawer-badge {
+  margin-left: auto;
+  flex: none;
+}
+html.mobile-shell .drawer-nav-row .drawer-badge {
+  margin-left: auto;
+}
+html.mobile-shell .icon-hit .ico svg {
+  width: 26px;
+  height: 26px;
+}
+html.mobile-shell .meta-actions button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+html.mobile-shell .prop-toggle {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+html.mobile-shell .bottom-nav {
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+}
+html.mobile-shell .bottom-nav button {
+  font-size: 12px;
+  color: var(--muted);
+}
+html.mobile-shell .bottom-nav button.active {
+  color: var(--accent);
+}
+html.mobile-shell .mobile-toast-stack {
+  justify-items: start;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
+html.mobile-shell .mobile-toast-stack .toast {
+  width: auto;
+  max-width: min(420px, calc(100vw - 24px));
+  font-size: 14px;
+}
+
+/* --- Mobile home: recents read as cards even without a cover image --- */
+.recent-card {
+  flex-basis: 150px;
+  border-color: var(--line);
+}
+.recent-thumb {
+  background: var(--accent-soft);
+}
+.recent-thumb:not(:has(img)) {
+  background:
+    radial-gradient(circle at 25% 30%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 65%),
+    var(--accent-soft);
+}
+.recent-title {
+  color: var(--ink);
+  font-weight: 650;
+}
+.recent-meta small,
+.recent-meta .recent-kind {
+  color: var(--muted);
+}
+
+/* --- Mobile search: chips stay inside the viewport and scroll horizontally --- */
+.search-chips {
+  max-width: 100%;
+  min-width: 0;
+  padding-bottom: 12px;
+}
+.search-chip {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+/* --- Page menu sheet: labelled rows with dividers, real tap targets --- */
+html.mobile-shell .sheet .sheet-row {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 550;
+}
+html.mobile-shell .sheet .sheet-row:last-child {
+  border-bottom: 0;
+}
+
+/* --- Database (desktop + phone) --- */
+app-database-view .db-title {
+  color: var(--ink);
+}
+app-database-view .layout-table thead th {
+  color: var(--ink);
+  font-weight: 600;
+}
+app-database-view .db-toolbar {
+  row-gap: 8px;
+}
+@media (max-width: 767px) {
+  app-database-view .db-toolbar {
+    flex-wrap: wrap;
+  }
+  app-database-view .db-toolbar > * {
+    min-height: 40px;
+  }
+  app-database-view .row-gutter button {
+    min-width: 40px;
+    min-height: 40px;
+    display: grid;
+    place-items: center;
+  }
+  app-database-view .row-gutter .row-select {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* --- Record peek: values read at full strength; placement controls compact
+       and aligned under the value column instead of full-width strips --- */
+app-database-view .database .record-property input,
+app-database-view .database .record-property select,
+app-database-view .database .record-property output {
+  color: var(--ink);
+}
+/* Read-only peek/db values are disabled controls; keep their text at full
+   strength instead of the component's faded :disabled opacity. */
+app-database-view .database .record-property :disabled,
+app-database-view .database .db-title:disabled,
+app-database-view .database .peek-placement:disabled {
+  opacity: 1;
+}
+app-database-view .database .record-property > span {
+  color: var(--muted);
+  font-weight: 550;
+}
+app-database-view .database .peek-placement-label {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px 162px;
+  font-size: 11px;
+  color: var(--faint);
+}
+app-database-view .database .peek-placement {
+  width: 150px;
+  min-height: 28px;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+@media (max-width: 767px) {
+  app-database-view .database .peek-placement-label {
+    margin-left: 112px;
+  }
+  app-database-view .database .peek-placement {
+    width: 140px;
+  }
+}
+
+/* Tappable record title in read mode (button added in database template) */
+app-database-view .cell-title-open {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+app-database-view .cell-title-open .cell-text {
+  font-weight: 600;
+}
+app-database-view .cell-title-open:hover .cell-text {
+  color: var(--accent);
+  text-decoration: underline;
+}

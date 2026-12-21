@@ -357,7 +357,6 @@ interface ToastNote {
                 }
                 <div class="title-row">
                   <input class="page-title" data-testid="page-title" aria-label="Title" [readonly]="!editing() || !vault.writable()" [value]="label(current)" (change)="renameTitle($event)" />
-                  <button type="button" class="icon-hit" [class.active]="bookmarked()" aria-label="Favourite" (click)="toggleBookmark()"><app-icon name="star" /></button>
                 </div>
                 @if (isMarkdownPath(current)) {
                 }
