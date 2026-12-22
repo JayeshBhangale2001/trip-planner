@@ -34,7 +34,7 @@ async function fixture(page: Page) {
   await page.route('**/api/**', (r) => {
     const request = r.request(),
       path = new URL(request.url()).pathname;
-    if (path === '/api/auth/status') return r.fulfill({ json: { enabled: true } });
+    if (path === '/api/auth/ready') return r.fulfill({ json: { enabled: true, ready: true } });
     if (['/api/auth/login', '/api/auth/refresh'].includes(path))
       return r.fulfill({ json: { tokens: { accessToken: 'account-fixture', expiresIn: 900 } } });
     if (path === '/api/auth/logout') return r.fulfill({ status: 204 });

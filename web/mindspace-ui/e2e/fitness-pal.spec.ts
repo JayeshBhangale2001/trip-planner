@@ -53,7 +53,7 @@ async function setupFitnessVault(
     const p = u.pathname;
     const v = { id: 'fitness', name: 'Fitness', revision: cursor, role: 'owner' };
 
-    if (p === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+    if (p === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
     if (p === '/api/session') return route.fulfill({ json: { name: 'DemoUser', isAdmin: true } });
     if (p === '/api/vaults') return route.fulfill({ json: [{ ...v, files: files.size }] });
     if (p === '/api/vault/snapshot') {

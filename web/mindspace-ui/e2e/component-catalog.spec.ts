@@ -4,7 +4,7 @@ async function openCatalog(page: Page, mobile: boolean) {
   await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 1000 });
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+    if (url.pathname === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
     if (url.pathname === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
     if (url.pathname === '/api/vaults')
       return route.fulfill({ json: [{ id: 'test', name: 'Mindspace', displayName: 'Mindspace', revision: 1, files: 1 }] });

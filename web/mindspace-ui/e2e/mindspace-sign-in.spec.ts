@@ -8,8 +8,8 @@ test('the phone sign-in screen keeps its forms on-screen and shows progress', as
   const signup = new Promise<void>(resolve => { finishSignup = resolve; });
   await page.route('**/api/auth/**', async route => {
     switch (new URL(route.request().url()).pathname) {
-      case '/api/auth/status':
-        return route.fulfill({ json: { enabled: true } });
+      case '/api/auth/ready':
+        return route.fulfill({ json: { enabled: true, ready: true } });
       case '/api/auth/login':
         await login;
         return route.fulfill({ status: 401, json: { title: 'Check your email and password.' } });
@@ -55,4 +55,30 @@ test('the phone sign-in screen keeps its forms on-screen and shows progress', as
   finishSignup();
   await expect(setup.getByLabel('Verification code')).toBeVisible();
   await expect(setup).not.toContainText('Tandem');
+});
+
+
+test('shows a loader instead of account sign-in while the service is waking', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 440 });
+  let finishReadiness!: () => void;
+  const readiness = new Promise<void>(resolve => { finishReadiness = resolve; });
+  await page.route('**/api/auth/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/auth/ready') {
+      await readiness;
+      return route.fulfill({ json: { enabled: true, ready: false } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto('/');
+  const setup = page.getByTestId('mobile-setup');
+  await expect(setup).toBeVisible();
+  const checking = setup.getByText('Checking the sign-in service…', { exact: true });
+  await expect(checking).toBeVisible();
+  await expect(setup.locator('input')).toHaveCount(0);
+  finishReadiness();
+  await expect(setup.getByText('Waking the sign-in service…', { exact: true })).toBeVisible();
+  await expect(setup.getByRole('button', { name: 'Sign in with email', exact: true })).toHaveCount(0);
+  await expect(setup.locator('input')).toHaveCount(0);
 });

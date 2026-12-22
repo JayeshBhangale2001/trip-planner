@@ -16,7 +16,7 @@ async function setup(page: Page, mobile: boolean, community = false) {
   const receipts = new Map<string,unknown>();
   await page.route('**/api/**', async route => {
     const req=route.request(),u=new URL(req.url()),p=u.pathname;
-    if(p==='/api/auth/status')return route.fulfill({json:{enabled:false}});
+    if(p==='/api/auth/ready')return route.fulfill({json:{enabled:false,ready:false}});
     if(p==='/api/session')return route.fulfill({json:{name:'Test',isAdmin:true}});
     const vault={id:'test',name:'Explore',displayName:'Explore',revision};
     if(p==='/api/vaults')return route.fulfill({json:[{...vault,files:2}]});

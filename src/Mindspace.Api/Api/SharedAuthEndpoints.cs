@@ -11,6 +11,12 @@ public static class SharedAuthEndpoints
     {
         var group = app.MapGroup(AuthPath).RequireRateLimiting("account-auth");
         group.MapGet("/status", (SharedAuthApi auth) => Results.Ok(new { enabled = auth.Enabled }));
+        group.MapGet("/ready", async (HttpContext context, SharedAuthApi auth, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var ready = auth.Enabled && await auth.IsReachableAsync(ct);
+            return Results.Ok(new { enabled = auth.Enabled, ready });
+        });
         group.MapPost("/register", (HttpContext ctx, SignUp input, SharedAuthApi auth, CancellationToken ct) =>
             Perform(ctx, auth, "register", input, ct));
         group.MapPost("/login", (HttpContext ctx, SignIn input, SharedAuthApi auth, CancellationToken ct) =>

@@ -20,7 +20,7 @@ for (const mobile of [false, true]) {
     ];
     await page.route('**/api/**', async route => {
       const u = new URL(route.request().url());
-      if (u.pathname === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+      if (u.pathname === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
       expect(route.request().headers()['authorization']).toBe('Bearer image-test-token');
       if (u.pathname === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
       if (u.pathname === '/api/vaults') return route.fulfill({ json: [{ id: 'test', name: 'Mindspace', revision: 1, files: files.length }] });

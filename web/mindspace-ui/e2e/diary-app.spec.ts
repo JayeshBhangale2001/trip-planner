@@ -37,7 +37,7 @@ async function setup(page: Page, mobile: boolean, viewer = false, installed = tr
       u = new URL(req.url()),
       p = u.pathname,
       v = { id: 'test', name: 'Mindspace', revision: cursor, role: viewer ? 'viewer' : 'owner' };
-    if (p === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+    if (p === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
     if (p === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
     if (p === '/api/vaults') return route.fulfill({ json: [{ ...v, files: files.size }] });
     if (p === '/api/vault/snapshot')

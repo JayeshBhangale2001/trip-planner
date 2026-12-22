@@ -17,7 +17,7 @@ async function openPlaces(page: Page, mobile: boolean) {
   const writes: string[] = [];
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+    if (url.pathname === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
     if (url.pathname === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
     if (url.pathname === '/api/vaults')
       return route.fulfill({ json: [{ id: 'test', name: 'Explore', displayName: 'Explore', revision: 1, files: files.size }] });
