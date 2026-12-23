@@ -15,6 +15,33 @@ export const WALLET_SMS_MAPPINGS = 'Wallet SMS/AccountMappings.database.json';
 export const WALLET_SMS_CATEGORIES = 'Wallet SMS/MerchantCategories.database.json';
 export const WALLET_SMS_TEMPLATES = 'Wallet SMS/Templates.database.json';
 export const WALLET_SMS_DEVICES = 'Wallet SMS/Devices.database.json';
+export const WALLET_SMS_SETTINGS = 'Wallet SMS/Settings.database.json';
+export const WALLET_SMS_MERCHANT_TITLE_PRESET =
+  'Components/Wallet/Merchant title.app-component.json';
+export const WALLET_SMS_AMOUNT_VALUE_PRESET =
+  'Components/Wallet/Amount value.app-component.json';
+export const WALLET_SMS_CATEGORY_VALUE_PRESET =
+  'Components/Wallet/Category value.app-component.json';
+export const WALLET_SMS_DATE_VALUE_PRESET =
+  'Components/Wallet/Date value.app-component.json';
+export const WALLET_SMS_STATUS_VALUE_PRESET =
+  'Components/Wallet/Status value.app-component.json';
+export const WALLET_SMS_REVIEW_BUTTON_PRESET =
+  'Components/Wallet/Review button.app-component.json';
+export const WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET =
+  'Components/Wallet/Needs review metric.app-component.json';
+export const WALLET_SMS_SYNCED_METRIC_PRESET =
+  'Components/Wallet/Synced metric.app-component.json';
+export const WALLET_SMS_COMPONENT_PRESETS = [
+  WALLET_SMS_MERCHANT_TITLE_PRESET,
+  WALLET_SMS_AMOUNT_VALUE_PRESET,
+  WALLET_SMS_CATEGORY_VALUE_PRESET,
+  WALLET_SMS_DATE_VALUE_PRESET,
+  WALLET_SMS_STATUS_VALUE_PRESET,
+  WALLET_SMS_REVIEW_BUTTON_PRESET,
+  WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET,
+  WALLET_SMS_SYNCED_METRIC_PRESET,
+];
 export const FOOD_DATABASE = 'Fitness/Food diary.database.json';
 export const GOAL_DATABASE = 'Fitness/Nutrition goals.database.json';
 
@@ -307,7 +334,16 @@ export const EXPLORE_PRESET = 'Components/Explore/Place title.app-component.json
 
 function emptyDatabase(
   name: string,
-  properties: { id: string; name: string; type: string; options?: string[]; database?: string }[],
+  properties: {
+    id: string;
+    name: string;
+    type: string;
+    options?: string[];
+    database?: string;
+    numberFormat?: string;
+    numberScale?: number;
+    dateFormat?: string;
+  }[],
 ) {
   return JSON.stringify(
     {
@@ -556,13 +592,6 @@ export function planExploreInstall(existing: ExistingVaultFile[] = []): Template
   );
 }
 
-const countMetric = (id: string, label: string, query: string): AppNode => ({
-  id,
-  component: 'ui.metric',
-  props: { label },
-  bindings: { value: { query, field: 'count' } },
-});
-
 export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[] } {
   const transactions = emptyDatabase('Transactions', [
     { id: 'name', name: 'Merchant', type: 'title' },
@@ -570,8 +599,8 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
     { id: 'sender', name: 'Sender', type: 'text' },
     { id: 'rawbody', name: 'Raw SMS', type: 'text' },
     { id: 'receivedat', name: 'Received at', type: 'text' },
-    { id: 'transactiondate', name: 'Transaction date', type: 'date' },
-    { id: 'amountminor', name: 'Amount (minor units)', type: 'number' },
+    { id: 'transactiondate', name: 'Transaction date', type: 'date', dateFormat: 'll' },
+    { id: 'amountminor', name: 'Amount', type: 'number', numberFormat: 'rupee', numberScale: 100 },
     { id: 'currency', name: 'Currency', type: 'select', options: ['INR'] },
     { id: 'kind', name: 'Type', type: 'select', options: ['expense', 'income', 'transfer', 'repayment', 'unknown'] },
     { id: 'merchant', name: 'Parsed merchant', type: 'text' },
@@ -618,13 +647,110 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
     { id: 'lastseen', name: 'Last seen', type: 'text' },
     { id: 'revoked', name: 'Revoked', type: 'checkbox' },
   ]);
+  const settings = (() => {
+    const database = JSON.parse(
+      emptyDatabase('Settings', [
+        { id: 'name', name: 'Settings', type: 'title' },
+        { id: 'autosync', name: 'Auto-sync', type: 'checkbox' },
+        { id: 'reviewfirst', name: 'Review first', type: 'checkbox' },
+      ]),
+    ) as { rows: unknown[] };
+    database.rows.push({
+      id: 'settings',
+      created: '2026-12-23',
+      updated: '2026-12-23',
+      values: { name: 'Settings', autosync: true, reviewfirst: true },
+    });
+    return JSON.stringify(database, null, 2);
+  })();
   const byStatus = (status: string) => [{ property: 'status', equals: status }];
+  const card = (id: string, content: AppNode[]): AppNode => ({
+    id,
+    component: 'ui.card',
+    slots: { content },
+  });
+  const subhead = (id: string, value: string): AppNode => ({
+    id,
+    component: 'ui.heading',
+    props: { text: value, level: 2 },
+  });
+  // Directly MCP-createable/editable wallet components (existing preset system):
+  // instances below carry only bindings; editing a definition via
+  // prepare_app_component_definition changes every screen that uses it.
+  const walletPreset = (
+    id: string,
+    name: string,
+    definition: Record<string, unknown>,
+  ): string =>
+    JSON.stringify(
+      {
+        schemaVersion: 1,
+        kind: 'mindspace-app-component',
+        id,
+        name,
+        version: 1,
+        disabled: false,
+        previous: [],
+        definition,
+      },
+      null,
+      2,
+    );
+  const walletPresets: Record<string, string> = {
+    [WALLET_SMS_MERCHANT_TITLE_PRESET]: walletPreset('wallet-merchant-title', 'Wallet merchant title', {
+      base: 'ui.heading',
+      props: { text: 'Merchant', level: 3 },
+    }),
+    [WALLET_SMS_AMOUNT_VALUE_PRESET]: walletPreset('wallet-amount-value', 'Wallet amount value', {
+      base: 'ui.record-value',
+      props: { property: 'amountminor', label: 'Amount', showLabel: false },
+    }),
+    [WALLET_SMS_CATEGORY_VALUE_PRESET]: walletPreset('wallet-category-value', 'Wallet category value', {
+      base: 'ui.record-value',
+      props: { property: 'category', showLabel: false },
+    }),
+    [WALLET_SMS_DATE_VALUE_PRESET]: walletPreset('wallet-date-value', 'Wallet date value', {
+      base: 'ui.record-value',
+      props: { property: 'transactiondate', label: 'Date', showLabel: false },
+    }),
+    [WALLET_SMS_STATUS_VALUE_PRESET]: walletPreset('wallet-status-value', 'Wallet status value', {
+      base: 'ui.record-value',
+      props: { property: 'status', showLabel: false, labels: 'Review=Needs check,Uncertain=Needs check' },
+    }),
+    [WALLET_SMS_REVIEW_BUTTON_PRESET]: walletPreset('wallet-review-button', 'Wallet review button', {
+      base: 'ui.button',
+      props: { label: 'Review', action: 'review-row' },
+    }),
+    [WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET]: walletPreset(
+      'wallet-needs-review-metric',
+      'Wallet needs review metric',
+      { base: 'ui.metric', props: { label: 'Needs review', icon: '!', tone: 'warn' } },
+    ),
+    [WALLET_SMS_SYNCED_METRIC_PRESET]: walletPreset('wallet-synced-metric', 'Wallet synced metric', {
+      base: 'ui.metric',
+      props: { label: 'Synced today', icon: 'refresh', tone: 'good', format: 'inr' },
+    }),
+  };
   const app: AppComposition = {
     version: 2,
     kind: 'mindspace-app',
     title: 'Wallet SMS',
     startScreen: 'review',
-    state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: '' },
+    state: {
+      selectedId: '',
+      txPage: 0,
+      histPage: 0,
+      mapPage: 0,
+      smsDeviceToken: '',
+      today: '',
+      smsPermission: 'Not checked',
+      smsPermissionTone: 'warn',
+      walletConnection: 'Not checked',
+      walletConnectionTone: 'warn',
+      autoSync: true,
+      reviewFirst: true,
+      settingsId: '', 
+    },
     queries: {
       transactions: {
         path: WALLET_SMS_TRANSACTIONS,
@@ -639,6 +765,16 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         limit: 50,
       },
       synced: { path: WALLET_SMS_TRANSACTIONS, filters: byStatus('Synced'), limit: 50 },
+      syncedToday: {
+        path: WALLET_SMS_TRANSACTIONS,
+        filters: [
+          { property: 'status', equals: 'Synced' },
+          { property: 'transactiondate', state: 'today', compare: 'eq' },
+        ],
+        sum: 'amountminor',
+        sumScale: 0.01,
+        limit: 50,
+      },
       uncertain: { path: WALLET_SMS_TRANSACTIONS, filters: byStatus('Uncertain'), limit: 50 },
       history: {
         path: WALLET_SMS_TRANSACTIONS,
@@ -667,6 +803,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         sorts: [{ property: 'name', direction: 'asc' }],
         limit: 50,
       },
+      settings: { path: WALLET_SMS_SETTINGS, limit: 1 },
     },
     variants: {},
     actions: {
@@ -736,6 +873,27 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
           { property: 'reference' },
         ],
       },
+      'save-review-detail': {
+        kind: 'save-record',
+        query: 'transactions',
+        fields: [
+          { property: 'name', required: true },
+          { property: 'amountminor', min: 0, max: 10000000000 },
+          { property: 'category' },
+        ],
+        onSuccess: 'sync-wallet',
+      },
+      'select-row': { kind: 'set-state', state: 'selectedId', value: { row: 'id' } },
+      'open-detail': { kind: 'navigate', screen: 'detail' },
+      'review-row': { kind: 'sequence', actions: ['select-row', 'open-detail'] },
+      'back-to-review': { kind: 'navigate', screen: 'review' },
+      'ignore-transaction': {
+        kind: 'save-record',
+        query: 'transactions',
+        fields: [{ property: 'status' }],
+        patch: { recordState: 'selectedId', values: { status: 'Ignored' } },
+      },
+      'dismiss-transaction': { kind: 'sequence', actions: ['ignore-transaction', 'back-to-review'] },
       'remove-review-transaction': { kind: 'delete-record', query: 'review' },
       'remove-transaction': { kind: 'delete-record', query: 'transactions' },
       'save-mapping': {
@@ -786,13 +944,42 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         ],
       },
       'remove-device': { kind: 'delete-record', query: 'devices' },
+      'set-settings-id': { kind: 'set-state', state: 'settingsId', value: 'settings' },
+      'patch-auto-sync-on': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'autosync' }],
+        patch: { recordState: 'settingsId', values: { autosync: true } },
+      },
+      'patch-auto-sync-off': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'autosync' }],
+        patch: { recordState: 'settingsId', values: { autosync: false } },
+      },
+      'auto-sync-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-on'] },
+      'auto-sync-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-off'] },
+      'patch-review-first-on': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'reviewfirst' }],
+        patch: { recordState: 'settingsId', values: { reviewfirst: true } },
+      },
+      'patch-review-first-off': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'reviewfirst' }],
+        patch: { recordState: 'settingsId', values: { reviewfirst: false } },
+      },
+      'review-first-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-on'] },
+      'review-first-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-off'] },
       'sync-wallet': {
         kind: 'invoke-connector',
         connector: 'wallet-budgetbakers',
         capability: 'sync-sms-transaction',
         payload: { transactionId: { state: 'selectedId' } },
       },
-      'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health' },
+      'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health', resultState: 'walletConnection', resultToneState: 'walletConnectionTone' },
       'load-wallet-accounts': {
         kind: 'invoke-connector',
         connector: 'wallet-budgetbakers',
@@ -815,7 +1002,8 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       'clear-sms-token': { kind: 'set-state', state: 'smsDeviceToken', value: '' },
       'configure-sms': { kind: 'sequence', actions: ['save-sms-token', 'clear-sms-token'] },
       'enable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'enable' },
-      'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status' },
+      'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status', resultState: 'smsPermission', resultToneState: 'smsPermissionTone' },
+      'check-setup': { kind: 'sequence', actions: ['check-sms', 'check-wallet'] },
       'preview-sms-import': {
         kind: 'invoke-native',
         plugin: 'sms-sync',
@@ -835,33 +1023,102 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       {
         id: 'review',
         title: 'Review',
+        headerTitle: 'Wallet SMS',
+        subtitle: 'Review queue',
+        icon: 'search',
         root: stack('review-root', [
-          heading('review-title', 'Review'),
-          text(
-            'review-help',
-            'Transaction SMS captured by the Mindspace APK land here first. Correct anything uncertain, then approve and sync. OTPs and balance-only messages never leave the phone.',
-          ),
           {
-            id: 'review-metrics',
-            component: 'ui.grid',
-            props: { columns: 3 },
+            id: 'summary-card',
+            component: 'ui.summary',
             slots: {
               content: [
-                countMetric('needs-review', 'Needs review', 'review'),
-                countMetric('synced-count', 'Synced', 'synced'),
-                countMetric('uncertain-count', 'Uncertain', 'uncertain'),
+                {
+                  id: 'review-metrics',
+                  component: 'ui.grid',
+                  props: { columns: 2, mobileColumns: 2 },
+                  slots: {
+                    content: [
+                      {
+                        id: 'needs-review',
+                        component: 'preset:wallet-needs-review-metric',
+                        bindings: { value: { query: 'review', field: 'count' } },
+                      },
+                      {
+                        id: 'synced-count',
+                        component: 'preset:wallet-synced-metric',
+                        bindings: { value: { query: 'syncedToday', field: 'sum' } },
+                      },
+                    ],
+                  },
+                },
               ],
             },
           },
           {
-            id: 'review-table',
-            component: 'ui.record-table',
+            id: 'review-list',
+            component: 'ui.records',
             props: {
               query: 'review',
-              fields: 'merchant,amountminor,currency,kind,accountkey,status,reasons',
-              editForm: 'review-form',
-              deleteAction: 'remove-review-transaction',
-              empty: 'Nothing needs review.',
+              empty: 'Nothing needs review. New transaction SMS will appear here.',
+            },
+            slots: {
+              row: [
+                card('row-card', [
+                  {
+                    id: 'row-stack',
+                    component: 'ui.stack',
+                    props: { gap: 8 },
+                    slots: {
+content: [
+                        {
+                          id: 'row-avatar',
+                          component: 'ui.avatar',
+                          props: {
+                            icon: 'wallet',
+                            variant: 'wordmark',
+                            tones: 'Zomato=red,Paytm=blue,Blinkit=yellow,DMart Avenue=green,DMart=green',
+                          },
+                          bindings: { text: { row: 'name' } },
+                        },
+                        {
+                          id: 'row-merchant',
+                          component: 'preset:wallet-merchant-title',
+                          bindings: { text: { row: 'name' } },
+                        },
+                        {
+                          id: 'row-amount',
+                          component: 'preset:wallet-amount-value',
+                        },
+                        {
+                          id: 'row-meta',
+                          component: 'ui.grid',
+                          props: { columns: 2, mobileColumns: 2 },
+                          slots: {
+                            content: [
+                              {
+                                id: 'row-date',
+                                component: 'preset:wallet-date-value',
+                              },
+                              {
+                                id: 'row-category',
+                                component: 'preset:wallet-category-value',
+                              },
+                            ],
+                          },
+                        },
+                        {
+                          id: 'row-status',
+                          component: 'preset:wallet-status-value',
+                        },
+                        {
+                          id: 'row-review',
+                          component: 'preset:wallet-review-button',
+                        },
+                      ],
+                    },
+                  },
+                ]),
+              ],
             },
           },
         ]),
@@ -869,64 +1126,125 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       {
         id: 'detail',
         title: 'Review detail',
+        hidden: true,
+        hideNav: true,
+        headerTitle: 'Review transaction',
+        back: 'review',
+        backTone: 'light',
         root: stack('detail-root', [
-          heading('detail-title', 'Review detail'),
-          text(
-            'detail-help',
-            'The raw SMS is kept only until you decide. After a successful sync it is deleted; the fingerprint and sync marker stay for reconciliation. Open a transaction by entering its ID from the queue.',
-          ),
-          {
-            id: 'detail-select',
-            component: 'ui.input',
-            props: { label: 'Transaction ID', state: 'selectedId' },
-          },
           {
             id: 'detail-record',
             component: 'ui.record-detail',
-            props: { query: 'transactions', state: 'selectedId' },
+            props: { query: 'transactions', state: 'selectedId', icon: 'cart' },
+            recordLayout: {
+              columns: 1,
+              sections: [
+                {
+                  id: 'transaction',
+                  title: 'Transaction',
+                  fields: [
+                    { property: 'amountminor', label: 'Amount' },
+                    {
+                      property: 'receivedat',
+                      label: 'Date',
+                      dateFormat: 'relative',
+                      includeTime: true,
+                    },
+                    { property: 'category' },
+                    { property: 'reasons', label: 'Why this needs review' },
+                  ],
+                },
+              ],
+            },
           },
           {
             id: 'review-form',
             component: 'ui.record-form',
-            props: { action: 'save-review-transaction', label: 'Save corrections' },
+            props: {
+              action: 'save-review-detail',
+              label: 'Transaction details',
+              recordState: 'selectedId',
+              hideActions: true,
+              hideRequired: true,
+            },
           },
           {
-            id: 'sync-button',
-            component: 'ui.button',
-            props: { label: 'Approve and sync to Wallet', action: 'sync-wallet' },
+            id: 'sms-record',
+            component: 'ui.record-detail',
+            props: { query: 'transactions', state: 'selectedId', variant: 'sms', icon: 'file', trailingIcon: 'chevronDown' },
+            recordLayout: {
+              columns: 1,
+              sections: [
+                {
+                  id: 'original',
+                  title: 'Original SMS',
+                  fields: [{ property: 'rawbody', label: 'Original SMS' }],
+                },
+              ],
+            },
+          },
+          {
+            id: 'detail-actions',
+            component: 'ui.action-bar',
+            slots: {
+              content: [
+                {
+                  id: 'sync-button',
+                  component: 'ui.button',
+                  props: { label: 'Approve and sync', form: 'review-form' },
+                },
+                {
+                  id: 'edit-details-button',
+                  component: 'ui.button',
+                  props: { label: 'Edit details', focus: 'review-form', variant: 'outline' },
+                },
+                {
+                  id: 'not-transaction-button',
+                  component: 'ui.button',
+                  props: { label: 'Not a transaction', action: 'dismiss-transaction', variant: 'link' },
+                },
+              ],
+            },
           },
         ]),
       },
       {
         id: 'history',
         title: 'History',
+        headerTitle: 'Wallet SMS',
+        subtitle: 'History',
+        icon: 'history',
         root: stack('history-root', [
-          heading('history-title', 'History'),
           text(
             'history-help',
             'Every captured transaction, including synced and ignored ones. Synced rows no longer carry the raw SMS text.',
           ),
-          {
-            id: 'history-table',
-            component: 'ui.record-table',
-            props: {
-              query: 'history',
-              fields: 'merchant,amountminor,currency,kind,status,walletrecordid,transactiondate',
-              empty: 'No transactions yet.',
+          card('history-card', [
+            {
+              id: 'history-table',
+              component: 'ui.record-table',
+              props: {
+                query: 'history',
+                fields: 'merchant,amountminor,currency,kind,status,walletrecordid,transactiondate',
+                empty: 'No transactions yet.',
+              },
             },
-          },
+          ]),
           { id: 'history-pages', component: 'ui.pagination', props: { query: 'history', label: 'History' } },
         ]),
       },
       {
         id: 'learn',
         title: 'Learn',
+        headerTitle: 'Wallet SMS',
+        subtitle: 'Learn',
+        icon: 'learn',
         root: stack('learn-root', [
-          heading('learn-title', 'Learn'),
           text(
             'learn-help',
             'Account mappings connect a bank account key (for example HDFC:ACCOUNT:9012) to your Wallet account. Merchant categories remember the Wallet category for a merchant. Learned formats come from corrected reviews.',
           ),
+          subhead('mappings-title', 'Account mappings'),
           { id: 'mapping-form', component: 'ui.record-form', props: { action: 'save-mapping', label: 'Save mapping' } },
           {
             id: 'mapping-table',
@@ -940,6 +1258,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
             },
           },
           { id: 'mapping-pages', component: 'ui.pagination', props: { query: 'mappings', label: 'Mappings' } },
+          subhead('categories-title', 'Merchant categories'),
           { id: 'category-form', component: 'ui.record-form', props: { action: 'save-category', label: 'Save merchant category' } },
           {
             id: 'category-table',
@@ -952,6 +1271,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
               empty: 'No merchant categories yet.',
             },
           },
+          subhead('templates-title', 'Learned formats'),
           { id: 'template-form', component: 'ui.record-form', props: { action: 'save-template', label: 'Save learned format' } },
           {
             id: 'template-table',
@@ -969,93 +1289,188 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       {
         id: 'setup',
         title: 'Setup',
+        headerTitle: 'Setup',
+        headerAlign: 'center',
+        back: 'review',
+        backTone: 'accent',
+        icon: 'settings',
+        enterActions: 'check-setup',
         root: stack('setup-root', [
-          heading('setup-title', 'Setup'),
-          text(
-            'setup-help',
-            'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once, then paste it under SMS capture below.',
-          ),
-          heading('sms-capture-title', 'SMS capture (Android app)'),
-          text(
-            'sms-capture-help',
-            'Live capture runs only in the Mindspace Android app: it reads transaction SMS on the phone, drops OTPs and balance-only messages on the phone, and posts the rest as Review rows. Paste the once-shown device token here — it is stored only in encrypted phone storage, never in this vault, and the field clears after a successful save.',
-          ),
+          card('sms-permission-card', [
+            {
+              id: 'sms-permission-row',
+              component: 'ui.status-row',
+              props: {
+                label: 'SMS permission',
+                icon: 'sms',
+                value: 'Not checked',
+                tone: 'warn',
+                state: 'smsPermission',
+                toneState: 'smsPermissionTone',
+              },
+            },
+          ]),
+          card('wallet-status-card', [
+            {
+              id: 'wallet-connection-row',
+              component: 'ui.status-row',
+              props: {
+                label: 'Wallet by BudgetBakers',
+                icon: 'wallet',
+                value: 'Not checked',
+                tone: 'warn',
+                state: 'walletConnection',
+                toneState: 'walletConnectionTone',
+              },
+            },
+          ]),
+          card('auto-sync-card', [
+            {
+              id: 'auto-sync-switch',
+              component: 'ui.switch',
+              props: {
+                label: 'Auto-sync',
+                subtitle: 'Only confident expenses sync automatically',
+                state: 'autoSync',
+                icon: 'refresh',
+                query: 'settings',
+                field: 'autosync',
+                onAction: 'auto-sync-on',
+                offAction: 'auto-sync-off',
+              },
+            },
+          ]),
+          card('review-first-card', [
+            {
+              id: 'review-first-switch',
+              component: 'ui.switch',
+              props: {
+                label: 'Review first',
+                state: 'reviewFirst',
+                icon: 'shield',
+                query: 'settings',
+                field: 'reviewfirst',
+                onAction: 'review-first-on',
+                offAction: 'review-first-off',
+              },
+            },
+          ]),
           {
-            id: 'sms-token-input',
-            component: 'ui.input',
-            props: { label: 'Device token', state: 'smsDeviceToken' },
-          },
-          {
-            id: 'sms-configure-button',
-            component: 'ui.button',
-            props: { label: 'Save device token on this phone', action: 'configure-sms' },
-          },
-          {
-            id: 'sms-enable-button',
-            component: 'ui.button',
-            props: { label: 'Allow SMS access', action: 'enable-sms' },
-          },
-          {
-            id: 'sms-status-button',
-            component: 'ui.button',
-            props: { label: 'Check SMS capture', action: 'check-sms' },
-          },
-          {
-            id: 'sms-preview-button',
-            component: 'ui.button',
-            props: { label: 'Preview last 30 days', action: 'preview-sms-import' },
-          },
-          {
-            id: 'sms-import-button',
-            component: 'ui.button',
-            props: { label: 'Import last 30 days', action: 'import-sms' },
-          },
-          {
-            id: 'sms-sync-button',
-            component: 'ui.button',
-            props: { label: 'Sync queued SMS now', action: 'sync-sms-now' },
-          },
-          {
-            id: 'sms-disable-button',
-            component: 'ui.button',
-            props: { label: 'Pause SMS capture', action: 'disable-sms' },
-          },
-          {
-            id: 'check-button',
-            component: 'ui.button',
-            props: { label: 'Check Wallet connection', action: 'check-wallet' },
-          },
-          {
-            id: 'accounts-button',
-            component: 'ui.button',
-            props: { label: 'Load Wallet accounts', action: 'load-wallet-accounts' },
-          },
-          {
-            id: 'categories-button',
-            component: 'ui.button',
-            props: { label: 'Load Wallet categories', action: 'load-wallet-categories' },
-          },
-          { id: 'paste-form', component: 'ui.record-form', props: { action: 'save-pasted-sms', label: 'Add pasted SMS' } },
-          text(
-            'setup-paste-help',
-            'Web fallback: paste an SMS above to create a Review row. Live capture happens in the Mindspace APK.',
-          ),
-          { id: 'device-form', component: 'ui.record-form', props: { action: 'save-device', label: 'Save device note' } },
-          {
-            id: 'device-table',
-            component: 'ui.record-table',
-            props: {
-              query: 'devices',
-              fields: 'name,label,lastseen,revoked',
-              editForm: 'device-form',
-              deleteAction: 'remove-device',
-              empty: 'No devices recorded here yet. Device tokens are managed server-side.',
+            id: 'how-card',
+            component: 'ui.card',
+            props: { media: 'phone-message' },
+            slots: {
+              content: [
+            subhead('how-title', 'How it works'),
+            {
+              id: 'how-step-1',
+              component: 'ui.field-row',
+              props: { label: '1' },
+              slots: { content: [text('how-step-1-text', 'SMS stays on phone if OTP or balance only')] },
+            },
+            {
+              id: 'how-step-2',
+              component: 'ui.field-row',
+              props: { label: '2' },
+              slots: { content: [text('how-step-2-text', 'Uncertain items wait here')] },
+            },
+            {
+              id: 'how-step-3',
+              component: 'ui.field-row',
+              props: { label: '3' },
+              slots: { content: [text('how-step-3-text', 'Approved items sync to Wallet')] },
+            },
+              ],
             },
           },
+          card('sms-card', [
+            subhead('sms-capture-title', 'SMS capture'),
+            text(
+              'sms-capture-help',
+              'Connect this phone to capture transaction SMS. OTP and balance-only messages stay on-device; uncertain transactions wait in Review. Enter the device token issued for this app.',
+            ),
+            {
+              id: 'sms-token-input',
+              component: 'ui.input',
+              props: { label: 'Device token', state: 'smsDeviceToken' },
+            },
+            {
+              id: 'sms-actions',
+              component: 'ui.action-bar',
+              slots: {
+                content: [
+                  { id: 'sms-configure-button', component: 'ui.button', props: { label: 'Save device token', action: 'configure-sms' } },
+                  { id: 'sms-enable-button', component: 'ui.button', props: { label: 'Allow SMS access', action: 'enable-sms' } },
+                  { id: 'sms-status-button', component: 'ui.button', props: { label: 'Check SMS capture', action: 'check-sms' } },
+                  { id: 'sms-preview-button', component: 'ui.button', props: { label: 'Preview 30 days', action: 'preview-sms-import' } },
+                  { id: 'sms-import-button', component: 'ui.button', props: { label: 'Import 30 days', action: 'import-sms' } },
+                  { id: 'sms-sync-button', component: 'ui.button', props: { label: 'Sync now', action: 'sync-sms-now' } },
+                  { id: 'sms-disable-button', component: 'ui.button', props: { label: 'Pause capture', action: 'disable-sms', variant: 'destructive' } },
+                ],
+              },
+            },
+          ]),
+          card('wallet-card', [
+            subhead('wallet-title', 'Wallet connection'),
+            text(
+              'setup-help',
+              'Connect Wallet by BudgetBakers in Mindspace Settings > Connectors and grant create-record. Only confident expenses sync automatically; uncertain transactions stay in Review.',
+            ),
+            {
+              id: 'wallet-actions',
+              component: 'ui.action-bar',
+              slots: {
+                content: [
+                  { id: 'check-button', component: 'ui.button', props: { label: 'Check connection', action: 'check-wallet' } },
+                  { id: 'accounts-button', component: 'ui.button', props: { label: 'Load accounts', action: 'load-wallet-accounts' } },
+                  { id: 'categories-button', component: 'ui.button', props: { label: 'Load categories', action: 'load-wallet-categories' } },
+                ],
+              },
+            },
+          ]),
+          card('paste-card', [
+            subhead('paste-title', 'Add a pasted SMS'),
+            { id: 'paste-form', component: 'ui.record-form', props: { action: 'save-pasted-sms', label: 'Add pasted SMS' } },
+            text(
+              'setup-paste-help',
+              'Web fallback: paste an SMS above to create a Review row. Live capture happens in the Mindspace APK.',
+            ),
+          ]),
+          card('devices-card', [
+            subhead('devices-title', 'Devices'),
+            { id: 'device-form', component: 'ui.record-form', props: { action: 'save-device', label: 'Save device note' } },
+            {
+              id: 'device-table',
+              component: 'ui.record-table',
+              props: {
+                query: 'devices',
+                fields: 'name,label,lastseen,revoked',
+                editForm: 'device-form',
+                deleteAction: 'remove-device',
+                empty: 'No devices recorded here yet. Device tokens are managed server-side.',
+              },
+            },
+          ]),
         ]),
       },
     ],
-    theme: { accent: 'teal', colorScheme: 'inherit', useVault: true },
+    theme: {
+      accent: 'teal',
+      colorScheme: 'dark',
+      useVault: true,
+      shell: 'mobile-cards',
+      brandIcon: 'wallet',
+      dark: {
+        ink: '#e9eff2',
+        muted: '#a5b3ba',
+        background: '#12161a',
+        surface: '#20262d',
+        line: '#2d3640',
+        accent: '#12b5a5',
+        accentInk: '#06231f',
+        focus: '#2dd4bf',
+      },
+    },
   };
   parseAppComposition(JSON.stringify(app));
   validateAppComposition(JSON.stringify(app), {
@@ -1064,6 +1479,8 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
     [WALLET_SMS_CATEGORIES]: categories,
     [WALLET_SMS_TEMPLATES]: templates,
     [WALLET_SMS_DEVICES]: devices,
+    [WALLET_SMS_SETTINGS]: settings,
+    ...walletPresets,
   });
   return {
     app,
@@ -1073,6 +1490,8 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       { path: WALLET_SMS_CATEGORIES, text: categories, preserve: true },
       { path: WALLET_SMS_TEMPLATES, text: templates, preserve: true },
       { path: WALLET_SMS_DEVICES, text: devices, preserve: true },
+      { path: WALLET_SMS_SETTINGS, text: settings, preserve: true },
+      ...WALLET_SMS_COMPONENT_PRESETS.map((path) => ({ path, text: walletPresets[path] })),
       { path: WALLET_SMS_APP_PATH, text: JSON.stringify(app, null, 2) },
     ],
   };

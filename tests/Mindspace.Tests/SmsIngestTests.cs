@@ -135,4 +135,56 @@ public sealed class SmsIngestTests
             ["name", "fingerprint", "sender", "rawbody", "receivedat", "transactiondate", "amountminor", "currency", "kind", "merchant", "accountkey", "walletaccount", "category", "status", "reasons", "templateid", "walletrecordid", "syncmarker", "reference"],
             ids);
     }
+
+    private static async Task WriteSettingsAsync(TestVault t, bool autoSync, bool reviewFirst)
+    {
+        var database = JsonNode.Parse(WalletSmsSchema.SettingsDatabaseJson())!.AsObject();
+        var values = database["rows"]!.AsArray()[0]!["values"]!.AsObject();
+        values["autosync"] = autoSync;
+        values["reviewfirst"] = reviewFirst;
+        await t.Vault.WriteTextAsync(SmsIngestService.DefaultVault, SmsIngestService.SettingsPath, database.ToJsonString(), null, null, true, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Ingest_ReviewFirstOn_ConfidentExpenseStaysInReview()
+    {
+        await using var t = await TestVault.Open();
+        var service = await Service(t, Access("alice"));
+        await WriteSettingsAsync(t, autoSync: true, reviewFirst: true);
+
+        var outcome = await service.IngestForSubjectAsync(new SmsIngestRequest("VM-IDFCBK", SpentBody, Received, null, null), CancellationToken.None);
+
+        Assert.Equal("created", outcome.Outcome);
+        Assert.Equal("Review", outcome.Status);
+    }
+
+    [Fact]
+    public async Task Ingest_ReviewFirstOff_LandsConfidentExpenseInQueued()
+    {
+        await using var t = await TestVault.Open();
+        var service = await Service(t, Access("alice"));
+        await WriteSettingsAsync(t, autoSync: true, reviewFirst: false);
+
+        var outcome = await service.IngestForSubjectAsync(new SmsIngestRequest("VM-IDFCBK", SpentBody, Received, null, null), CancellationToken.None);
+
+        Assert.Equal("created", outcome.Outcome);
+        Assert.Equal("Queued", outcome.Status);
+        var file = await t.Vault.ReadAsync(SmsIngestService.DefaultVault, SmsIngestService.TransactionsPath, CancellationToken.None);
+        var rows = JsonNode.Parse(file.Text!)!.AsObject()["rows"]!.AsArray();
+        Assert.Equal("Queued", rows[0]!["values"]!.AsObject()["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Ingest_ReviewFirstOff_AmbiguousStillLandsInReview()
+    {
+        await using var t = await TestVault.Open();
+        var service = await Service(t, Access("alice"));
+        await WriteSettingsAsync(t, autoSync: true, reviewFirst: false);
+
+        var outcome = await service.IngestForSubjectAsync(
+            new SmsIngestRequest("AD-HDFCBK", "INR 500.00 debited and INR 700.00 debited from your account ending 9012", Received, null, null), CancellationToken.None);
+
+        Assert.Equal("created", outcome.Outcome);
+        Assert.Equal("Review", outcome.Status);
+    }
 }
