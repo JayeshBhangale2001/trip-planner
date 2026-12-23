@@ -35,6 +35,8 @@ export interface AppTheme {
   accent?: 'teal' | 'blue' | 'purple';
   colorScheme?: 'inherit' | Scheme;
   useVault?: boolean;
+  shell?: 'mobile-cards';
+  brandIcon?: string;
   light?: Partial<Palette>;
   dark?: Partial<Palette>;
 }
@@ -265,7 +267,7 @@ export function normalizeAppTheme(theme: unknown): AppTheme | undefined {
   if (theme === undefined) return undefined;
   if (!object(theme)) throw Error('Choose a supported accent token.');
   const raw = fields(theme);
-  const allowed = new Set(['accent', 'colorScheme', 'useVault', 'light', 'dark']);
+  const allowed = new Set(['accent', 'colorScheme', 'useVault', 'shell', 'brandIcon', 'light', 'dark']);
   if (Object.keys(raw).some((k) => !allowed.has(k))) throw Error('Unsupported app style setting.');
   const next: AppTheme = {};
   if (raw.accent !== undefined) {
@@ -281,6 +283,15 @@ export function normalizeAppTheme(theme: unknown): AppTheme | undefined {
   if (raw.useVault !== undefined) {
     if (typeof raw.useVault !== 'boolean') throw Error('Vault style use must be yes or no.');
     next.useVault = raw.useVault;
+  }
+  if (raw.shell !== undefined) {
+    if (raw.shell !== 'mobile-cards') throw Error('Choose a supported app shell.');
+    next.shell = raw.shell;
+  }
+  if (raw.brandIcon !== undefined) {
+    if (typeof raw.brandIcon !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(raw.brandIcon))
+      throw Error('Choose a supported brand icon.');
+    next.brandIcon = raw.brandIcon;
   }
   for (const scheme of ['light', 'dark'] as const) {
     if (raw[scheme] === undefined) continue;

@@ -2994,7 +2994,7 @@ function prepareCacheExternalFoods(files, revisions, inputs, now) {
 "./app-templates":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.WALLET_SMS_DEVICES = exports.WALLET_SMS_TEMPLATES = exports.WALLET_SMS_CATEGORIES = exports.WALLET_SMS_MAPPINGS = exports.WALLET_SMS_TRANSACTIONS = exports.WALLET_SMS_APP_PATH = exports.GYM_APP_PATH = void 0;
+exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.WALLET_SMS_COMPONENT_PRESETS = exports.WALLET_SMS_SYNCED_METRIC_PRESET = exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET = exports.WALLET_SMS_REVIEW_BUTTON_PRESET = exports.WALLET_SMS_STATUS_VALUE_PRESET = exports.WALLET_SMS_DATE_VALUE_PRESET = exports.WALLET_SMS_CATEGORY_VALUE_PRESET = exports.WALLET_SMS_AMOUNT_VALUE_PRESET = exports.WALLET_SMS_MERCHANT_TITLE_PRESET = exports.WALLET_SMS_DEVICES = exports.WALLET_SMS_TEMPLATES = exports.WALLET_SMS_CATEGORIES = exports.WALLET_SMS_MAPPINGS = exports.WALLET_SMS_TRANSACTIONS = exports.WALLET_SMS_APP_PATH = exports.GYM_APP_PATH = void 0;
 exports.gymStarter = gymStarter;
 exports.databaseSchemaCompatible = databaseSchemaCompatible;
 exports.planGymInstall = planGymInstall;
@@ -3013,6 +3013,24 @@ exports.WALLET_SMS_MAPPINGS = 'Wallet SMS/AccountMappings.database.json';
 exports.WALLET_SMS_CATEGORIES = 'Wallet SMS/MerchantCategories.database.json';
 exports.WALLET_SMS_TEMPLATES = 'Wallet SMS/Templates.database.json';
 exports.WALLET_SMS_DEVICES = 'Wallet SMS/Devices.database.json';
+exports.WALLET_SMS_MERCHANT_TITLE_PRESET = 'Components/Wallet/Merchant title.app-component.json';
+exports.WALLET_SMS_AMOUNT_VALUE_PRESET = 'Components/Wallet/Amount value.app-component.json';
+exports.WALLET_SMS_CATEGORY_VALUE_PRESET = 'Components/Wallet/Category value.app-component.json';
+exports.WALLET_SMS_DATE_VALUE_PRESET = 'Components/Wallet/Date value.app-component.json';
+exports.WALLET_SMS_STATUS_VALUE_PRESET = 'Components/Wallet/Status value.app-component.json';
+exports.WALLET_SMS_REVIEW_BUTTON_PRESET = 'Components/Wallet/Review button.app-component.json';
+exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET = 'Components/Wallet/Needs review metric.app-component.json';
+exports.WALLET_SMS_SYNCED_METRIC_PRESET = 'Components/Wallet/Synced metric.app-component.json';
+exports.WALLET_SMS_COMPONENT_PRESETS = [
+    exports.WALLET_SMS_MERCHANT_TITLE_PRESET,
+    exports.WALLET_SMS_AMOUNT_VALUE_PRESET,
+    exports.WALLET_SMS_CATEGORY_VALUE_PRESET,
+    exports.WALLET_SMS_DATE_VALUE_PRESET,
+    exports.WALLET_SMS_STATUS_VALUE_PRESET,
+    exports.WALLET_SMS_REVIEW_BUTTON_PRESET,
+    exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET,
+    exports.WALLET_SMS_SYNCED_METRIC_PRESET,
+];
 exports.FOOD_DATABASE = 'Fitness/Food diary.database.json';
 exports.GOAL_DATABASE = 'Fitness/Nutrition goals.database.json';
 const stack = (id, content) => ({
@@ -3496,12 +3514,6 @@ function exploreStarter() {
 function planExploreInstall(existing = []) {
     return planInstall(exploreStarter(), { id: 'explore', title: 'Explore World', path: exports.EXPLORE_APP_PATH }, existing);
 }
-const countMetric = (id, label, query) => ({
-    id,
-    component: 'ui.metric',
-    props: { label },
-    bindings: { value: { query, field: 'count' } },
-});
 function walletSmsStarter() {
     const transactions = emptyDatabase('Transactions', [
         { id: 'name', name: 'Merchant', type: 'title' },
@@ -3509,8 +3521,8 @@ function walletSmsStarter() {
         { id: 'sender', name: 'Sender', type: 'text' },
         { id: 'rawbody', name: 'Raw SMS', type: 'text' },
         { id: 'receivedat', name: 'Received at', type: 'text' },
-        { id: 'transactiondate', name: 'Transaction date', type: 'date' },
-        { id: 'amountminor', name: 'Amount (minor units)', type: 'number' },
+        { id: 'transactiondate', name: 'Transaction date', type: 'date', dateFormat: 'll' },
+        { id: 'amountminor', name: 'Amount', type: 'number', numberFormat: 'rupee', numberScale: 100 },
         { id: 'currency', name: 'Currency', type: 'select', options: ['INR'] },
         { id: 'kind', name: 'Type', type: 'select', options: ['expense', 'income', 'transfer', 'repayment', 'unknown'] },
         { id: 'merchant', name: 'Parsed merchant', type: 'text' },
@@ -3558,12 +3570,79 @@ function walletSmsStarter() {
         { id: 'revoked', name: 'Revoked', type: 'checkbox' },
     ]);
     const byStatus = (status) => [{ property: 'status', equals: status }];
+    const card = (id, content) => ({
+        id,
+        component: 'ui.card',
+        slots: { content },
+    });
+    const subhead = (id, value) => ({
+        id,
+        component: 'ui.heading',
+        props: { text: value, level: 2 },
+    });
+    // Directly MCP-createable/editable wallet components (existing preset system):
+    // instances below carry only bindings; editing a definition via
+    // prepare_app_component_definition changes every screen that uses it.
+    const walletPreset = (id, name, definition) => JSON.stringify({
+        schemaVersion: 1,
+        kind: 'mindspace-app-component',
+        id,
+        name,
+        version: 1,
+        disabled: false,
+        previous: [],
+        definition,
+    }, null, 2);
+    const walletPresets = {
+        [exports.WALLET_SMS_MERCHANT_TITLE_PRESET]: walletPreset('wallet-merchant-title', 'Wallet merchant title', {
+            base: 'ui.heading',
+            props: { text: 'Merchant', level: 3 },
+        }),
+        [exports.WALLET_SMS_AMOUNT_VALUE_PRESET]: walletPreset('wallet-amount-value', 'Wallet amount value', {
+            base: 'ui.record-value',
+            props: { property: 'amountminor', label: 'Amount', showLabel: false },
+        }),
+        [exports.WALLET_SMS_CATEGORY_VALUE_PRESET]: walletPreset('wallet-category-value', 'Wallet category value', {
+            base: 'ui.record-value',
+            props: { property: 'category', showLabel: false },
+        }),
+        [exports.WALLET_SMS_DATE_VALUE_PRESET]: walletPreset('wallet-date-value', 'Wallet date value', {
+            base: 'ui.record-value',
+            props: { property: 'transactiondate', label: 'Date', showLabel: false },
+        }),
+        [exports.WALLET_SMS_STATUS_VALUE_PRESET]: walletPreset('wallet-status-value', 'Wallet status value', {
+            base: 'ui.record-value',
+            props: { property: 'status', showLabel: false, labels: 'Review=Needs check,Uncertain=Needs check' },
+        }),
+        [exports.WALLET_SMS_REVIEW_BUTTON_PRESET]: walletPreset('wallet-review-button', 'Wallet review button', {
+            base: 'ui.button',
+            props: { label: 'Review', action: 'review-row' },
+        }),
+        [exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET]: walletPreset('wallet-needs-review-metric', 'Wallet needs review metric', { base: 'ui.metric', props: { label: 'Needs review', icon: '!', tone: 'warn' } }),
+        [exports.WALLET_SMS_SYNCED_METRIC_PRESET]: walletPreset('wallet-synced-metric', 'Wallet synced metric', {
+            base: 'ui.metric',
+            props: { label: 'Synced today', icon: 'refresh', tone: 'good', format: 'inr' },
+        }),
+    };
     const app = {
         version: 2,
         kind: 'mindspace-app',
         title: 'Wallet SMS',
         startScreen: 'review',
-        state: { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: '' },
+        state: {
+            selectedId: '',
+            txPage: 0,
+            histPage: 0,
+            mapPage: 0,
+            smsDeviceToken: '',
+            today: '',
+            smsPermission: 'Not checked',
+            smsPermissionTone: 'warn',
+            walletConnection: 'Not checked',
+            walletConnectionTone: 'warn',
+            autoSync: true,
+            reviewFirst: true,
+        },
         queries: {
             transactions: {
                 path: exports.WALLET_SMS_TRANSACTIONS,
@@ -3578,6 +3657,16 @@ function walletSmsStarter() {
                 limit: 50,
             },
             synced: { path: exports.WALLET_SMS_TRANSACTIONS, filters: byStatus('Synced'), limit: 50 },
+            syncedToday: {
+                path: exports.WALLET_SMS_TRANSACTIONS,
+                filters: [
+                    { property: 'status', equals: 'Synced' },
+                    { property: 'transactiondate', state: 'today', compare: 'eq' },
+                ],
+                sum: 'amountminor',
+                sumScale: 0.01,
+                limit: 50,
+            },
             uncertain: { path: exports.WALLET_SMS_TRANSACTIONS, filters: byStatus('Uncertain'), limit: 50 },
             history: {
                 path: exports.WALLET_SMS_TRANSACTIONS,
@@ -3675,6 +3764,27 @@ function walletSmsStarter() {
                     { property: 'reference' },
                 ],
             },
+            'save-review-detail': {
+                kind: 'save-record',
+                query: 'transactions',
+                fields: [
+                    { property: 'name', required: true },
+                    { property: 'amountminor', min: 0, max: 10000000000 },
+                    { property: 'category' },
+                ],
+                onSuccess: 'sync-wallet',
+            },
+            'select-row': { kind: 'set-state', state: 'selectedId', value: { row: 'id' } },
+            'open-detail': { kind: 'navigate', screen: 'detail' },
+            'review-row': { kind: 'sequence', actions: ['select-row', 'open-detail'] },
+            'back-to-review': { kind: 'navigate', screen: 'review' },
+            'ignore-transaction': {
+                kind: 'save-record',
+                query: 'transactions',
+                fields: [{ property: 'status' }],
+                patch: { recordState: 'selectedId', values: { status: 'Ignored' } },
+            },
+            'dismiss-transaction': { kind: 'sequence', actions: ['ignore-transaction', 'back-to-review'] },
             'remove-review-transaction': { kind: 'delete-record', query: 'review' },
             'remove-transaction': { kind: 'delete-record', query: 'transactions' },
             'save-mapping': {
@@ -3731,7 +3841,7 @@ function walletSmsStarter() {
                 capability: 'sync-sms-transaction',
                 payload: { transactionId: { state: 'selectedId' } },
             },
-            'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health' },
+            'check-wallet': { kind: 'invoke-connector', connector: 'wallet-budgetbakers', capability: 'health', resultState: 'walletConnection', resultToneState: 'walletConnectionTone' },
             'load-wallet-accounts': {
                 kind: 'invoke-connector',
                 connector: 'wallet-budgetbakers',
@@ -3754,7 +3864,8 @@ function walletSmsStarter() {
             'clear-sms-token': { kind: 'set-state', state: 'smsDeviceToken', value: '' },
             'configure-sms': { kind: 'sequence', actions: ['save-sms-token', 'clear-sms-token'] },
             'enable-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'enable' },
-            'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status' },
+            'check-sms': { kind: 'invoke-native', plugin: 'sms-sync', method: 'status', resultState: 'smsPermission', resultToneState: 'smsPermissionTone' },
+            'check-setup': { kind: 'sequence', actions: ['check-sms', 'check-wallet'] },
             'preview-sms-import': {
                 kind: 'invoke-native',
                 plugin: 'sms-sync',
@@ -3774,30 +3885,102 @@ function walletSmsStarter() {
             {
                 id: 'review',
                 title: 'Review',
+                headerTitle: 'Wallet SMS',
+                subtitle: 'Review queue',
+                icon: 'search',
                 root: stack('review-root', [
-                    heading('review-title', 'Review'),
-                    text('review-help', 'Transaction SMS captured by the Mindspace APK land here first. Correct anything uncertain, then approve and sync. OTPs and balance-only messages never leave the phone.'),
                     {
-                        id: 'review-metrics',
-                        component: 'ui.grid',
-                        props: { columns: 3 },
+                        id: 'summary-card',
+                        component: 'ui.summary',
                         slots: {
                             content: [
-                                countMetric('needs-review', 'Needs review', 'review'),
-                                countMetric('synced-count', 'Synced', 'synced'),
-                                countMetric('uncertain-count', 'Uncertain', 'uncertain'),
+                                {
+                                    id: 'review-metrics',
+                                    component: 'ui.grid',
+                                    props: { columns: 2, mobileColumns: 2 },
+                                    slots: {
+                                        content: [
+                                            {
+                                                id: 'needs-review',
+                                                component: 'preset:wallet-needs-review-metric',
+                                                bindings: { value: { query: 'review', field: 'count' } },
+                                            },
+                                            {
+                                                id: 'synced-count',
+                                                component: 'preset:wallet-synced-metric',
+                                                bindings: { value: { query: 'syncedToday', field: 'sum' } },
+                                            },
+                                        ],
+                                    },
+                                },
                             ],
                         },
                     },
                     {
-                        id: 'review-table',
-                        component: 'ui.record-table',
+                        id: 'review-list',
+                        component: 'ui.records',
                         props: {
                             query: 'review',
-                            fields: 'merchant,amountminor,currency,kind,accountkey,status,reasons',
-                            editForm: 'review-form',
-                            deleteAction: 'remove-review-transaction',
-                            empty: 'Nothing needs review.',
+                            empty: 'Nothing needs review. New transaction SMS will appear here.',
+                        },
+                        slots: {
+                            row: [
+                                card('row-card', [
+                                    {
+                                        id: 'row-stack',
+                                        component: 'ui.stack',
+                                        props: { gap: 8 },
+                                        slots: {
+                                            content: [
+                                                {
+                                                    id: 'row-avatar',
+                                                    component: 'ui.avatar',
+                                                    props: {
+                                                        icon: 'wallet',
+                                                        variant: 'wordmark',
+                                                        tones: 'Zomato=red,Paytm=blue,Blinkit=yellow,DMart Avenue=green,DMart=green',
+                                                    },
+                                                    bindings: { text: { row: 'name' } },
+                                                },
+                                                {
+                                                    id: 'row-merchant',
+                                                    component: 'preset:wallet-merchant-title',
+                                                    bindings: { text: { row: 'name' } },
+                                                },
+                                                {
+                                                    id: 'row-amount',
+                                                    component: 'preset:wallet-amount-value',
+                                                },
+                                                {
+                                                    id: 'row-meta',
+                                                    component: 'ui.grid',
+                                                    props: { columns: 2, mobileColumns: 2 },
+                                                    slots: {
+                                                        content: [
+                                                            {
+                                                                id: 'row-date',
+                                                                component: 'preset:wallet-date-value',
+                                                            },
+                                                            {
+                                                                id: 'row-category',
+                                                                component: 'preset:wallet-category-value',
+                                                            },
+                                                        ],
+                                                    },
+                                                },
+                                                {
+                                                    id: 'row-status',
+                                                    component: 'preset:wallet-status-value',
+                                                },
+                                                {
+                                                    id: 'row-review',
+                                                    component: 'preset:wallet-review-button',
+                                                },
+                                            ],
+                                        },
+                                    },
+                                ]),
+                            ],
                         },
                     },
                 ]),
@@ -3805,55 +3988,119 @@ function walletSmsStarter() {
             {
                 id: 'detail',
                 title: 'Review detail',
+                hidden: true,
+                hideNav: true,
+                headerTitle: 'Review transaction',
+                back: 'review',
+                backTone: 'light',
                 root: stack('detail-root', [
-                    heading('detail-title', 'Review detail'),
-                    text('detail-help', 'The raw SMS is kept only until you decide. After a successful sync it is deleted; the fingerprint and sync marker stay for reconciliation. Open a transaction by entering its ID from the queue.'),
-                    {
-                        id: 'detail-select',
-                        component: 'ui.input',
-                        props: { label: 'Transaction ID', state: 'selectedId' },
-                    },
                     {
                         id: 'detail-record',
                         component: 'ui.record-detail',
-                        props: { query: 'transactions', state: 'selectedId' },
+                        props: { query: 'transactions', state: 'selectedId', icon: 'cart' },
+                        recordLayout: {
+                            columns: 1,
+                            sections: [
+                                {
+                                    id: 'transaction',
+                                    title: 'Transaction',
+                                    fields: [
+                                        { property: 'amountminor', label: 'Amount' },
+                                        {
+                                            property: 'receivedat',
+                                            label: 'Date',
+                                            dateFormat: 'relative',
+                                            includeTime: true,
+                                        },
+                                        { property: 'category' },
+                                        { property: 'reasons', label: 'Why this needs review' },
+                                    ],
+                                },
+                            ],
+                        },
                     },
                     {
                         id: 'review-form',
                         component: 'ui.record-form',
-                        props: { action: 'save-review-transaction', label: 'Save corrections' },
+                        props: {
+                            action: 'save-review-detail',
+                            label: 'Transaction details',
+                            recordState: 'selectedId',
+                            hideActions: true,
+                            hideRequired: true,
+                        },
                     },
                     {
-                        id: 'sync-button',
-                        component: 'ui.button',
-                        props: { label: 'Approve and sync to Wallet', action: 'sync-wallet' },
+                        id: 'sms-record',
+                        component: 'ui.record-detail',
+                        props: { query: 'transactions', state: 'selectedId', variant: 'sms', icon: 'file', trailingIcon: 'chevronDown' },
+                        recordLayout: {
+                            columns: 1,
+                            sections: [
+                                {
+                                    id: 'original',
+                                    title: 'Original SMS',
+                                    fields: [{ property: 'rawbody', label: 'Original SMS' }],
+                                },
+                            ],
+                        },
+                    },
+                    {
+                        id: 'detail-actions',
+                        component: 'ui.action-bar',
+                        slots: {
+                            content: [
+                                {
+                                    id: 'sync-button',
+                                    component: 'ui.button',
+                                    props: { label: 'Approve and sync', form: 'review-form' },
+                                },
+                                {
+                                    id: 'edit-details-button',
+                                    component: 'ui.button',
+                                    props: { label: 'Edit details', focus: 'review-form', variant: 'outline' },
+                                },
+                                {
+                                    id: 'not-transaction-button',
+                                    component: 'ui.button',
+                                    props: { label: 'Not a transaction', action: 'dismiss-transaction', variant: 'link' },
+                                },
+                            ],
+                        },
                     },
                 ]),
             },
             {
                 id: 'history',
                 title: 'History',
+                headerTitle: 'Wallet SMS',
+                subtitle: 'History',
+                icon: 'history',
                 root: stack('history-root', [
-                    heading('history-title', 'History'),
                     text('history-help', 'Every captured transaction, including synced and ignored ones. Synced rows no longer carry the raw SMS text.'),
-                    {
-                        id: 'history-table',
-                        component: 'ui.record-table',
-                        props: {
-                            query: 'history',
-                            fields: 'merchant,amountminor,currency,kind,status,walletrecordid,transactiondate',
-                            empty: 'No transactions yet.',
+                    card('history-card', [
+                        {
+                            id: 'history-table',
+                            component: 'ui.record-table',
+                            props: {
+                                query: 'history',
+                                fields: 'merchant,amountminor,currency,kind,status,walletrecordid,transactiondate',
+                                empty: 'No transactions yet.',
+                            },
                         },
-                    },
+                    ]),
                     { id: 'history-pages', component: 'ui.pagination', props: { query: 'history', label: 'History' } },
                 ]),
             },
             {
                 id: 'learn',
                 title: 'Learn',
+                headerTitle: 'Wallet SMS',
+                subtitle: 'Learn',
+                icon: 'learn',
                 root: stack('learn-root', [
-                    heading('learn-title', 'Learn'),
                     text('learn-help', 'Account mappings connect a bank account key (for example HDFC:ACCOUNT:9012) to your Wallet account. Merchant categories remember the Wallet category for a merchant. Learned formats come from corrected reviews.'),
+                    subhead('mappings-title', 'Account mappings'),
                     { id: 'mapping-form', component: 'ui.record-form', props: { action: 'save-mapping', label: 'Save mapping' } },
                     {
                         id: 'mapping-table',
@@ -3867,6 +4114,7 @@ function walletSmsStarter() {
                         },
                     },
                     { id: 'mapping-pages', component: 'ui.pagination', props: { query: 'mappings', label: 'Mappings' } },
+                    subhead('categories-title', 'Merchant categories'),
                     { id: 'category-form', component: 'ui.record-form', props: { action: 'save-category', label: 'Save merchant category' } },
                     {
                         id: 'category-table',
@@ -3879,6 +4127,7 @@ function walletSmsStarter() {
                             empty: 'No merchant categories yet.',
                         },
                     },
+                    subhead('templates-title', 'Learned formats'),
                     { id: 'template-form', component: 'ui.record-form', props: { action: 'save-template', label: 'Save learned format' } },
                     {
                         id: 'template-table',
@@ -3896,84 +4145,167 @@ function walletSmsStarter() {
             {
                 id: 'setup',
                 title: 'Setup',
+                headerTitle: 'Setup',
+                headerAlign: 'center',
+                back: 'review',
+                backTone: 'accent',
+                icon: 'settings',
+                enterActions: 'check-setup',
                 root: stack('setup-root', [
-                    heading('setup-title', 'Setup'),
-                    text('setup-help', 'Connect Wallet by BudgetBakers in Settings > Connectors (or via MCP save_connector_credential with connector wallet-budgetbakers), then grant create-record. The token stays on the server and is never stored in this app. Register the phone as an SMS device from the API or MCP; the device token is shown once, then paste it under SMS capture below.'),
-                    heading('sms-capture-title', 'SMS capture (Android app)'),
-                    text('sms-capture-help', 'Live capture runs only in the Mindspace Android app: it reads transaction SMS on the phone, drops OTPs and balance-only messages on the phone, and posts the rest as Review rows. Paste the once-shown device token here — it is stored only in encrypted phone storage, never in this vault, and the field clears after a successful save.'),
+                    card('sms-permission-card', [
+                        {
+                            id: 'sms-permission-row',
+                            component: 'ui.status-row',
+                            props: {
+                                label: 'SMS permission',
+                                icon: 'sms',
+                                value: 'Not checked',
+                                tone: 'warn',
+                                state: 'smsPermission',
+                                toneState: 'smsPermissionTone',
+                            },
+                        },
+                    ]),
+                    card('wallet-status-card', [
+                        {
+                            id: 'wallet-connection-row',
+                            component: 'ui.status-row',
+                            props: {
+                                label: 'Wallet by BudgetBakers',
+                                icon: 'wallet',
+                                value: 'Not checked',
+                                tone: 'warn',
+                                state: 'walletConnection',
+                                toneState: 'walletConnectionTone',
+                            },
+                        },
+                    ]),
+                    card('auto-sync-card', [
+                        {
+                            id: 'auto-sync-switch',
+                            component: 'ui.switch',
+                            props: {
+                                label: 'Auto-sync',
+                                subtitle: 'Only confident expenses sync automatically',
+                                state: 'autoSync',
+                                icon: 'refresh',
+                            },
+                        },
+                    ]),
+                    card('review-first-card', [
+                        {
+                            id: 'review-first-switch',
+                            component: 'ui.switch',
+                            props: { label: 'Review first', state: 'reviewFirst', icon: 'shield' },
+                        },
+                    ]),
                     {
-                        id: 'sms-token-input',
-                        component: 'ui.input',
-                        props: { label: 'Device token', state: 'smsDeviceToken' },
-                    },
-                    {
-                        id: 'sms-configure-button',
-                        component: 'ui.button',
-                        props: { label: 'Save device token on this phone', action: 'configure-sms' },
-                    },
-                    {
-                        id: 'sms-enable-button',
-                        component: 'ui.button',
-                        props: { label: 'Allow SMS access', action: 'enable-sms' },
-                    },
-                    {
-                        id: 'sms-status-button',
-                        component: 'ui.button',
-                        props: { label: 'Check SMS capture', action: 'check-sms' },
-                    },
-                    {
-                        id: 'sms-preview-button',
-                        component: 'ui.button',
-                        props: { label: 'Preview last 30 days', action: 'preview-sms-import' },
-                    },
-                    {
-                        id: 'sms-import-button',
-                        component: 'ui.button',
-                        props: { label: 'Import last 30 days', action: 'import-sms' },
-                    },
-                    {
-                        id: 'sms-sync-button',
-                        component: 'ui.button',
-                        props: { label: 'Sync queued SMS now', action: 'sync-sms-now' },
-                    },
-                    {
-                        id: 'sms-disable-button',
-                        component: 'ui.button',
-                        props: { label: 'Pause SMS capture', action: 'disable-sms' },
-                    },
-                    {
-                        id: 'check-button',
-                        component: 'ui.button',
-                        props: { label: 'Check Wallet connection', action: 'check-wallet' },
-                    },
-                    {
-                        id: 'accounts-button',
-                        component: 'ui.button',
-                        props: { label: 'Load Wallet accounts', action: 'load-wallet-accounts' },
-                    },
-                    {
-                        id: 'categories-button',
-                        component: 'ui.button',
-                        props: { label: 'Load Wallet categories', action: 'load-wallet-categories' },
-                    },
-                    { id: 'paste-form', component: 'ui.record-form', props: { action: 'save-pasted-sms', label: 'Add pasted SMS' } },
-                    text('setup-paste-help', 'Web fallback: paste an SMS above to create a Review row. Live capture happens in the Mindspace APK.'),
-                    { id: 'device-form', component: 'ui.record-form', props: { action: 'save-device', label: 'Save device note' } },
-                    {
-                        id: 'device-table',
-                        component: 'ui.record-table',
-                        props: {
-                            query: 'devices',
-                            fields: 'name,label,lastseen,revoked',
-                            editForm: 'device-form',
-                            deleteAction: 'remove-device',
-                            empty: 'No devices recorded here yet. Device tokens are managed server-side.',
+                        id: 'how-card',
+                        component: 'ui.card',
+                        props: { media: 'phone-message' },
+                        slots: {
+                            content: [
+                                subhead('how-title', 'How it works'),
+                                {
+                                    id: 'how-step-1',
+                                    component: 'ui.field-row',
+                                    props: { label: '1' },
+                                    slots: { content: [text('how-step-1-text', 'SMS stays on phone if OTP or balance only')] },
+                                },
+                                {
+                                    id: 'how-step-2',
+                                    component: 'ui.field-row',
+                                    props: { label: '2' },
+                                    slots: { content: [text('how-step-2-text', 'Uncertain items wait here')] },
+                                },
+                                {
+                                    id: 'how-step-3',
+                                    component: 'ui.field-row',
+                                    props: { label: '3' },
+                                    slots: { content: [text('how-step-3-text', 'Approved items sync to Wallet')] },
+                                },
+                            ],
                         },
                     },
+                    card('sms-card', [
+                        subhead('sms-capture-title', 'SMS capture'),
+                        text('sms-capture-help', 'Connect this phone to capture transaction SMS. OTP and balance-only messages stay on-device; uncertain transactions wait in Review. Enter the device token issued for this app.'),
+                        {
+                            id: 'sms-token-input',
+                            component: 'ui.input',
+                            props: { label: 'Device token', state: 'smsDeviceToken' },
+                        },
+                        {
+                            id: 'sms-actions',
+                            component: 'ui.action-bar',
+                            slots: {
+                                content: [
+                                    { id: 'sms-configure-button', component: 'ui.button', props: { label: 'Save device token', action: 'configure-sms' } },
+                                    { id: 'sms-enable-button', component: 'ui.button', props: { label: 'Allow SMS access', action: 'enable-sms' } },
+                                    { id: 'sms-status-button', component: 'ui.button', props: { label: 'Check SMS capture', action: 'check-sms' } },
+                                    { id: 'sms-preview-button', component: 'ui.button', props: { label: 'Preview 30 days', action: 'preview-sms-import' } },
+                                    { id: 'sms-import-button', component: 'ui.button', props: { label: 'Import 30 days', action: 'import-sms' } },
+                                    { id: 'sms-sync-button', component: 'ui.button', props: { label: 'Sync now', action: 'sync-sms-now' } },
+                                    { id: 'sms-disable-button', component: 'ui.button', props: { label: 'Pause capture', action: 'disable-sms', variant: 'destructive' } },
+                                ],
+                            },
+                        },
+                    ]),
+                    card('wallet-card', [
+                        subhead('wallet-title', 'Wallet connection'),
+                        text('setup-help', 'Connect Wallet by BudgetBakers in Mindspace Settings > Connectors and grant create-record. Only confident expenses sync automatically; uncertain transactions stay in Review.'),
+                        {
+                            id: 'wallet-actions',
+                            component: 'ui.action-bar',
+                            slots: {
+                                content: [
+                                    { id: 'check-button', component: 'ui.button', props: { label: 'Check connection', action: 'check-wallet' } },
+                                    { id: 'accounts-button', component: 'ui.button', props: { label: 'Load accounts', action: 'load-wallet-accounts' } },
+                                    { id: 'categories-button', component: 'ui.button', props: { label: 'Load categories', action: 'load-wallet-categories' } },
+                                ],
+                            },
+                        },
+                    ]),
+                    card('paste-card', [
+                        subhead('paste-title', 'Add a pasted SMS'),
+                        { id: 'paste-form', component: 'ui.record-form', props: { action: 'save-pasted-sms', label: 'Add pasted SMS' } },
+                        text('setup-paste-help', 'Web fallback: paste an SMS above to create a Review row. Live capture happens in the Mindspace APK.'),
+                    ]),
+                    card('devices-card', [
+                        subhead('devices-title', 'Devices'),
+                        { id: 'device-form', component: 'ui.record-form', props: { action: 'save-device', label: 'Save device note' } },
+                        {
+                            id: 'device-table',
+                            component: 'ui.record-table',
+                            props: {
+                                query: 'devices',
+                                fields: 'name,label,lastseen,revoked',
+                                editForm: 'device-form',
+                                deleteAction: 'remove-device',
+                                empty: 'No devices recorded here yet. Device tokens are managed server-side.',
+                            },
+                        },
+                    ]),
                 ]),
             },
         ],
-        theme: { accent: 'teal', colorScheme: 'inherit', useVault: true },
+        theme: {
+            accent: 'teal',
+            colorScheme: 'dark',
+            useVault: true,
+            shell: 'mobile-cards',
+            brandIcon: 'wallet',
+            dark: {
+                ink: '#e9eff2',
+                muted: '#a5b3ba',
+                background: '#12161a',
+                surface: '#20262d',
+                line: '#2d3640',
+                accent: '#12b5a5',
+                accentInk: '#06231f',
+                focus: '#2dd4bf',
+            },
+        },
     };
     (0, app_composition_1.parseAppComposition)(JSON.stringify(app));
     (0, app_composition_1.validateAppComposition)(JSON.stringify(app), {
@@ -3982,6 +4314,7 @@ function walletSmsStarter() {
         [exports.WALLET_SMS_CATEGORIES]: categories,
         [exports.WALLET_SMS_TEMPLATES]: templates,
         [exports.WALLET_SMS_DEVICES]: devices,
+        ...walletPresets,
     });
     return {
         app,
@@ -3991,6 +4324,7 @@ function walletSmsStarter() {
             { path: exports.WALLET_SMS_CATEGORIES, text: categories, preserve: true },
             { path: exports.WALLET_SMS_TEMPLATES, text: templates, preserve: true },
             { path: exports.WALLET_SMS_DEVICES, text: devices, preserve: true },
+            ...exports.WALLET_SMS_COMPONENT_PRESETS.map((path) => ({ path, text: walletPresets[path] })),
             { path: exports.WALLET_SMS_APP_PATH, text: JSON.stringify(app, null, 2) },
         ],
     };
@@ -4480,7 +4814,7 @@ function normalizeAppTheme(theme) {
     if (!object(theme))
         throw Error('Choose a supported accent token.');
     const raw = fields(theme);
-    const allowed = new Set(['accent', 'colorScheme', 'useVault', 'light', 'dark']);
+    const allowed = new Set(['accent', 'colorScheme', 'useVault', 'shell', 'brandIcon', 'light', 'dark']);
     if (Object.keys(raw).some((k) => !allowed.has(k)))
         throw Error('Unsupported app style setting.');
     const next = {};
@@ -4498,6 +4832,16 @@ function normalizeAppTheme(theme) {
         if (typeof raw.useVault !== 'boolean')
             throw Error('Vault style use must be yes or no.');
         next.useVault = raw.useVault;
+    }
+    if (raw.shell !== undefined) {
+        if (raw.shell !== 'mobile-cards')
+            throw Error('Choose a supported app shell.');
+        next.shell = raw.shell;
+    }
+    if (raw.brandIcon !== undefined) {
+        if (typeof raw.brandIcon !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(raw.brandIcon))
+            throw Error('Choose a supported brand icon.');
+        next.brandIcon = raw.brandIcon;
     }
     for (const scheme of ['light', 'dark']) {
         if (raw[scheme] === undefined)
@@ -5182,6 +5526,8 @@ exports.RECORD_LAYOUT_CONTRACT = void 0;
 exports.parseRecordLayout = parseRecordLayout;
 exports.recordSlots = recordSlots;
 exports.validateRecordLayout = validateRecordLayout;
+/** Declarative native field slots. Layouts never change record actions or stored schemas. */
+const database_1 = require("./database");
 exports.RECORD_LAYOUT_CONTRACT = {
     columns: [1, 2, 3],
     maxSections: 10,
@@ -5196,6 +5542,10 @@ exports.RECORD_LAYOUT_CONTRACT = {
                 label: 'optional label (100 chars)',
                 help: 'optional help (500 chars)',
                 span: '1..columns (default 1)',
+                dateFormat: 'optional relative date style for this slot only',
+                includeTime: 'optional boolean; append the stored time for this slot only',
+                timeFormat: 'optional hidden | h:mm A | H:mm for this slot only',
+                timeZone: 'optional IANA zone for this slot only',
             },
         ],
     },
@@ -5233,7 +5583,16 @@ function parseRecordLayout(value) {
         sections.add(section['id']);
         for (const field of section['fields']) {
             if (!object(field) ||
-                !keys(field, ['property', 'label', 'help', 'span']) ||
+                !keys(field, [
+                    'property',
+                    'label',
+                    'help',
+                    'span',
+                    'dateFormat',
+                    'includeTime',
+                    'timeFormat',
+                    'timeZone',
+                ]) ||
                 !identity(field['property']) ||
                 fields.has(field['property']) ||
                 !optionalText(field['label'], 100) ||
@@ -5242,7 +5601,14 @@ function parseRecordLayout(value) {
                 (field['span'] !== undefined &&
                     (!Number.isInteger(field['span']) ||
                         Number(field['span']) < 1 ||
-                        Number(field['span']) > Number(value['columns']))))
+                        Number(field['span']) > Number(value['columns']))) ||
+                (field['dateFormat'] !== undefined &&
+                    (typeof field['dateFormat'] !== 'string' || !database_1.DATE_FORMATS.includes(field['dateFormat']))) ||
+                (field['includeTime'] !== undefined && typeof field['includeTime'] !== 'boolean') ||
+                (field['timeFormat'] !== undefined &&
+                    !database_1.TIME_FORMATS.includes(field['timeFormat'])) ||
+                (field['timeZone'] !== undefined &&
+                    (typeof field['timeZone'] !== 'string' || !(0, database_1.isValidTimeZone)(field['timeZone']))))
                 throw Error('Invalid or duplicate record field slot.');
             fields.add(field['property']);
             if (fields.size > 30)
@@ -5919,6 +6285,10 @@ function appRecordFormatter(app, files) {
                     .slice(0, 100)
                     .map((id) => label(p, String(id)))
                     .join(', ') + (v.length > 100 ? ` (+${v.length - 100} more)` : ''));
+            if (p?.type === 'date' && typeof v === 'string' && (p.dateFormat || p.includeTime || p.timeFormat || p.timeZone))
+                return (0, database_1.formatDateValue)(v, p);
+            if (p?.type === 'number' && typeof v === 'number' && (p.numberFormat !== undefined || p.numberScale !== undefined))
+                return (0, database_1.formatNumberValue)(v, p.numberFormat, p.numberScale);
             return v === undefined || v === null
                 ? ''
                 : typeof v === 'object'
@@ -5967,6 +6337,7 @@ const ROW_COMPONENTS = [
     'ui.divider',
     'ui.button',
     'ui.record-value',
+    'ui.avatar',
 ];
 const ROW_BINDABLE = {
     'ui.heading': ['text'],
@@ -5974,6 +6345,8 @@ const ROW_BINDABLE = {
     'ui.metric': ['label', 'value', 'unit'],
     'ui.button': ['label'],
     'ui.record-value': ['label'],
+    'ui.avatar': ['text'],
+    'ui.status-row': ['value'],
 };
 exports.APP_COMPONENTS = {
     'ui.stack': {
@@ -5989,7 +6362,11 @@ exports.APP_COMPONENTS = {
         },
         slots: ['content'],
     },
-    'ui.card': { label: 'Card', props: {}, slots: ['content'] },
+    'ui.card': {
+        label: 'Card',
+        props: { media: { type: 'text', default: '' } },
+        slots: ['content'],
+    },
     'ui.heading': {
         label: 'Heading',
         props: { text: { type: 'text', default: 'Heading' }, level: { type: 'number', default: 2 } },
@@ -6002,12 +6379,62 @@ exports.APP_COMPONENTS = {
             label: { type: 'text', default: 'Total' },
             value: { type: 'value', default: 0 },
             unit: { type: 'text', default: '' },
+            format: { type: 'text', default: '' },
+            icon: { type: 'text', default: '' },
+            tone: { type: 'text', default: '' },
         },
         slots: [],
     },
+    'ui.summary': { label: 'Summary card', props: {}, slots: ['content'] },
+    'ui.avatar': {
+        label: 'Avatar',
+        props: {
+            text: { type: 'text', default: '' },
+            icon: { type: 'text', default: 'wallet' },
+            tone: { type: 'text', default: '' },
+            variant: { type: 'text', default: '' },
+            tones: { type: 'text', default: '' },
+        },
+        slots: [],
+    },
+    'ui.status-row': {
+        label: 'Status row',
+        props: {
+            label: { type: 'text', default: 'Status' },
+            value: { type: 'text', default: 'Not checked' },
+            subtitle: { type: 'text', default: '' },
+            icon: { type: 'text', default: '' },
+            tone: { type: 'text', default: '' },
+            state: { type: 'text', default: '' },
+            toneState: { type: 'text', default: '' },
+        },
+        slots: [],
+    },
+    'ui.switch': {
+        label: 'Switch row',
+        props: {
+            label: { type: 'text', default: 'Setting' },
+            subtitle: { type: 'text', default: '' },
+            state: { type: 'text', default: '' },
+            icon: { type: 'text', default: '' },
+        },
+        slots: [],
+    },
+    'ui.field-row': {
+        label: 'Field row',
+        props: { label: { type: 'text', default: '' } },
+        slots: ['content'],
+    },
+    'ui.action-bar': { label: 'Action bar', props: {}, slots: ['content'] },
     'ui.button': {
         label: 'Action button',
-        props: { label: { type: 'text', default: 'Continue' }, action: { type: 'text', default: '' } },
+        props: {
+            label: { type: 'text', default: 'Continue' },
+            action: { type: 'text', default: '' },
+            variant: { type: 'text', default: '' },
+            form: { type: 'text', default: '' },
+            focus: { type: 'text', default: '' },
+        },
         slots: [],
     },
     'ui.input': {
@@ -6051,7 +6478,13 @@ exports.APP_COMPONENTS = {
     },
     'ui.record-detail': {
         label: 'Record detail',
-        props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
+        props: {
+            query: { type: 'text', default: '' },
+            state: { type: 'text', default: '' },
+            variant: { type: 'text', default: '' },
+            icon: { type: 'text', default: '' },
+            trailingIcon: { type: 'text', default: '' },
+        },
         slots: [],
         recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
@@ -6070,7 +6503,14 @@ exports.APP_COMPONENTS = {
     },
     'ui.record-form': {
         label: 'Record form',
-        props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
+        props: {
+            action: { type: 'text', default: '' },
+            label: { type: 'text', default: 'Record' },
+            recordState: { type: 'text', default: '' },
+            hideActions: { type: 'checkbox', default: false },
+            hideRequired: { type: 'checkbox', default: false },
+            submitLabel: { type: 'text', default: 'Save record' },
+        },
         slots: [],
         recordLayout: app_record_layout_1.RECORD_LAYOUT_CONTRACT,
     },
@@ -6093,6 +6533,7 @@ exports.APP_COMPONENTS = {
             property: { type: 'text', default: '' },
             label: { type: 'text', default: '' },
             showLabel: { type: 'checkbox', default: true },
+            labels: { type: 'text', default: '' },
         },
         slots: [],
     },
@@ -6170,7 +6611,9 @@ function parseAppComposition(source) {
             (q.sum !== undefined && !safe(q.sum)) ||
             (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100)) ||
             (q.window !== undefined && (!Number.isInteger(q.window) || q.window < 1 || q.window > 100)) ||
-            (q.sumScale !== undefined && !safe(q.sumScale)) ||
+            (q.sumScale !== undefined &&
+                !(safe(q.sumScale) ||
+                    (typeof q.sumScale === 'number' && Number.isFinite(q.sumScale) && q.sumScale !== 0))) ||
             (q.sumScale !== undefined && q.sum === undefined))
             throw Error('Invalid bounded native database query.');
         if (q.pageState !== undefined &&
@@ -6285,6 +6728,26 @@ function parseAppComposition(source) {
             s.title.length > 100)
             throw Error('Invalid or duplicate screen.');
         screenIds.add(s.id);
+        if (s.hidden !== undefined && typeof s.hidden !== 'boolean')
+            throw Error('Screen visibility must be true or false.');
+        if (s.badge !== undefined &&
+            (!object(s.badge) ||
+                !safe(s.badge.query) ||
+                !Object.hasOwn(a.queries, s.badge.query) ||
+                !['count', 'sum'].includes(String(s.badge.field)) ||
+                (s.badge.field === 'sum' && !a.queries[s.badge.query].sum)))
+            throw Error('Invalid screen badge.');
+        if ((s.headerTitle !== undefined &&
+            (typeof s.headerTitle !== 'string' || !s.headerTitle.trim() || s.headerTitle.length > 100)) ||
+            (s.subtitle !== undefined &&
+                (typeof s.subtitle !== 'string' || s.subtitle.length > 100)) ||
+            (s.back !== undefined && !safe(s.back)) ||
+            (s.backTone !== undefined && !['light', 'accent'].includes(s.backTone)) ||
+            (s.hideNav !== undefined && typeof s.hideNav !== 'boolean') ||
+            (s.icon !== undefined && !safe(s.icon)) ||
+            (s.headerAlign !== undefined && !['start', 'center'].includes(s.headerAlign)) ||
+            (s.enterActions !== undefined && !safe(s.enterActions)))
+            throw Error('Invalid screen shell metadata.');
         walk(s.root, 0);
     }
     if (!screenIds.has(a.startScreen))
@@ -6294,8 +6757,12 @@ function parseAppComposition(source) {
             (action.kind === 'navigate' && !screenIds.has(action.screen)) ||
             (action.kind === 'set-state' &&
                 (!Object.hasOwn(a.state, action.state) ||
-                    !scalar(action.value) ||
-                    typeof action.value !== typeof a.state[action.state])) ||
+                    !(scalar(action.value)
+                        ? typeof action.value === typeof a.state[action.state]
+                        : object(action.value) &&
+                            Object.keys(action.value).length === 1 &&
+                            typeof a.state[action.state] === 'string' &&
+                            safe(action.value.row)))) ||
             !['navigate', 'set-state', 'invoke-connector', 'invoke-native', 'sequence', 'save-record', 'delete-record'].includes(action.kind))
             throw Error('Invalid app action.');
         if (action.kind === 'set-state' &&
@@ -6305,6 +6772,14 @@ function parseAppComposition(source) {
         if (action.kind === 'invoke-connector' || action.kind === 'invoke-native') {
             const ownerName = action.kind === 'invoke-connector' ? action.connector : action.plugin;
             const methodName = action.kind === 'invoke-connector' ? action.capability : action.method;
+            for (const rk of ['resultState', 'resultToneState']) {
+                const rv = action[rk];
+                if (rv !== undefined &&
+                    (typeof rv !== 'string' ||
+                        !Object.hasOwn(a.state, rv) ||
+                        typeof a.state[rv] !== 'string'))
+                    throw Error('Result state needs a declared text state.');
+            }
             if (!safe(ownerName) || !safe(methodName))
                 throw Error(action.kind === 'invoke-connector'
                     ? 'Connector actions need a connector and capability name.'
@@ -6321,9 +6796,11 @@ function parseAppComposition(source) {
                             Object.keys(value).length === 1 &&
                             ('state' in value
                                 ? typeof value.state === 'string' && Object.hasOwn(a.state, value.state)
-                                : 'value' in value
-                                    ? scalar(value.value) || value.value === null
-                                    : false));
+                                : 'row' in value
+                                    ? safe(value.row)
+                                    : 'value' in value
+                                        ? scalar(value.value) || value.value === null
+                                        : false));
                     if (!ok)
                         throw Error('Connector payload values must be literals or declared state.');
                 }
@@ -6353,6 +6830,17 @@ function parseAppComposition(source) {
                         (f.min !== undefined && f.max !== undefined && f.min > f.max))
                         throw Error('Invalid form field schema.');
                     ids.add(f.property);
+                }
+                if (action.patch !== undefined) {
+                    if (action.steps !== undefined || !object(action.patch) ||
+                        typeof action.patch.recordState !== 'string' ||
+                        !Object.hasOwn(a.state, action.patch.recordState) ||
+                        typeof a.state[action.patch.recordState] !== 'string' ||
+                        !object(action.patch.values) ||
+                        Object.keys(action.patch.values).length !== action.fields.length ||
+                        action.fields.some((f) => !Object.hasOwn(action.patch.values, f.property)) ||
+                        !Object.values(action.patch.values).every((v) => recordLiteral(v)))
+                        throw Error('Invalid record patch action.');
                 }
             }
         }
@@ -6429,7 +6917,8 @@ function uiActionLeaves(app, id, stack = []) {
     if (action.kind === 'navigate' ||
         action.kind === 'set-state' ||
         action.kind === 'invoke-connector' ||
-        action.kind === 'invoke-native')
+        action.kind === 'invoke-native' ||
+        (action.kind === 'save-record' && action.patch !== undefined))
         return [action];
     if (action.kind !== 'sequence' ||
         !Array.isArray(action.actions) ||
@@ -6443,12 +6932,22 @@ function uiActionLeaves(app, id, stack = []) {
         throw Error('UI sequences allow up to 12 steps and one final navigation.');
     return leaves;
 }
-function connectorPayload(app, payload, state) {
+function connectorPayload(app, payload, state, row) {
     const result = {};
     for (const [key, value] of Object.entries(payload ?? {})) {
         if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
             if ('state' in value) {
                 result[key] = state[String(value.state)] ?? '';
+            }
+            else if ('row' in value) {
+                const prop = String(value.row);
+                const v = prop === 'id' ? row?.id : row?.values?.[prop];
+                if (v === undefined || v === null)
+                    result[key] = '';
+                else if (scalar(v))
+                    result[key] = v;
+                else
+                    throw Error('Row payload needs a bounded scalar value.');
             }
             else {
                 result[key] = value.value;
@@ -6463,34 +6962,60 @@ function connectorPayload(app, payload, state) {
     }
     return result;
 }
-function appActionEffects(app, id, input = {}) {
+function appActionEffects(app, id, input = {}, row) {
     let state = appState(app, input);
     let screen;
     const connectorCalls = [];
     const nativeCalls = [];
+    const recordCalls = [];
     for (const action of uiActionLeaves(app, id)) {
-        if (action.kind === 'set-state')
-            state = updateAppState(app, state, action.state, action.value);
+        if (action.kind === 'set-state') {
+            if (action.value !== null && typeof action.value === 'object') {
+                const prop = action.value.row;
+                const v = prop === 'id' ? row?.id : row?.values?.[prop];
+                if (typeof v !== 'string')
+                    throw Error('Row state needs a text row value from a row template.');
+                state = updateAppState(app, state, action.state, v);
+            }
+            else
+                state = updateAppState(app, state, action.state, action.value);
+        }
         else if (action.kind === 'navigate')
             screen = action.screen;
         else if (action.kind === 'invoke-connector')
             connectorCalls.push({
                 connector: action.connector,
                 capability: action.capability,
-                payload: connectorPayload(app, action.payload, state),
+                payload: connectorPayload(app, action.payload, state, row),
+                ...(action.resultState ? { resultState: action.resultState } : {}),
+                ...(action.resultToneState ? { resultToneState: action.resultToneState } : {}),
             });
         else if (action.kind === 'invoke-native')
             nativeCalls.push({
                 plugin: action.plugin,
                 method: action.method,
-                payload: connectorPayload(app, action.payload, state),
+                payload: connectorPayload(app, action.payload, state, row),
+                ...(action.resultState ? { resultState: action.resultState } : {}),
+                ...(action.resultToneState ? { resultToneState: action.resultToneState } : {}),
             });
+        else if (action.kind === 'save-record' && action.patch) {
+            const recId = String(state[action.patch.recordState] ?? '');
+            if (!recId)
+                throw Error('Record patch needs a selected record.');
+            recordCalls.push({
+                action: Object.entries(app.actions).find(([, v]) => v === action)?.[0] ?? '',
+                query: action.query,
+                id: recId,
+                values: { ...action.patch.values },
+            });
+        }
     }
     return {
         state,
         ...(screen ? { screen } : {}),
         ...(connectorCalls.length ? { connectorCalls } : {}),
         ...(nativeCalls.length ? { nativeCalls } : {}),
+        ...(recordCalls.length ? { recordCalls } : {}),
     };
 }
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -6565,7 +7090,7 @@ function appQueries(app, files, state, record) {
         const numeric = (key) => db.properties.some((p) => p.id === key && ['number', 'formula', 'rollup'].includes(p.type));
         if (q.sum && !numeric(q.sum))
             throw Error('Sum requires a native number or calculated property.');
-        if (q.sumScale && !numeric(q.sumScale))
+        if (q.sumScale && typeof q.sumScale === 'string' && !numeric(q.sumScale))
             throw Error('Scale requires a native number or calculated property.');
         const cell = (row, key) => {
             const c = evaluate(q.path, db, row, key);
@@ -6612,7 +7137,9 @@ function appQueries(app, files, state, record) {
             if (v !== null && v !== undefined && typeof v !== 'number')
                 throw Error('Sum values must be numeric.');
             let scale = 1;
-            if (q.sumScale) {
+            if (typeof q.sumScale === 'number')
+                scale = q.sumScale;
+            else if (q.sumScale) {
                 const s = cell(row, q.sumScale);
                 if (s !== null && s !== undefined && s !== '' && typeof s !== 'number')
                     throw Error('Scale values must be numeric.');
@@ -6787,6 +7314,38 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         (!Object.hasOwn(app.state, String(values['state'])) ||
             typeof app.state[String(values['state'])] !== 'string'))
         throw Error('Input must bind a declared text state.');
+    if (type === 'ui.switch' &&
+        !(definitionOnly && values['state'] === '') &&
+        (typeof app.state[String(values['state'])] !== 'boolean'))
+        throw Error('Switch must bind a declared boolean state.');
+    if (type === 'ui.status-row') {
+        for (const k of ['state', 'toneState']) {
+            const sv = String(values[k] ?? '');
+            if (sv && typeof app.state[sv] !== 'string')
+                throw Error('Status row state needs a declared text state.');
+        }
+    }
+    if (type === 'ui.button' && !definitionOnly) {
+        for (const k of ['form', 'focus']) {
+            const targetId = String(values[k] ?? '');
+            if (!targetId)
+                continue;
+            let target;
+            const findTarget = (n) => {
+                if (n.id === targetId)
+                    target = n;
+                Object.values(n.slots ?? {})
+                    .flat()
+                    .forEach(findTarget);
+            };
+            app.screens.forEach((s) => findTarget(s.root));
+            if (!target)
+                throw Error('Button ' + k + ' target is unavailable.');
+            const component = target.component;
+            if (!component.startsWith('preset:') && component !== 'ui.record-form')
+                throw Error('Button ' + k + ' target must be a record form.');
+        }
+    }
     if (['ui.records', 'ui.record-table'].includes(type) &&
         !(definitionOnly && values['query'] === '') &&
         !Object.hasOwn(app.queries, String(values['query'])))
@@ -6804,6 +7363,9 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         const a = app.actions[String(values['action'])];
         if (!a || a.kind !== 'save-record')
             throw Error('Record form needs a save-record action.');
+        if (values['recordState'] &&
+            typeof app.state[String(values['recordState'])] !== 'string')
+            throw Error('Record form state needs a declared text state.');
     }
     if (['ui.records', 'ui.record-table'].includes(type) && values['deleteAction']) {
         const a = app.actions[String(values['deleteAction'])];
@@ -6901,8 +7463,14 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         if ((app.queries[String(values['query'])]?.limit ?? 25) > exports.APP_ROW_LIMITS.pageRows)
             throw Error('Row templates support at most 50 rows per page.');
     }
+    // Validation/design previews use a query-only stub row; give the effects
+    // check a synthetic id so row-aware actions validate without real data.
+    // Runtime rows always carry id+values, so this never applies to them.
+    const validationRow = row && row.id === undefined && row.values === undefined
+        ? { ...row, id: '__row__', values: {} }
+        : row;
     if (row && type === 'ui.button' && values['action'])
-        appActionEffects(app, String(values['action']), state);
+        appActionEffects(app, String(values['action']), state, validationRow);
     for (const key of Object.keys(node.slots ?? {}))
         if (!exports.APP_COMPONENTS[type]?.slots.includes(key))
             throw Error('Unsupported component slot: ' + key);
@@ -6921,7 +7489,7 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
                 if (n.tag === 'Value' && !Object.hasOwn(values, n.attrs?.['property'] ?? ''))
                     throw Error('JSX references an undeclared property.');
                 if (row && n.tag === 'Button')
-                    appActionEffects(app, n.attrs?.['action'] ?? '', state);
+                    appActionEffects(app, n.attrs?.['action'] ?? '', state, validationRow);
                 if (n.tag === 'Button' && !Object.hasOwn(app.actions, n.attrs?.['action'] ?? ''))
                     throw Error('JSX action is unavailable.');
                 walk(n.children ?? []);
@@ -6965,7 +7533,7 @@ function validateAppComposition(source, files = {}) {
     for (const a of Object.values(app.actions))
         if (a.kind === 'save-record') {
             const q = queries[a.query];
-            if (!a.fields.some((f) => f.property === q.titleProperty))
+            if (!a.patch && !a.fields.some((f) => f.property === q.titleProperty))
                 throw Error('A save action must include the title property.');
             for (const f of a.fields) {
                 const p = q.properties.find((p) => p.id === f.property);
@@ -8769,21 +9337,23 @@ exports.SUMMARY_AGGREGATE_LABELS = {
 exports.NUMBER_FORMATS = ['number', 'number_with_commas', 'percent', 'dollar', 'australian_dollar', 'canadian_dollar', 'singapore_dollar', 'euro', 'pound', 'yen', 'ruble', 'rupee', 'won', 'yuan', 'real', 'lira', 'rupiah', 'franc', 'hong_kong_dollar', 'new_zealand_dollar', 'krona', 'norwegian_krone', 'mexican_peso', 'rand', 'new_taiwan_dollar', 'danish_krone', 'zloty', 'baht', 'forint', 'koruna', 'shekel', 'chilean_peso', 'philippine_peso', 'dirham', 'colombian_peso', 'riyal', 'ringgit', 'leu', 'argentine_peso', 'uruguayan_peso', 'peruvian_sol', 'vietnamese_dong', 'pakistani_rupee', 'nigerian_naira', 'bitcoin'];
 const NUMBER_FORMAT_CURRENCY = { dollar: 'USD', australian_dollar: 'AUD', canadian_dollar: 'CAD', singapore_dollar: 'SGD', euro: 'EUR', pound: 'GBP', yen: 'JPY', ruble: 'RUB', rupee: 'INR', won: 'KRW', yuan: 'CNY', real: 'BRL', lira: 'TRY', rupiah: 'IDR', franc: 'CHF', hong_kong_dollar: 'HKD', new_zealand_dollar: 'NZD', krona: 'SEK', norwegian_krone: 'NOK', mexican_peso: 'MXN', rand: 'ZAR', new_taiwan_dollar: 'TWD', danish_krone: 'DKK', zloty: 'PLN', baht: 'THB', forint: 'HUF', koruna: 'CZK', shekel: 'ILS', chilean_peso: 'CLP', philippine_peso: 'PHP', dirham: 'AED', colombian_peso: 'COP', riyal: 'SAR', ringgit: 'MYR', leu: 'RON', argentine_peso: 'ARS', uruguayan_peso: 'UYU', peruvian_sol: 'PEN', vietnamese_dong: 'VND', pakistani_rupee: 'PKR', nigerian_naira: 'NGN' };
 /** Display-format a number cell. Percent takes a fraction (0.25 -> 25%); currencies group via Intl; the underlying value is never rounded here. */
-function formatNumberValue(value, format) {
+function formatNumberValue(value, format, scale) {
     if (!Number.isFinite(value))
         return '';
+    const scaled = scale !== undefined && Number.isFinite(scale) && scale > 0 ? value / scale : value;
     if (format === 'percent')
-        return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(value);
+        return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(scaled);
     if (format === 'bitcoin')
-        return '\u20bf' + new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+        return '\u20bf' + new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(scaled);
     const currency = format ? NUMBER_FORMAT_CURRENCY[format] : undefined;
     if (currency) {
         try {
-            return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
+            const maxFractionDigits = scale !== undefined ? (Number.isInteger(scaled) ? 0 : 2) : 2;
+            return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: maxFractionDigits }).format(scaled);
         }
         catch { /* fall through to grouped number */ }
     }
-    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(scaled);
 }
 exports.FILTER_OPERATORS = ['contains', 'not-contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
 exports.FILTER_OPERATOR_LABELS = {
@@ -8974,7 +9544,9 @@ function parseDatabase(source) {
                     (a.variables !== undefined && (!a.variables || typeof a.variables !== 'object' || Array.isArray(a.variables) || Object.values(a.variables).some((v) => typeof v !== 'string')))))) ||
         (p.placement !== undefined && !['header', 'sidebar', 'hidden'].includes(p.placement)) ||
         (p.numberFormat !== undefined &&
-            (p.type !== 'number' || !exports.NUMBER_FORMATS.includes(p.numberFormat)))))
+            (p.type !== 'number' || !exports.NUMBER_FORMATS.includes(p.numberFormat))) ||
+        (p.numberScale !== undefined &&
+            (p.type !== 'number' || typeof p.numberScale !== 'number' || !Number.isFinite(p.numberScale) || p.numberScale == 0))))
         throw Error('Invalid property placement or number format.');
     if (db.properties.some((p) => (p.required !== undefined &&
         (typeof p.required !== 'boolean' ||

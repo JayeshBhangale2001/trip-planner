@@ -1,9 +1,15 @@
 /** Declarative native field slots. Layouts never change record actions or stored schemas. */
+import { DATE_FORMATS, TIME_FORMATS, isValidTimeZone } from './database';
 export interface RecordSlot {
   property: string;
   label?: string;
   help?: string;
   span?: number;
+  /** Per-slot display override only; never changes the stored value or property format. */
+  dateFormat?: string;
+  includeTime?: boolean;
+  timeFormat?: 'hidden' | 'h:mm A' | 'H:mm';
+  timeZone?: string;
 }
 export interface RecordSection {
   id: string;
@@ -29,6 +35,10 @@ export const RECORD_LAYOUT_CONTRACT = {
         label: 'optional label (100 chars)',
         help: 'optional help (500 chars)',
         span: '1..columns (default 1)',
+        dateFormat: 'optional relative date style for this slot only',
+        includeTime: 'optional boolean; append the stored time for this slot only',
+        timeFormat: 'optional hidden | h:mm A | H:mm for this slot only',
+        timeZone: 'optional IANA zone for this slot only',
       },
     ],
   },
@@ -76,7 +86,16 @@ export function parseRecordLayout(value: unknown): RecordLayout {
     for (const field of section['fields']) {
       if (
         !object(field) ||
-        !keys(field, ['property', 'label', 'help', 'span']) ||
+        !keys(field, [
+          'property',
+          'label',
+          'help',
+          'span',
+          'dateFormat',
+          'includeTime',
+          'timeFormat',
+          'timeZone',
+        ]) ||
         !identity(field['property']) ||
         fields.has(field['property']) ||
         !optionalText(field['label'], 100) ||
@@ -85,7 +104,14 @@ export function parseRecordLayout(value: unknown): RecordLayout {
         (field['span'] !== undefined &&
           (!Number.isInteger(field['span']) ||
             Number(field['span']) < 1 ||
-            Number(field['span']) > Number(value['columns'])))
+            Number(field['span']) > Number(value['columns']))) ||
+        (field['dateFormat'] !== undefined &&
+          (typeof field['dateFormat'] !== 'string' || !DATE_FORMATS.includes(field['dateFormat']))) ||
+        (field['includeTime'] !== undefined && typeof field['includeTime'] !== 'boolean') ||
+        (field['timeFormat'] !== undefined &&
+          !TIME_FORMATS.includes(field['timeFormat'] as 'hidden' | 'h:mm A' | 'H:mm')) ||
+        (field['timeZone'] !== undefined &&
+          (typeof field['timeZone'] !== 'string' || !isValidTimeZone(field['timeZone'])))
       )
         throw Error('Invalid or duplicate record field slot.');
       fields.add(field['property']);

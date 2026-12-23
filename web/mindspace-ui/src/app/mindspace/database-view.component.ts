@@ -668,7 +668,7 @@ export class DatabaseViewComponent {
     }
     if (p.type === 'number' && p.numberFormat) {
       const v = this.cell(row, p.id).value;
-      if (typeof v === 'number') return formatNumberValue(v, p.numberFormat);
+      if (typeof v === 'number') return formatNumberValue(v, p.numberFormat, p.numberScale);
     }
     return formatFormula(this.cell(row, p.id).value);
   }

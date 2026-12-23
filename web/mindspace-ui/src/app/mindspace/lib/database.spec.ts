@@ -302,6 +302,8 @@ describe('number, date and grouping display helpers (Slice 4)', () => {
     expect(dollars).toContain('$');
     expect(dollars.replace(/[^0-9.]/g, '')).toContain('1234.5');
     expect(formatNumberValue(1234.5, 'rupee')).toContain('₹');
+    expect(formatNumberValue(164600, 'rupee', 100)).toContain('₹1,646');
+    expect(formatNumberValue(164600, undefined, 100)).toBe('1,646');
     expect(formatNumberValue(2, 'bitcoin')).toMatch(/^₿/);
     expect(formatNumberValue(1234.5678)).toBe('1,234.5678');
     expect(formatNumberValue(Number.NaN)).toBe('');

@@ -7,7 +7,7 @@ import {
   type AppValue,
   type QueryResult,
 } from './app-composition';
-import { parseDatabase, type DbProperty } from './database';
+import { formatDateValue, formatNumberValue, parseDatabase, type DbProperty } from './database';
 import type { FormulaValue } from './formula';
 export function relationOptions(
   app: AppComposition,
@@ -107,6 +107,10 @@ export function appRecordFormatter(app: AppComposition, files: Record<string, st
             .map((id) => label(p, String(id)))
             .join(', ') + (v.length > 100 ? ` (+${v.length - 100} more)` : '')
         );
+      if (p?.type === 'date' && typeof v === 'string' && (p.dateFormat || p.includeTime || p.timeFormat || p.timeZone))
+        return formatDateValue(v, p);
+      if (p?.type === 'number' && typeof v === 'number' && (p.numberFormat !== undefined || p.numberScale !== undefined))
+        return formatNumberValue(v, p.numberFormat, p.numberScale);
       return v === undefined || v === null
         ? ''
         : typeof v === 'object'

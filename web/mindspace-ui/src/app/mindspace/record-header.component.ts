@@ -205,7 +205,7 @@ export class RecordHeaderComponent {
       if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return formatDateValue(value, p);
     }
     if (p.type === 'number' && p.numberFormat && typeof value === 'number') {
-      return formatNumberValue(value, p.numberFormat);
+      return formatNumberValue(value, p.numberFormat, p.numberScale);
     }
     return formatFormula(value);
   }

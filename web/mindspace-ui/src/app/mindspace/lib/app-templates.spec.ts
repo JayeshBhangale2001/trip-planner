@@ -20,6 +20,7 @@ import {
   WALLET_SMS_DEVICES,
   WALLET_SMS_MAPPINGS,
   WALLET_SMS_TEMPLATES,
+  WALLET_SMS_COMPONENT_PRESETS,
   WALLET_SMS_TRANSACTIONS,
 } from './app-templates';
 
@@ -234,6 +235,53 @@ describe('wallet sms composition template', () => {
     expect(JSON.stringify(setup)).toContain('configure-sms');
   });
 
+  it('builds the approved card screens with rupee amounts and a hidden detail', () => {
+    const starter = walletSmsStarter();
+    const amount = (JSON.parse(
+      starter.files.find((file) => file.path === WALLET_SMS_TRANSACTIONS)!.text,
+    ).properties as { id: string; name: string; numberFormat?: string; numberScale?: number }[]).find(
+      (prop) => prop.id === 'amountminor',
+    );
+    expect(amount).toMatchObject({ name: 'Amount', numberFormat: 'rupee', numberScale: 100 });
+    const review = starter.app.screens.find((screen) => screen.id === 'review');
+    expect(review?.badge).toBeUndefined();
+    expect(JSON.stringify(review)).toContain('Review queue');
+    expect(JSON.stringify(review)).toContain('Nothing needs review. New transaction SMS will appear here.');
+    expect(JSON.stringify(review)).toContain('preset:wallet-review-button');
+    expect(JSON.stringify(review)).toContain('preset:wallet-needs-review-metric');
+    expect(JSON.stringify(review)).toContain('preset:wallet-synced-metric');
+    expect(JSON.stringify(starter.app)).toContain('syncedToday');
+    expect(JSON.stringify(starter.app)).toContain('check-setup');
+    expect(JSON.stringify(starter.app)).toContain('smsPermission');
+    expect(JSON.stringify(starter.app)).toContain('autoSync');
+    const reviewButtonPreset = starter.files.find((file) =>
+      file.path.endsWith('Review button.app-component.json'),
+    );
+    expect(reviewButtonPreset?.text).toContain('"action": "review-row"');
+    expect(starter.files.map((file) => file.path)).toEqual(
+      expect.arrayContaining([...WALLET_SMS_COMPONENT_PRESETS]),
+    );
+    const detail = starter.app.screens.find((screen) => screen.id === 'detail');
+    expect(detail?.hidden).toBe(true);
+    expect(JSON.stringify(detail)).toContain('recordState');
+    expect(JSON.stringify(detail)).toContain('save-review-detail');
+    expect(JSON.stringify(detail)).toContain('Approve and sync');
+    expect(JSON.stringify(detail)).toContain('Not a transaction');
+    expect(JSON.stringify(detail)).toContain('Original SMS');
+    expect(JSON.stringify(detail)).toContain('dismiss-transaction');
+    expect(starter.app.actions['ignore-transaction']).toMatchObject({ kind: 'save-record' });
+    expect(starter.app.actions['review-row']).toEqual({
+      kind: 'sequence',
+      actions: ['select-row', 'open-detail'],
+    });
+    expect(starter.app.actions['select-row']).toMatchObject({
+      kind: 'set-state',
+      state: 'selectedId',
+      value: { row: 'id' },
+    });
+    expect(starter.app.theme).toMatchObject({ colorScheme: 'dark', shell: 'mobile-cards', brandIcon: 'wallet' });
+  });
+
   it('plans a fresh install with the registry last and preserves existing rows', () => {
     const starter = walletSmsStarter();
     const fresh = planWalletSmsInstall([]);
@@ -243,6 +291,7 @@ describe('wallet sms composition template', () => {
       WALLET_SMS_CATEGORIES,
       WALLET_SMS_TEMPLATES,
       WALLET_SMS_DEVICES,
+      ...WALLET_SMS_COMPONENT_PRESETS,
       WALLET_SMS_APP_PATH,
       APPS_PATH,
     ]);

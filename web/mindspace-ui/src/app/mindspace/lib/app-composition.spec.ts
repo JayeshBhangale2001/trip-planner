@@ -50,8 +50,11 @@ describe('generic app composition', () => {
     const q = appQueries(app, files, app.state);
     expect(resolveAppNode(app, n, files, app.state, q).props).toEqual({
       label: 'Local label',
+      tone: '',
       value: 0,
       unit: 'items',
+      format: '',
+      icon: '',
     });
     expect(
       resolveAppNode(app, { id: 'two', component: 'summary-small' }, files, app.state, q).props[
