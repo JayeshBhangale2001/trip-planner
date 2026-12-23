@@ -2994,7 +2994,7 @@ function prepareCacheExternalFoods(files, revisions, inputs, now) {
 "./app-templates":function(exports,require){
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.WALLET_SMS_COMPONENT_PRESETS = exports.WALLET_SMS_SYNCED_METRIC_PRESET = exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET = exports.WALLET_SMS_REVIEW_BUTTON_PRESET = exports.WALLET_SMS_STATUS_VALUE_PRESET = exports.WALLET_SMS_DATE_VALUE_PRESET = exports.WALLET_SMS_CATEGORY_VALUE_PRESET = exports.WALLET_SMS_AMOUNT_VALUE_PRESET = exports.WALLET_SMS_MERCHANT_TITLE_PRESET = exports.WALLET_SMS_DEVICES = exports.WALLET_SMS_TEMPLATES = exports.WALLET_SMS_CATEGORIES = exports.WALLET_SMS_MAPPINGS = exports.WALLET_SMS_TRANSACTIONS = exports.WALLET_SMS_APP_PATH = exports.GYM_APP_PATH = void 0;
+exports.EXPLORE_PRESET = exports.EXPLORE_TRIPS = exports.EXPLORE_PLACES = exports.EXPLORE_APP_PATH = exports.GOAL_DATABASE = exports.FOOD_DATABASE = exports.WALLET_SMS_COMPONENT_PRESETS = exports.WALLET_SMS_SYNCED_METRIC_PRESET = exports.WALLET_SMS_NEEDS_REVIEW_METRIC_PRESET = exports.WALLET_SMS_REVIEW_BUTTON_PRESET = exports.WALLET_SMS_STATUS_VALUE_PRESET = exports.WALLET_SMS_DATE_VALUE_PRESET = exports.WALLET_SMS_CATEGORY_VALUE_PRESET = exports.WALLET_SMS_AMOUNT_VALUE_PRESET = exports.WALLET_SMS_MERCHANT_TITLE_PRESET = exports.WALLET_SMS_SETTINGS = exports.WALLET_SMS_DEVICES = exports.WALLET_SMS_TEMPLATES = exports.WALLET_SMS_CATEGORIES = exports.WALLET_SMS_MAPPINGS = exports.WALLET_SMS_TRANSACTIONS = exports.WALLET_SMS_APP_PATH = exports.GYM_APP_PATH = void 0;
 exports.gymStarter = gymStarter;
 exports.databaseSchemaCompatible = databaseSchemaCompatible;
 exports.planGymInstall = planGymInstall;
@@ -3013,6 +3013,7 @@ exports.WALLET_SMS_MAPPINGS = 'Wallet SMS/AccountMappings.database.json';
 exports.WALLET_SMS_CATEGORIES = 'Wallet SMS/MerchantCategories.database.json';
 exports.WALLET_SMS_TEMPLATES = 'Wallet SMS/Templates.database.json';
 exports.WALLET_SMS_DEVICES = 'Wallet SMS/Devices.database.json';
+exports.WALLET_SMS_SETTINGS = 'Wallet SMS/Settings.database.json';
 exports.WALLET_SMS_MERCHANT_TITLE_PRESET = 'Components/Wallet/Merchant title.app-component.json';
 exports.WALLET_SMS_AMOUNT_VALUE_PRESET = 'Components/Wallet/Amount value.app-component.json';
 exports.WALLET_SMS_CATEGORY_VALUE_PRESET = 'Components/Wallet/Category value.app-component.json';
@@ -3569,6 +3570,20 @@ function walletSmsStarter() {
         { id: 'lastseen', name: 'Last seen', type: 'text' },
         { id: 'revoked', name: 'Revoked', type: 'checkbox' },
     ]);
+    const settings = (() => {
+        const database = JSON.parse(emptyDatabase('Settings', [
+            { id: 'name', name: 'Settings', type: 'title' },
+            { id: 'autosync', name: 'Auto-sync', type: 'checkbox' },
+            { id: 'reviewfirst', name: 'Review first', type: 'checkbox' },
+        ]));
+        database.rows.push({
+            id: 'settings',
+            created: '2026-12-23',
+            updated: '2026-12-23',
+            values: { name: 'Settings', autosync: true, reviewfirst: true },
+        });
+        return JSON.stringify(database, null, 2);
+    })();
     const byStatus = (status) => [{ property: 'status', equals: status }];
     const card = (id, content) => ({
         id,
@@ -3642,6 +3657,7 @@ function walletSmsStarter() {
             walletConnectionTone: 'warn',
             autoSync: true,
             reviewFirst: true,
+            settingsId: '',
         },
         queries: {
             transactions: {
@@ -3695,6 +3711,7 @@ function walletSmsStarter() {
                 sorts: [{ property: 'name', direction: 'asc' }],
                 limit: 50,
             },
+            settings: { path: exports.WALLET_SMS_SETTINGS, limit: 1 },
         },
         variants: {},
         actions: {
@@ -3835,6 +3852,35 @@ function walletSmsStarter() {
                 ],
             },
             'remove-device': { kind: 'delete-record', query: 'devices' },
+            'set-settings-id': { kind: 'set-state', state: 'settingsId', value: 'settings' },
+            'patch-auto-sync-on': {
+                kind: 'save-record',
+                query: 'settings',
+                fields: [{ property: 'autosync' }],
+                patch: { recordState: 'settingsId', values: { autosync: true } },
+            },
+            'patch-auto-sync-off': {
+                kind: 'save-record',
+                query: 'settings',
+                fields: [{ property: 'autosync' }],
+                patch: { recordState: 'settingsId', values: { autosync: false } },
+            },
+            'auto-sync-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-on'] },
+            'auto-sync-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-off'] },
+            'patch-review-first-on': {
+                kind: 'save-record',
+                query: 'settings',
+                fields: [{ property: 'reviewfirst' }],
+                patch: { recordState: 'settingsId', values: { reviewfirst: true } },
+            },
+            'patch-review-first-off': {
+                kind: 'save-record',
+                query: 'settings',
+                fields: [{ property: 'reviewfirst' }],
+                patch: { recordState: 'settingsId', values: { reviewfirst: false } },
+            },
+            'review-first-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-on'] },
+            'review-first-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-off'] },
             'sync-wallet': {
                 kind: 'invoke-connector',
                 connector: 'wallet-budgetbakers',
@@ -4189,6 +4235,10 @@ function walletSmsStarter() {
                                 subtitle: 'Only confident expenses sync automatically',
                                 state: 'autoSync',
                                 icon: 'refresh',
+                                query: 'settings',
+                                field: 'autosync',
+                                onAction: 'auto-sync-on',
+                                offAction: 'auto-sync-off',
                             },
                         },
                     ]),
@@ -4196,7 +4246,15 @@ function walletSmsStarter() {
                         {
                             id: 'review-first-switch',
                             component: 'ui.switch',
-                            props: { label: 'Review first', state: 'reviewFirst', icon: 'shield' },
+                            props: {
+                                label: 'Review first',
+                                state: 'reviewFirst',
+                                icon: 'shield',
+                                query: 'settings',
+                                field: 'reviewfirst',
+                                onAction: 'review-first-on',
+                                offAction: 'review-first-off',
+                            },
                         },
                     ]),
                     {
@@ -4314,6 +4372,7 @@ function walletSmsStarter() {
         [exports.WALLET_SMS_CATEGORIES]: categories,
         [exports.WALLET_SMS_TEMPLATES]: templates,
         [exports.WALLET_SMS_DEVICES]: devices,
+        [exports.WALLET_SMS_SETTINGS]: settings,
         ...walletPresets,
     });
     return {
@@ -4324,6 +4383,7 @@ function walletSmsStarter() {
             { path: exports.WALLET_SMS_CATEGORIES, text: categories, preserve: true },
             { path: exports.WALLET_SMS_TEMPLATES, text: templates, preserve: true },
             { path: exports.WALLET_SMS_DEVICES, text: devices, preserve: true },
+            { path: exports.WALLET_SMS_SETTINGS, text: settings, preserve: true },
             ...exports.WALLET_SMS_COMPONENT_PRESETS.map((path) => ({ path, text: walletPresets[path] })),
             { path: exports.WALLET_SMS_APP_PATH, text: JSON.stringify(app, null, 2) },
         ],
@@ -6417,6 +6477,10 @@ exports.APP_COMPONENTS = {
             subtitle: { type: 'text', default: '' },
             state: { type: 'text', default: '' },
             icon: { type: 'text', default: '' },
+            query: { type: 'text', default: '' },
+            field: { type: 'text', default: '' },
+            onAction: { type: 'text', default: '' },
+            offAction: { type: 'text', default: '' },
         },
         slots: [],
     },
@@ -7318,6 +7382,18 @@ function resolveAppNode(app, node, files, state, queries, getRegistry, definitio
         !(definitionOnly && values['state'] === '') &&
         (typeof app.state[String(values['state'])] !== 'boolean'))
         throw Error('Switch must bind a declared boolean state.');
+    if (type === 'ui.switch') {
+        const queryId = String(values['query'] ?? '');
+        if (queryId && !Object.hasOwn(app.queries, queryId))
+            throw Error('Switch query must name a declared query.');
+        if (queryId && !safe(String(values['field'] ?? '')))
+            throw Error('Switch field must name a boolean property.');
+        for (const k of ['onAction', 'offAction']) {
+            const aid = String(values[k] ?? '');
+            if (aid && !Object.hasOwn(app.actions, aid))
+                throw Error('Switch toggle action must name a declared action.');
+        }
+    }
     if (type === 'ui.status-row') {
         for (const k of ['state', 'toneState']) {
             const sv = String(values[k] ?? '');

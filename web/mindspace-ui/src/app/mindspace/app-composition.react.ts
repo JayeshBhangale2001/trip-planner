@@ -717,6 +717,9 @@ export function CompositionApp(p: CompositionProps) {
           case 'ui.switch': {
             const Icon = GENERIC_ICONS[String(v['icon'] ?? '')];
             const key = String(v['state'] ?? '');
+            const queryId = String(v['query'] ?? '');
+            const field = String(v['field'] ?? '');
+            const persisted = queryId && field ? queries[queryId]?.rows?.[0]?.values[field] : undefined;
             content = h(
               'div',
               { className: 'node-switch-row' },
@@ -728,9 +731,13 @@ export function CompositionApp(p: CompositionProps) {
                 String(v['subtitle'] ?? '') ? h('small', null, String(v['subtitle'])) : null,
               ),
               h(Switch, {
-                checked: state[key] === true,
+                checked: typeof persisted === 'boolean' ? persisted : state[key] === true,
                 disabled: p.design || !!deleting || formDirty.size > 0,
-                onCheckedChange: (checked: boolean) => changeState(key, checked),
+                onCheckedChange: (checked: boolean) => {
+                  changeState(key, checked);
+                  const toggleAction = String((checked ? v['onAction'] : v['offAction']) ?? '');
+                  if (toggleAction) action(toggleAction);
+                },
                 'aria-label': String(v['label']),
               }),
             );

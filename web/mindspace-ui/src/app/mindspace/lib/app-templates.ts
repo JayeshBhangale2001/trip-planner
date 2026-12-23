@@ -15,6 +15,7 @@ export const WALLET_SMS_MAPPINGS = 'Wallet SMS/AccountMappings.database.json';
 export const WALLET_SMS_CATEGORIES = 'Wallet SMS/MerchantCategories.database.json';
 export const WALLET_SMS_TEMPLATES = 'Wallet SMS/Templates.database.json';
 export const WALLET_SMS_DEVICES = 'Wallet SMS/Devices.database.json';
+export const WALLET_SMS_SETTINGS = 'Wallet SMS/Settings.database.json';
 export const WALLET_SMS_MERCHANT_TITLE_PRESET =
   'Components/Wallet/Merchant title.app-component.json';
 export const WALLET_SMS_AMOUNT_VALUE_PRESET =
@@ -646,6 +647,22 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
     { id: 'lastseen', name: 'Last seen', type: 'text' },
     { id: 'revoked', name: 'Revoked', type: 'checkbox' },
   ]);
+  const settings = (() => {
+    const database = JSON.parse(
+      emptyDatabase('Settings', [
+        { id: 'name', name: 'Settings', type: 'title' },
+        { id: 'autosync', name: 'Auto-sync', type: 'checkbox' },
+        { id: 'reviewfirst', name: 'Review first', type: 'checkbox' },
+      ]),
+    ) as { rows: unknown[] };
+    database.rows.push({
+      id: 'settings',
+      created: '2026-12-23',
+      updated: '2026-12-23',
+      values: { name: 'Settings', autosync: true, reviewfirst: true },
+    });
+    return JSON.stringify(database, null, 2);
+  })();
   const byStatus = (status: string) => [{ property: 'status', equals: status }];
   const card = (id: string, content: AppNode[]): AppNode => ({
     id,
@@ -732,6 +749,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
       walletConnectionTone: 'warn',
       autoSync: true,
       reviewFirst: true,
+      settingsId: '', 
     },
     queries: {
       transactions: {
@@ -785,6 +803,7 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         sorts: [{ property: 'name', direction: 'asc' }],
         limit: 50,
       },
+      settings: { path: WALLET_SMS_SETTINGS, limit: 1 },
     },
     variants: {},
     actions: {
@@ -925,6 +944,35 @@ export function walletSmsStarter(): { app: AppComposition; files: TemplateFile[]
         ],
       },
       'remove-device': { kind: 'delete-record', query: 'devices' },
+      'set-settings-id': { kind: 'set-state', state: 'settingsId', value: 'settings' },
+      'patch-auto-sync-on': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'autosync' }],
+        patch: { recordState: 'settingsId', values: { autosync: true } },
+      },
+      'patch-auto-sync-off': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'autosync' }],
+        patch: { recordState: 'settingsId', values: { autosync: false } },
+      },
+      'auto-sync-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-on'] },
+      'auto-sync-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-auto-sync-off'] },
+      'patch-review-first-on': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'reviewfirst' }],
+        patch: { recordState: 'settingsId', values: { reviewfirst: true } },
+      },
+      'patch-review-first-off': {
+        kind: 'save-record',
+        query: 'settings',
+        fields: [{ property: 'reviewfirst' }],
+        patch: { recordState: 'settingsId', values: { reviewfirst: false } },
+      },
+      'review-first-on': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-on'] },
+      'review-first-off': { kind: 'sequence', actions: ['set-settings-id', 'patch-review-first-off'] },
       'sync-wallet': {
         kind: 'invoke-connector',
         connector: 'wallet-budgetbakers',
@@ -1285,6 +1333,10 @@ content: [
                 subtitle: 'Only confident expenses sync automatically',
                 state: 'autoSync',
                 icon: 'refresh',
+                query: 'settings',
+                field: 'autosync',
+                onAction: 'auto-sync-on',
+                offAction: 'auto-sync-off',
               },
             },
           ]),
@@ -1292,7 +1344,15 @@ content: [
             {
               id: 'review-first-switch',
               component: 'ui.switch',
-              props: { label: 'Review first', state: 'reviewFirst', icon: 'shield' },
+              props: {
+                label: 'Review first',
+                state: 'reviewFirst',
+                icon: 'shield',
+                query: 'settings',
+                field: 'reviewfirst',
+                onAction: 'review-first-on',
+                offAction: 'review-first-off',
+              },
             },
           ]),
           {
@@ -1419,6 +1479,7 @@ content: [
     [WALLET_SMS_CATEGORIES]: categories,
     [WALLET_SMS_TEMPLATES]: templates,
     [WALLET_SMS_DEVICES]: devices,
+    [WALLET_SMS_SETTINGS]: settings,
     ...walletPresets,
   });
   return {
@@ -1429,6 +1490,7 @@ content: [
       { path: WALLET_SMS_CATEGORIES, text: categories, preserve: true },
       { path: WALLET_SMS_TEMPLATES, text: templates, preserve: true },
       { path: WALLET_SMS_DEVICES, text: devices, preserve: true },
+      { path: WALLET_SMS_SETTINGS, text: settings, preserve: true },
       ...WALLET_SMS_COMPONENT_PRESETS.map((path) => ({ path, text: walletPresets[path] })),
       { path: WALLET_SMS_APP_PATH, text: JSON.stringify(app, null, 2) },
     ],

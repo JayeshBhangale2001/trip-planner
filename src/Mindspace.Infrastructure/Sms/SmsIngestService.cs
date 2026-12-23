@@ -13,6 +13,7 @@ public sealed record CreatedSmsDevice(SmsDevice Device, string RawToken);
 public sealed record SmsDeviceListItem(Guid Id, string Label, string VaultName, string TokenPrefix, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt, DateTimeOffset? RevokedAt);
 public sealed record SmsIngestRequest(string Sender, string Body, DateTimeOffset? ReceivedAt, string? Vault, string? ClientFingerprint);
 public sealed record SmsIngestOutcome(string Outcome, string Fingerprint, string Status, string? Kind, long? AmountMinor, string? Merchant, string? AccountKey, string? Reference, string? TransactionDate, string? TransactionId, IReadOnlyList<string> Reasons);
+public sealed record WalletSmsSettings(bool AutoSync, bool ReviewFirst);
 
 /// <summary>
 /// Device-token-scoped SMS ingest. Tokens are minted server-side, stored only as
@@ -26,6 +27,7 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
     public const string DefaultVault = "Wallet SMS";
     public const string TransactionsPath = "Wallet SMS/Transactions.database.json";
     public const string TemplatesPath = "Wallet SMS/Templates.database.json";
+    public const string SettingsPath = "Wallet SMS/Settings.database.json";
     public const string TokenPrefixKind = "msd_";
 
     private string Subject => access.Subject ?? throw new VaultAccessDeniedException();
@@ -112,6 +114,14 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
         if (parsed.Status == "ignored")
             return new SmsIngestOutcome("ignored", parsed.Fingerprint, parsed.Status, null, null, null, parsed.AccountKey, parsed.Reference, null, null, parsed.Reasons);
 
+        var settings = await WalletSmsSchema.LoadSettingsAsync(vaults, vaultName, ct);
+        var landingStatus = !settings.ReviewFirst
+            && parsed.Status == "parsed"
+            && parsed.AmountMinor is > 0
+            && string.Equals(parsed.Kind, "expense", StringComparison.OrdinalIgnoreCase)
+                ? "Queued"
+                : "Review";
+
         var rowId = "sms-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parsed.Fingerprint)))[..24].ToLowerInvariant();
         for (var attempt = 0; attempt < 4; attempt++)
         {
@@ -129,7 +139,8 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
             {
                 var values = row?["values"]?.AsObject();
                 if (values is not null && values["fingerprint"]?.GetValue<string>() == parsed.Fingerprint)
-                    return new SmsIngestOutcome("duplicate", parsed.Fingerprint, "Review", parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, row?["id"]?.GetValue<string>(), parsed.Reasons);
+                    var existingStatus = values["status"] is JsonValue statusValue && statusValue.TryGetValue<string>(out var existingStatusText) ? existingStatusText : landingStatus;
+                    return new SmsIngestOutcome("duplicate", parsed.Fingerprint, existingStatus, parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, row?["id"]?.GetValue<string>(), parsed.Reasons);
             }
             var title = !string.IsNullOrWhiteSpace(parsed.Merchant) ? parsed.Merchant! : sender;
             var created = receivedAt.ToString("yyyy-MM-dd");
@@ -148,7 +159,7 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
                 ["accountkey"] = parsed.AccountKey,
                 ["walletaccount"] = null,
                 ["category"] = null,
-                ["status"] = "Review",
+                ["status"] = landingStatus,
                 ["reasons"] = string.Join(";", parsed.Reasons),
                 ["templateid"] = parsed.TemplateId,
                 ["walletrecordid"] = null,
@@ -165,7 +176,7 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
             try
             {
                 await vaults.WriteTextAsync(vaultName, TransactionsPath, database.ToJsonString(), null, file.Revision, false, ct);
-                return new SmsIngestOutcome("created", parsed.Fingerprint, "Review", parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, rowId, parsed.Reasons);
+                return new SmsIngestOutcome("created", parsed.Fingerprint, landingStatus, parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, rowId, parsed.Reasons);
             }
             catch (VaultConflictException) when (attempt < 3) { /* re-read and retry */ }
         }
@@ -296,6 +307,84 @@ public static class WalletSmsSchema
             },
             ["templates"] = new JsonArray(),
         }.ToJsonString();
+    }
+
+    /// <summary>Settings schema with the singleton row the Setup switches bind to.</summary>
+    public static string SettingsDatabaseJson() => new JsonObject
+    {
+        ["version"] = 1,
+        ["name"] = "Settings",
+        ["properties"] = new JsonArray
+        {
+            Prop("name", "Settings", "title"),
+            Prop("autosync", "Auto-sync", "checkbox"),
+            Prop("reviewfirst", "Review first", "checkbox"),
+        },
+        ["rows"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["id"] = "settings",
+                ["created"] = "2026-12-23",
+                ["updated"] = "2026-12-23",
+                ["values"] = new JsonObject
+                {
+                    ["name"] = "Settings",
+                    ["autosync"] = true,
+                    ["reviewfirst"] = true,
+                },
+            },
+        },
+        ["views"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["id"] = "all",
+                ["name"] = "All settings",
+                ["type"] = "table",
+                ["filters"] = new JsonArray(),
+                ["filterMode"] = "and",
+                ["sorts"] = new JsonArray(),
+            },
+        },
+        ["templates"] = new JsonArray(),
+    }.ToJsonString();
+
+    /// <summary>Persisted Wallet SMS settings behind the Setup switches. An absent
+    /// Settings database or row keeps the historical defaults (auto-sync on,
+    /// review-first on), so vaults created before Settings existed keep working.</summary>
+    public static async Task<WalletSmsSettings> LoadSettingsAsync(VaultService vaults, string vault, CancellationToken ct)
+    {
+        try
+        {
+            var file = await vaults.ReadAsync(vault, SmsIngestService.SettingsPath, ct);
+            var database = JsonNode.Parse(file.Text ?? "{}")!.AsObject();
+            if (database["rows"]?.AsArray() is { } rows)
+            {
+                foreach (var row in rows)
+                {
+                    if (row?["values"]?.AsObject() is not { } values) continue;
+                    if (row["id"]?.GetValue<string>() == "settings")
+                        return new WalletSmsSettings(SettingBool(values, "autosync", true), SettingBool(values, "reviewfirst", true));
+                }
+                if (rows.Count > 0 && rows[0]?["values"]?.AsObject() is { } first)
+                    return new WalletSmsSettings(SettingBool(first, "autosync", true), SettingBool(first, "reviewfirst", true));
+            }
+        }
+        catch (VaultException) { /* no Settings database yet: defaults apply */ }
+        return new WalletSmsSettings(true, true);
+    }
+
+    private static bool SettingBool(JsonObject values, string key, bool fallback)
+    {
+        var node = values[key];
+        if (node is JsonValue value)
+        {
+            if (value.TryGetValue<bool>(out var flag)) return flag;
+            if (value.TryGetValue<string>(out var text))
+                return text switch { "true" => true, "false" => false, _ => fallback };
+        }
+        return fallback;
     }
 
     private static JsonObject Prop(string id, string name, string type, params string[] options)

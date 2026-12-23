@@ -252,6 +252,10 @@ export const APP_COMPONENTS: Record<
       subtitle: { type: 'text', default: '' },
       state: { type: 'text', default: '' },
       icon: { type: 'text', default: '' },
+      query: { type: 'text', default: '' },
+      field: { type: 'text', default: '' },
+      onAction: { type: 'text', default: '' },
+      offAction: { type: 'text', default: '' },
     },
     slots: [],
   },
@@ -1260,6 +1264,18 @@ export function resolveAppNode(
     (typeof app.state[String(values['state'])] !== 'boolean')
   )
     throw Error('Switch must bind a declared boolean state.');
+  if (type === 'ui.switch') {
+    const queryId = String(values['query'] ?? '');
+    if (queryId && !Object.hasOwn(app.queries, queryId))
+      throw Error('Switch query must name a declared query.');
+    if (queryId && !safe(String(values['field'] ?? '')))
+      throw Error('Switch field must name a boolean property.');
+    for (const k of ['onAction', 'offAction'] as const) {
+      const aid = String(values[k] ?? '');
+      if (aid && !Object.hasOwn(app.actions, aid))
+        throw Error('Switch toggle action must name a declared action.');
+    }
+  }
   if (type === 'ui.status-row') {
     for (const k of ['state', 'toneState']) {
       const sv = String(values[k] ?? '');
