@@ -58,6 +58,26 @@ describe('native record field slots', () => {
     expect(recordSlots(l).map((f) => f.property)).toEqual(['name', 'amount']);
     validateRecordLayout(l, ['name', 'amount']);
   });
+  it('accepts per-slot date display overrides without changing stored properties', () => {
+    const layout: RecordLayout = {
+      columns: 1,
+      sections: [
+        {
+          id: 'main',
+          fields: [
+            {
+              property: 'when',
+              dateFormat: 'relative',
+              includeTime: true,
+              timeFormat: 'h:mm A',
+              timeZone: 'Asia/Kolkata',
+            },
+          ],
+        },
+      ],
+    };
+    expect(parseRecordLayout(layout)).toEqual(layout);
+  });
   it.each([
     null,
     {},
@@ -77,6 +97,10 @@ describe('native record field slots', () => {
     { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', span: 3 }] }] },
     { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', span: 0 }] }] },
     { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', hidden: true }] }] },
+    { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', dateFormat: 'bogus' }] }] },
+    { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', includeTime: 'yes' }] }] },
+    { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', timeFormat: 'bogus' }] }] },
+    { ...basic(), sections: [{ id: 'x', fields: [{ property: 'name', timeZone: 'Not/AZone' }] }] },
   ])('rejects invalid layout metadata: %j', (value) =>
     expect(() => parseRecordLayout(value)).toThrow(),
   );

@@ -19,7 +19,7 @@ import {
   type RecordField,
 } from './lib/app-composition';
 import type { FormulaValue } from './lib/formula';
-import { parseDatabase } from './lib/database';
+import { formatNumberValue, parseDatabase } from './lib/database';
 const h = React.createElement;
 const text = (v: unknown) =>
   v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -42,6 +42,9 @@ export interface RecordFormProps {
   pending: boolean;
   completion: number;
   status: string;
+  hideActions?: boolean;
+  hideRequiredMark?: boolean;
+  submitLabel?: string;
   save: (change: AppRecordChange, appRevision: number, dataRevision: number) => Promise<void>;
   dirty: (node: string, dirty: boolean) => void;
   done: (saved?: boolean, appRevision?: number) => void;
@@ -240,15 +243,37 @@ export function RecordForm(p: RecordFormProps) {
         h('option', { value: '' }, 'Choose…'),
         ...(property.options ?? []).map((o) => h('option', { key: o, value: o }, o)),
       );
-    else
+    else {
+      const formattedNumber =
+        property.type === 'number' && property.numberFormat && typeof value === 'number';
       input = h('input', {
         ...common,
-        type: property.type === 'number' ? 'number' : property.type === 'date' ? 'date' : 'text',
+        type: formattedNumber
+          ? 'text'
+          : property.type === 'number'
+            ? 'number'
+            : property.type === 'date'
+              ? 'date'
+              : 'text',
+        inputMode: formattedNumber ? 'decimal' : undefined,
         step: property.type === 'number' ? 'any' : undefined,
-        min: f.min,
-        max: f.max,
+        min:
+          property.type === 'number' && property.numberScale && f.min !== undefined
+            ? f.min / property.numberScale
+            : f.min,
+        max:
+          property.type === 'number' && property.numberScale && f.max !== undefined
+            ? f.max / property.numberScale
+            : f.max,
         maxLength: property.type === 'number' || property.type === 'date' ? undefined : 10000,
-        value: property.type === 'date' ? text(value).slice(0, 10) : text(value),
+        value:
+          property.type === 'date'
+            ? text(value).slice(0, 10)
+            : formattedNumber
+              ? formatNumberValue(value as number, property.numberFormat, property.numberScale)
+              : property.type === 'number' && property.numberScale && typeof value === 'number'
+                ? String(value / property.numberScale)
+                : text(value),
         onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
           change(
             f.property,
@@ -257,10 +282,12 @@ export function RecordForm(p: RecordFormProps) {
               : e.target.value,
           ),
       });
+    }
     return h(
       'label',
       { key: f.property },
-      property.name + (f.required || property.type === 'title' ? ' *' : ''),
+      property.name +
+        ((f.required || property.type === 'title') && !p.hideRequiredMark ? ' *' : ''),
       input,
     );
   };
@@ -309,6 +336,8 @@ export function RecordForm(p: RecordFormProps) {
     h(
       'form',
       {
+        id: 'record-form-' + p.node,
+        'data-record-form': p.node,
         onSubmit: async (e: React.FormEvent) => {
           e.preventDefault();
           try {
@@ -316,7 +345,18 @@ export function RecordForm(p: RecordFormProps) {
               action.fields.map((f) => {
                 const property = db.properties.find((p) => p.id === f.property)!;
                 const v = values[f.property];
-                return [f.property, property.type === 'number' ? (v === '' ? null : Number(v)) : v];
+                const numeric =
+                  typeof v === 'string' ? Number(v.replace(/[^0-9.\-]/g, '')) : Number(v);
+                return [
+                  f.property,
+                  property.type === 'number'
+                    ? v === ''
+                      ? null
+                      : property.numberScale
+                        ? Math.round(numeric * property.numberScale)
+                        : numeric
+                    : v,
+                ];
               }),
             );
             recordValues(db.properties, action.fields, parsed, {
@@ -371,6 +411,7 @@ export function RecordForm(p: RecordFormProps) {
             }),
           ]
         : action.fields.map((f) => renderField(f))),
+      !p.hideActions &&
       h(
         'div',
         { className: 'form-actions' },
@@ -386,7 +427,7 @@ export function RecordForm(p: RecordFormProps) {
               (!p.recordId && db.rows.some((r) => r.id === identity.current)),
             className: 'primary',
           },
-          'Save record',
+          p.submitLabel ?? 'Save record',
         ),
         h(
           'button',

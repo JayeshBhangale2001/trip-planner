@@ -36,6 +36,7 @@ const ROW_COMPONENTS = [
   'ui.divider',
   'ui.button',
   'ui.record-value',
+  'ui.avatar',
 ];
 const ROW_BINDABLE: Record<string, string[]> = {
   'ui.heading': ['text'],
@@ -43,6 +44,8 @@ const ROW_BINDABLE: Record<string, string[]> = {
   'ui.metric': ['label', 'value', 'unit'],
   'ui.button': ['label'],
   'ui.record-value': ['label'],
+  'ui.avatar': ['text'],
+  'ui.status-row': ['value'],
 };
 export interface AppNode {
   id: string;
@@ -72,7 +75,7 @@ export interface QueryFilter {
 export interface AppQuery {
   path: string;
   sum?: string;
-  sumScale?: string;
+  sumScale?: string | number;
   filters?: QueryFilter[];
   limit?: number;
   window?: number;
@@ -102,22 +105,33 @@ export type ConnectorPayloadValue =
   | AppValue
   | null
   | { state: string }
+  | { row: string }
   | { value: AppValue | null };
 export interface ConnectorCall {
   connector: string;
   capability: string;
   payload: Record<string, AppValue | null>;
+  resultState?: string;
+  resultToneState?: string;
 }
 export interface NativeCall {
   plugin: string;
   method: string;
   payload: Record<string, AppValue | null>;
+  resultState?: string;
+  resultToneState?: string;
+}
+export interface RecordCall {
+  action: string;
+  query: string;
+  id: string;
+  values: Record<string, FormulaValue>;
 }
 export type AppAction =
   | { kind: 'navigate'; screen: string }
-  | { kind: 'set-state'; state: string; value: AppValue }
-  | { kind: 'invoke-connector'; connector: string; capability: string; payload?: Record<string, ConnectorPayloadValue> }
-  | { kind: 'invoke-native'; plugin: string; method: string; payload?: Record<string, ConnectorPayloadValue> }
+  | { kind: 'set-state'; state: string; value: AppValue | { row: string } }
+  | { kind: 'invoke-connector'; connector: string; capability: string; payload?: Record<string, ConnectorPayloadValue>; resultState?: string; resultToneState?: string }
+  | { kind: 'invoke-native'; plugin: string; method: string; payload?: Record<string, ConnectorPayloadValue>; resultState?: string; resultToneState?: string }
   | { kind: 'sequence'; actions: string[] }
   | {
       kind: 'save-record';
@@ -125,6 +139,7 @@ export type AppAction =
       fields: RecordField[];
       steps?: RecordStep[];
       onSuccess?: string;
+      patch?: { recordState: string; values: Record<string, FormulaValue> };
     }
   | { kind: 'delete-record'; query: string };
 export interface AppComposition {
@@ -136,7 +151,21 @@ export interface AppComposition {
   queries: Record<string, AppQuery>;
   variants: Record<string, AppVariant>;
   actions: Record<string, AppAction>;
-  screens: { id: string; title: string; root: AppNode }[];
+  screens: {
+    id: string;
+    title: string;
+    root: AppNode;
+    hidden?: boolean;
+    badge?: { query: string; field: 'count' | 'sum' };
+    headerTitle?: string;
+    subtitle?: string;
+    back?: string;
+    backTone?: 'light' | 'accent';
+    hideNav?: boolean;
+    icon?: string;
+    headerAlign?: 'start' | 'center';
+    enterActions?: string;
+  }[];
   theme?: AppTheme;
 }
 interface Prop {
@@ -168,7 +197,11 @@ export const APP_COMPONENTS: Record<
     },
     slots: ['content'],
   },
-  'ui.card': { label: 'Card', props: {}, slots: ['content'] },
+  'ui.card': {
+    label: 'Card',
+    props: { media: { type: 'text', default: '' } },
+    slots: ['content'],
+  },
   'ui.heading': {
     label: 'Heading',
     props: { text: { type: 'text', default: 'Heading' }, level: { type: 'number', default: 2 } },
@@ -181,12 +214,66 @@ export const APP_COMPONENTS: Record<
       label: { type: 'text', default: 'Total' },
       value: { type: 'value', default: 0 },
       unit: { type: 'text', default: '' },
+      format: { type: 'text', default: '' },
+      icon: { type: 'text', default: '' },
+      tone: { type: 'text', default: '' },
     },
     slots: [],
   },
+  'ui.summary': { label: 'Summary card', props: {}, slots: ['content'] },
+  'ui.avatar': {
+    label: 'Avatar',
+    props: {
+      text: { type: 'text', default: '' },
+      icon: { type: 'text', default: 'wallet' },
+      tone: { type: 'text', default: '' },
+      variant: { type: 'text', default: '' },
+      tones: { type: 'text', default: '' },
+    },
+    slots: [],
+  },
+  'ui.status-row': {
+    label: 'Status row',
+    props: {
+      label: { type: 'text', default: 'Status' },
+      value: { type: 'text', default: 'Not checked' },
+      subtitle: { type: 'text', default: '' },
+      icon: { type: 'text', default: '' },
+      tone: { type: 'text', default: '' },
+      state: { type: 'text', default: '' },
+      toneState: { type: 'text', default: '' },
+    },
+    slots: [],
+  },
+  'ui.switch': {
+    label: 'Switch row',
+    props: {
+      label: { type: 'text', default: 'Setting' },
+      subtitle: { type: 'text', default: '' },
+      state: { type: 'text', default: '' },
+      icon: { type: 'text', default: '' },
+      query: { type: 'text', default: '' },
+      field: { type: 'text', default: '' },
+      onAction: { type: 'text', default: '' },
+      offAction: { type: 'text', default: '' },
+    },
+    slots: [],
+  },
+  'ui.field-row': {
+    label: 'Field row',
+    props: { label: { type: 'text', default: '' } },
+    slots: ['content'],
+  },
+  'ui.action-bar': { label: 'Action bar', props: {}, slots: ['content'] },
   'ui.button': {
     label: 'Action button',
-    props: { label: { type: 'text', default: 'Continue' }, action: { type: 'text', default: '' } },
+    props: {
+      label: { type: 'text', default: 'Continue' },
+      action: { type: 'text', default: '' },
+      variant: { type: 'text', default: '' },
+      form: { type: 'text', default: '' },
+      focus: { type: 'text', default: '' },
+    },
     slots: [],
   },
   'ui.input': {
@@ -230,7 +317,13 @@ export const APP_COMPONENTS: Record<
   },
   'ui.record-detail': {
     label: 'Record detail',
-    props: { query: { type: 'text', default: '' }, state: { type: 'text', default: '' } },
+    props: {
+      query: { type: 'text', default: '' },
+      state: { type: 'text', default: '' },
+      variant: { type: 'text', default: '' },
+      icon: { type: 'text', default: '' },
+      trailingIcon: { type: 'text', default: '' },
+    },
     slots: [],
     recordLayout: RECORD_LAYOUT_CONTRACT,
   },
@@ -249,7 +342,14 @@ export const APP_COMPONENTS: Record<
   },
   'ui.record-form': {
     label: 'Record form',
-    props: { action: { type: 'text', default: '' }, label: { type: 'text', default: 'Record' } },
+    props: {
+      action: { type: 'text', default: '' },
+      label: { type: 'text', default: 'Record' },
+      recordState: { type: 'text', default: '' },
+      hideActions: { type: 'checkbox', default: false },
+      hideRequired: { type: 'checkbox', default: false },
+      submitLabel: { type: 'text', default: 'Save record' },
+    },
     slots: [],
     recordLayout: RECORD_LAYOUT_CONTRACT,
   },
@@ -272,6 +372,7 @@ export const APP_COMPONENTS: Record<
       property: { type: 'text', default: '' },
       label: { type: 'text', default: '' },
       showLabel: { type: 'checkbox', default: true },
+      labels: { type: 'text', default: '' },
     },
     slots: [],
   },
@@ -350,7 +451,9 @@ export function parseAppComposition(source: string): AppComposition {
       (q.sum !== undefined && !safe(q.sum)) ||
       (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit < 1 || q.limit > 100)) ||
       (q.window !== undefined && (!Number.isInteger(q.window) || q.window < 1 || q.window > 100)) ||
-      (q.sumScale !== undefined && !safe(q.sumScale)) ||
+      (q.sumScale !== undefined &&
+        !(safe(q.sumScale) ||
+          (typeof q.sumScale === 'number' && Number.isFinite(q.sumScale) && q.sumScale !== 0))) ||
       (q.sumScale !== undefined && q.sum === undefined)
     )
       throw Error('Invalid bounded native database query.');
@@ -471,6 +574,30 @@ export function parseAppComposition(source: string): AppComposition {
     )
       throw Error('Invalid or duplicate screen.');
     screenIds.add(s.id);
+    if (s.hidden !== undefined && typeof s.hidden !== 'boolean')
+      throw Error('Screen visibility must be true or false.');
+    if (
+      s.badge !== undefined &&
+      (!object(s.badge) ||
+        !safe(s.badge.query) ||
+        !Object.hasOwn(a.queries, s.badge.query) ||
+        !['count', 'sum'].includes(String(s.badge.field)) ||
+        (s.badge.field === 'sum' && !a.queries[s.badge.query].sum))
+    )
+      throw Error('Invalid screen badge.');
+    if (
+      (s.headerTitle !== undefined &&
+        (typeof s.headerTitle !== 'string' || !s.headerTitle.trim() || s.headerTitle.length > 100)) ||
+      (s.subtitle !== undefined &&
+        (typeof s.subtitle !== 'string' || s.subtitle.length > 100)) ||
+      (s.back !== undefined && !safe(s.back)) ||
+      (s.backTone !== undefined && !['light', 'accent'].includes(s.backTone)) ||
+      (s.hideNav !== undefined && typeof s.hideNav !== 'boolean') ||
+      (s.icon !== undefined && !safe(s.icon)) ||
+      (s.headerAlign !== undefined && !['start', 'center'].includes(s.headerAlign)) ||
+      (s.enterActions !== undefined && !safe(s.enterActions))
+    )
+      throw Error('Invalid screen shell metadata.');
     walk(s.root, 0);
   }
   if (!screenIds.has(a.startScreen)) throw Error('Start screen is unavailable.');
@@ -480,8 +607,12 @@ export function parseAppComposition(source: string): AppComposition {
       (action.kind === 'navigate' && !screenIds.has(action.screen)) ||
       (action.kind === 'set-state' &&
         (!Object.hasOwn(a.state, action.state) ||
-          !scalar(action.value) ||
-          typeof action.value !== typeof a.state[action.state])) ||
+          !(scalar(action.value)
+            ? typeof action.value === typeof a.state[action.state]
+            : object(action.value) &&
+              Object.keys(action.value).length === 1 &&
+              typeof a.state[action.state] === 'string' &&
+              safe((action.value as { row?: unknown }).row)))) ||
       !['navigate', 'set-state', 'invoke-connector', 'invoke-native', 'sequence', 'save-record', 'delete-record'].includes(action.kind)
     )
       throw Error('Invalid app action.');
@@ -494,6 +625,16 @@ export function parseAppComposition(source: string): AppComposition {
     if (action.kind === 'invoke-connector' || action.kind === 'invoke-native') {
       const ownerName = action.kind === 'invoke-connector' ? action.connector : action.plugin;
       const methodName = action.kind === 'invoke-connector' ? action.capability : action.method;
+      for (const rk of ['resultState', 'resultToneState'] as const) {
+        const rv = (action as Record<string, unknown>)[rk];
+        if (
+          rv !== undefined &&
+          (typeof rv !== 'string' ||
+            !Object.hasOwn(a.state, rv) ||
+            typeof a.state[rv] !== 'string')
+        )
+          throw Error('Result state needs a declared text state.');
+      }
       if (!safe(ownerName) || !safe(methodName))
         throw Error(
           action.kind === 'invoke-connector'
@@ -512,7 +653,9 @@ export function parseAppComposition(source: string): AppComposition {
               Object.keys(value).length === 1 &&
               ('state' in value
                 ? typeof value.state === 'string' && Object.hasOwn(a.state, value.state)
-                : 'value' in value
+                : 'row' in value
+                  ? safe((value as { row?: unknown }).row)
+                  : 'value' in value
                   ? scalar(value.value) || value.value === null
                   : false));
           if (!ok) throw Error('Connector payload values must be literals or declared state.');
@@ -544,6 +687,17 @@ export function parseAppComposition(source: string): AppComposition {
           )
             throw Error('Invalid form field schema.');
           ids.add(f.property);
+        }
+        if (action.patch !== undefined) {
+          if (action.steps !== undefined || !object(action.patch) ||
+            typeof action.patch.recordState !== 'string' ||
+            !Object.hasOwn(a.state, action.patch.recordState) ||
+            typeof a.state[action.patch.recordState] !== 'string' ||
+            !object(action.patch.values) ||
+            Object.keys(action.patch.values).length !== action.fields.length ||
+            action.fields.some((f) => !Object.hasOwn(action.patch!.values, f.property)) ||
+            !Object.values(action.patch.values).every((v) => recordLiteral(v)))
+            throw Error('Invalid record patch action.');
         }
       }
     }
@@ -634,7 +788,8 @@ function uiActionLeaves(
     action.kind === 'navigate' ||
     action.kind === 'set-state' ||
     action.kind === 'invoke-connector' ||
-    action.kind === 'invoke-native'
+    action.kind === 'invoke-native' ||
+    (action.kind === 'save-record' && action.patch !== undefined)
   )
     return [action];
   if (
@@ -657,12 +812,19 @@ export function connectorPayload(
   app: AppComposition,
   payload: Record<string, ConnectorPayloadValue> | undefined,
   state: Record<string, AppValue>,
+  row?: AppRowContext,
 ): Record<string, AppValue | null> {
   const result: Record<string, AppValue | null> = {};
   for (const [key, value] of Object.entries(payload ?? {})) {
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       if ('state' in value) {
         result[key] = state[String(value.state)] ?? '';
+      } else if ('row' in value) {
+        const prop = String((value as { row: string }).row);
+        const v = prop === 'id' ? row?.id : row?.values?.[prop];
+        if (v === undefined || v === null) result[key] = '';
+        else if (scalar(v)) result[key] = v;
+        else throw Error('Row payload needs a bounded scalar value.');
       } else {
         result[key] = (value as { value: AppValue | null }).value;
       }
@@ -678,32 +840,58 @@ export function appActionEffects(
   app: AppComposition,
   id: string,
   input: Record<string, AppValue> = {},
+  row?: AppRowContext,
 ) {
   let state = appState(app, input);
   let screen: string | undefined;
   const connectorCalls: ConnectorCall[] = [];
   const nativeCalls: NativeCall[] = [];
+  const recordCalls: RecordCall[] = [];
   for (const action of uiActionLeaves(app, id)) {
-    if (action.kind === 'set-state') state = updateAppState(app, state, action.state, action.value);
+    if (action.kind === 'set-state') {
+      if (action.value !== null && typeof action.value === 'object') {
+        const prop = action.value.row;
+        const v = prop === 'id' ? row?.id : row?.values?.[prop];
+        if (typeof v !== 'string')
+          throw Error('Row state needs a text row value from a row template.');
+        state = updateAppState(app, state, action.state, v);
+      } else state = updateAppState(app, state, action.state, action.value);
+    }
     else if (action.kind === 'navigate') screen = action.screen;
     else if (action.kind === 'invoke-connector')
       connectorCalls.push({
         connector: action.connector,
         capability: action.capability,
-        payload: connectorPayload(app, action.payload, state),
+        payload: connectorPayload(app, action.payload, state, row),
+        ...(action.resultState ? { resultState: action.resultState } : {}),
+        ...(action.resultToneState ? { resultToneState: action.resultToneState } : {}),
       });
     else if (action.kind === 'invoke-native')
       nativeCalls.push({
         plugin: action.plugin,
         method: action.method,
-        payload: connectorPayload(app, action.payload, state),
+        payload: connectorPayload(app, action.payload, state, row),
+        ...(action.resultState ? { resultState: action.resultState } : {}),
+        ...(action.resultToneState ? { resultToneState: action.resultToneState } : {}),
       });
+    else if (action.kind === 'save-record' && action.patch) {
+      const recId = String(state[action.patch.recordState] ?? '');
+      if (!recId) throw Error('Record patch needs a selected record.');
+      recordCalls.push({
+        action:
+          Object.entries(app.actions).find(([, v]) => v === action)?.[0] ?? '',
+        query: action.query,
+        id: recId,
+        values: { ...action.patch.values },
+      });
+    }
   }
   return {
     state,
     ...(screen ? { screen } : {}),
     ...(connectorCalls.length ? { connectorCalls } : {}),
     ...(nativeCalls.length ? { nativeCalls } : {}),
+    ...(recordCalls.length ? { recordCalls } : {}),
   };
 }
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -816,7 +1004,7 @@ export function appQueries(
         db.properties.some((p) => p.id === key && ['number', 'formula', 'rollup'].includes(p.type));
       if (q.sum && !numeric(q.sum))
         throw Error('Sum requires a native number or calculated property.');
-      if (q.sumScale && !numeric(q.sumScale))
+      if (q.sumScale && typeof q.sumScale === 'string' && !numeric(q.sumScale))
         throw Error('Scale requires a native number or calculated property.');
       const cell = (row: Database['rows'][number], key: string) => {
         const c = evaluate(q.path, db, row, key);
@@ -865,7 +1053,8 @@ export function appQueries(
         if (v !== null && v !== undefined && typeof v !== 'number')
           throw Error('Sum values must be numeric.');
         let scale = 1;
-        if (q.sumScale) {
+        if (typeof q.sumScale === 'number') scale = q.sumScale;
+        else if (q.sumScale) {
           const s = cell(row, q.sumScale);
           if (s !== null && s !== undefined && s !== '' && typeof s !== 'number')
             throw Error('Scale values must be numeric.');
@@ -1070,6 +1259,49 @@ export function resolveAppNode(
   )
     throw Error('Input must bind a declared text state.');
   if (
+    type === 'ui.switch' &&
+    !(definitionOnly && values['state'] === '') &&
+    (typeof app.state[String(values['state'])] !== 'boolean')
+  )
+    throw Error('Switch must bind a declared boolean state.');
+  if (type === 'ui.switch') {
+    const queryId = String(values['query'] ?? '');
+    if (queryId && !Object.hasOwn(app.queries, queryId))
+      throw Error('Switch query must name a declared query.');
+    if (queryId && !safe(String(values['field'] ?? '')))
+      throw Error('Switch field must name a boolean property.');
+    for (const k of ['onAction', 'offAction'] as const) {
+      const aid = String(values[k] ?? '');
+      if (aid && !Object.hasOwn(app.actions, aid))
+        throw Error('Switch toggle action must name a declared action.');
+    }
+  }
+  if (type === 'ui.status-row') {
+    for (const k of ['state', 'toneState']) {
+      const sv = String(values[k] ?? '');
+      if (sv && typeof app.state[sv] !== 'string')
+        throw Error('Status row state needs a declared text state.');
+    }
+  }
+  if (type === 'ui.button' && !definitionOnly) {
+    for (const k of ['form', 'focus'] as const) {
+      const targetId = String(values[k] ?? '');
+      if (!targetId) continue;
+      let target: AppNode | undefined;
+      const findTarget = (n: AppNode): void => {
+        if (n.id === targetId) target = n;
+        Object.values(n.slots ?? {})
+          .flat()
+          .forEach(findTarget);
+      };
+      app.screens.forEach((s) => findTarget(s.root));
+      if (!target) throw Error('Button ' + k + ' target is unavailable.');
+      const component = (target as AppNode).component;
+      if (!component.startsWith('preset:') && component !== 'ui.record-form')
+        throw Error('Button ' + k + ' target must be a record form.');
+    }
+  }
+  if (
     ['ui.records', 'ui.record-table'].includes(type) &&
     !(definitionOnly && values['query'] === '') &&
     !Object.hasOwn(app.queries, String(values['query']))
@@ -1091,6 +1323,11 @@ export function resolveAppNode(
   if (type === 'ui.record-form' && !(definitionOnly && values['action'] === '')) {
     const a = app.actions[String(values['action'])];
     if (!a || a.kind !== 'save-record') throw Error('Record form needs a save-record action.');
+    if (
+      values['recordState'] &&
+      typeof app.state[String(values['recordState'])] !== 'string'
+    )
+      throw Error('Record form state needs a declared text state.');
   }
   if (['ui.records', 'ui.record-table'].includes(type) && values['deleteAction']) {
     const a = app.actions[String(values['deleteAction'])];
@@ -1198,8 +1435,15 @@ export function resolveAppNode(
     if ((app.queries[String(values['query'])]?.limit ?? 25) > APP_ROW_LIMITS.pageRows)
       throw Error('Row templates support at most 50 rows per page.');
   }
+  // Validation/design previews use a query-only stub row; give the effects
+  // check a synthetic id so row-aware actions validate without real data.
+  // Runtime rows always carry id+values, so this never applies to them.
+  const validationRow =
+    row && row.id === undefined && row.values === undefined
+      ? { ...row, id: '__row__', values: {} }
+      : row;
   if (row && type === 'ui.button' && values['action'])
-    appActionEffects(app, String(values['action']), state);
+    appActionEffects(app, String(values['action']), state, validationRow);
   for (const key of Object.keys(node.slots ?? {}))
     if (!APP_COMPONENTS[type]?.slots.includes(key))
       throw Error('Unsupported component slot: ' + key);
@@ -1220,7 +1464,7 @@ export function resolveAppNode(
         }
         if (n.tag === 'Value' && !Object.hasOwn(values, n.attrs?.['property'] ?? ''))
           throw Error('JSX references an undeclared property.');
-        if (row && n.tag === 'Button') appActionEffects(app, n.attrs?.['action'] ?? '', state);
+        if (row && n.tag === 'Button') appActionEffects(app, n.attrs?.['action'] ?? '', state, validationRow);
         if (n.tag === 'Button' && !Object.hasOwn(app.actions, n.attrs?.['action'] ?? ''))
           throw Error('JSX action is unavailable.');
         walk(n.children ?? []);
@@ -1279,7 +1523,7 @@ export function validateAppComposition(source: string, files: Record<string, str
   for (const a of Object.values(app.actions))
     if (a.kind === 'save-record') {
       const q = queries[a.query];
-      if (!a.fields.some((f) => f.property === q.titleProperty))
+      if (!a.patch && !a.fields.some((f) => f.property === q.titleProperty))
         throw Error('A save action must include the title property.');
       for (const f of a.fields) {
         const p = q.properties.find((p) => p.id === f.property);

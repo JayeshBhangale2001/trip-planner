@@ -327,4 +327,54 @@ public sealed class WalletSmsSyncTests
         Assert.Equal("Review", transfer["status"]!.GetValue<string>());
         Assert.Null(transfer["syncmarker"]);
     }
+
+    private static async Task WriteSettingsAsync(Rig rig, bool autoSync, bool reviewFirst)
+    {
+        var database = JsonNode.Parse(WalletSmsSchema.SettingsDatabaseJson())!.AsObject();
+        var values = database["rows"]!.AsArray()[0]!["values"]!.AsObject();
+        values["autosync"] = autoSync;
+        values["reviewfirst"] = reviewFirst;
+        await rig.Vault.WriteTextAsync(SmsIngestService.DefaultVault, SmsIngestService.SettingsPath, database.ToJsonString(), null, null, true, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AutoSync_disabled_setting_is_no_op()
+    {
+        await using var t = await TestVault.Open();
+        var rig = await RigAsync(t, Subject());
+        await SeedExpenseAsync(rig);
+        await WriteSettingsAsync(rig, autoSync: false, reviewFirst: true);
+        await ConnectAndGrantAsync(rig, "create-record");
+
+        var outcome = await rig.Sync.AutoSyncAsync(null, 50, CancellationToken.None);
+
+        Assert.False(outcome.AutoSyncEnabled);
+        Assert.True(outcome.ReviewFirst);
+        Assert.Equal(0, outcome.Attempted);
+        Assert.Empty(outcome.Results);
+        var values = await ReadValuesAsync(rig, "tx-1");
+        Assert.Equal("Review", values["status"]!.GetValue<string>());
+        Assert.Null(values["syncmarker"]);
+    }
+
+    [Fact]
+    public async Task AutoSync_sweeps_queued_expenses_when_review_first_off()
+    {
+        await using var t = await TestVault.Open();
+        var rig = await RigAsync(t, Subject());
+        await SeedExpenseAsync(rig, "tx-1", true, new TxValuesOverride(TxValues(status: "Queued")));
+        await WriteSettingsAsync(rig, autoSync: true, reviewFirst: false);
+        await ConnectAndGrantAsync(rig, "create-record");
+        rig.Handler.Responses.Enqueue(_ => Json("""{"records":[]}"""));
+        rig.Handler.Responses.Enqueue(_ => Json("""{"results":[{"inputIndex":0,"id":"rec-auto"}]}"""));
+
+        var outcome = await rig.Sync.AutoSyncAsync(null, 50, CancellationToken.None);
+
+        Assert.True(outcome.AutoSyncEnabled);
+        Assert.False(outcome.ReviewFirst);
+        Assert.Equal(1, outcome.Attempted);
+        Assert.Equal(1, outcome.Synced);
+        var values = await ReadValuesAsync(rig, "tx-1");
+        Assert.Equal("Synced", values["status"]!.GetValue<string>());
+    }
 }

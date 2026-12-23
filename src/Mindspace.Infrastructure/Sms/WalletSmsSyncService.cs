@@ -20,7 +20,9 @@ public sealed record WalletSmsAutoSyncOutcome(
     int Synced,
     int Uncertain,
     int Review,
-    IReadOnlyList<WalletSmsSyncOutcome> Results);
+    IReadOnlyList<WalletSmsSyncOutcome> Results,
+    bool AutoSyncEnabled = true,
+    bool ReviewFirst = true);
 
 /// <summary>
 /// Posts one reviewed Wallet SMS transaction to Wallet by BudgetBakers through the
@@ -181,6 +183,11 @@ public sealed class WalletSmsSyncService(VaultService vaults, ConnectorService c
         var vault = string.IsNullOrWhiteSpace(vaultName) ? SmsIngestService.DefaultVault : vaultName.Trim();
         var cap = Math.Clamp(maxItems <= 0 ? AutoSyncCap : maxItems, 1, 500);
 
+        var settings = await WalletSmsSchema.LoadSettingsAsync(vaults, vault, ct);
+        if (!settings.AutoSync)
+            return new WalletSmsAutoSyncOutcome(vault, 0, 0, 0, 0, [],
+                AutoSyncEnabled: false, ReviewFirst: settings.ReviewFirst);
+
         var mappings = await LoadMappingsAsync(vault, ct);
         var file = await vaults.ReadAsync(vault, SmsIngestService.TransactionsPath, ct);
         var database = JsonNode.Parse(file.Text ?? "{}")!.AsObject();
@@ -190,7 +197,7 @@ public sealed class WalletSmsSyncService(VaultService vaults, ConnectorService c
             var values = row?["values"]?.AsObject();
             var rowId = row?["id"]?.GetValue<string>();
             if (values is null || string.IsNullOrWhiteSpace(rowId)) continue;
-            if (!string.Equals(Text(values, "status"), "Review", StringComparison.Ordinal)) continue;
+            if (Text(values, "status") is not ("Review" or "Queued")) continue;
             if (!string.Equals(Text(values, "kind"), "expense", StringComparison.OrdinalIgnoreCase)) continue;
             if (Long(values, "amountminor") is not > 0) continue;
             var accountKey = Text(values, "accountkey");
@@ -209,7 +216,9 @@ public sealed class WalletSmsSyncService(VaultService vaults, ConnectorService c
             results.Count(r => r.Status == "Synced"),
             results.Count(r => r.Status == "Uncertain"),
             results.Count(r => r.Status == "Review"),
-            results);
+            results,
+            AutoSyncEnabled: settings.AutoSync,
+            ReviewFirst: settings.ReviewFirst);
     }
 
     private sealed record Route(string Action, JsonObject? Payload, string? BlockedReason, string? BlockedDetail);

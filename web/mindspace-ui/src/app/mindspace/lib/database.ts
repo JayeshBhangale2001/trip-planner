@@ -65,6 +65,8 @@ export interface DbProperty {
   aggregate?: 'count' | 'count-values' | 'sum' | 'average' | 'median' | 'min' | 'max' | 'range' | 'earliest' | 'latest' | 'checked' | 'unchecked' | 'percent-checked' | 'percent-unchecked' | 'show';
   /** Number display format slug (see NUMBER_FORMATS); display only, stored value keeps full precision. */
   numberFormat?: string;
+  /** Display-only divisor (e.g. 100 for paise/minor units); stored value unchanged. */
+  numberScale?: number;
   /** Peek-header placement (P-03): inline header (default), right sidebar panel, or under Show more. */
   placement?: 'header' | 'sidebar' | 'hidden';
   /** Date display tokens (verify-live A1913343 §1); schema-side display config only, stored value unchanged. Date types only. */
@@ -247,19 +249,21 @@ export const SUMMARY_AGGREGATE_LABELS: Record<DbSummaryAggregate, string> = {
 export const NUMBER_FORMATS: string[] = ['number','number_with_commas','percent','dollar','australian_dollar','canadian_dollar','singapore_dollar','euro','pound','yen','ruble','rupee','won','yuan','real','lira','rupiah','franc','hong_kong_dollar','new_zealand_dollar','krona','norwegian_krone','mexican_peso','rand','new_taiwan_dollar','danish_krone','zloty','baht','forint','koruna','shekel','chilean_peso','philippine_peso','dirham','colombian_peso','riyal','ringgit','leu','argentine_peso','uruguayan_peso','peruvian_sol','vietnamese_dong','pakistani_rupee','nigerian_naira','bitcoin'];
 const NUMBER_FORMAT_CURRENCY: Record<string, string> = { dollar: 'USD', australian_dollar: 'AUD', canadian_dollar: 'CAD', singapore_dollar: 'SGD', euro: 'EUR', pound: 'GBP', yen: 'JPY', ruble: 'RUB', rupee: 'INR', won: 'KRW', yuan: 'CNY', real: 'BRL', lira: 'TRY', rupiah: 'IDR', franc: 'CHF', hong_kong_dollar: 'HKD', new_zealand_dollar: 'NZD', krona: 'SEK', norwegian_krone: 'NOK', mexican_peso: 'MXN', rand: 'ZAR', new_taiwan_dollar: 'TWD', danish_krone: 'DKK', zloty: 'PLN', baht: 'THB', forint: 'HUF', koruna: 'CZK', shekel: 'ILS', chilean_peso: 'CLP', philippine_peso: 'PHP', dirham: 'AED', colombian_peso: 'COP', riyal: 'SAR', ringgit: 'MYR', leu: 'RON', argentine_peso: 'ARS', uruguayan_peso: 'UYU', peruvian_sol: 'PEN', vietnamese_dong: 'VND', pakistani_rupee: 'PKR', nigerian_naira: 'NGN' };
 /** Display-format a number cell. Percent takes a fraction (0.25 -> 25%); currencies group via Intl; the underlying value is never rounded here. */
-export function formatNumberValue(value: number, format?: string): string {
+export function formatNumberValue(value: number, format?: string, scale?: number): string {
   if (!Number.isFinite(value)) return '';
+  const scaled = scale !== undefined && Number.isFinite(scale) && scale > 0 ? value / scale : value;
   if (format === 'percent')
-    return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(value);
+    return new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 }).format(scaled);
   if (format === 'bitcoin')
-    return '\u20bf' + new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+    return '\u20bf' + new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(scaled);
   const currency = format ? NUMBER_FORMAT_CURRENCY[format] : undefined;
   if (currency) {
     try {
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
+      const maxFractionDigits = scale !== undefined ? (Number.isInteger(scaled) ? 0 : 2) : 2;
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: maxFractionDigits }).format(scaled);
     } catch { /* fall through to grouped number */ }
   }
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(value);
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(scaled);
 }
 export const FILTER_OPERATORS: DbFilter['operator'][] = ['contains', 'not-contains', 'equals', 'not-equals', 'gt', 'lt', 'empty', 'not-empty'];
 export const FILTER_OPERATOR_LABELS: Record<DbFilter['operator'], string> = {
@@ -440,7 +444,9 @@ export function parseDatabase(source: string): Database {
               (a.variables !== undefined && (!a.variables || typeof a.variables !== 'object' || Array.isArray(a.variables) || Object.values(a.variables).some((v) => typeof v !== 'string')))))) ||
         (p.placement !== undefined && !['header', 'sidebar', 'hidden'].includes(p.placement)) ||
         (p.numberFormat !== undefined &&
-          (p.type !== 'number' || !NUMBER_FORMATS.includes(p.numberFormat))),
+          (p.type !== 'number' || !NUMBER_FORMATS.includes(p.numberFormat))) ||
+        (p.numberScale !== undefined &&
+          (p.type !== 'number' || typeof p.numberScale !== 'number' || !Number.isFinite(p.numberScale) || p.numberScale == 0)),
     )
   )
     throw Error('Invalid property placement or number format.');

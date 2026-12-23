@@ -268,6 +268,44 @@ describe('generic invoke-connector actions', () => {
     ]);
   });
 
+  it('selects the tapped row then navigates to detail for review-row', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const effects = appActionEffects(
+      starter.app,
+      'review-row',
+      { selectedId: '', txPage: 0, histPage: 0, mapPage: 0, smsDeviceToken: '' },
+      { query: 'review', id: 'tx-42', values: { name: 'DMart Avenue', amountminor: 164600 } },
+    );
+    expect(effects.state.selectedId).toBe('tx-42');
+    expect(effects.screen).toBe('detail');
+    expect(() =>
+      appActionEffects(starter.app, 'review-row', {
+        selectedId: '',
+        txPage: 0,
+        histPage: 0,
+        mapPage: 0,
+        smsDeviceToken: '',
+      }),
+    ).toThrow('Row state');
+  });
+
+  it('rejects screen badges and recordState that do not resolve', async () => {
+    const { walletSmsStarter } = await import('./app-templates');
+    const starter = walletSmsStarter();
+    const files = Object.fromEntries(starter.files.map((f) => [f.path, f.text]));
+    const badBadge = JSON.parse(JSON.stringify(starter.app));
+    badBadge.screens[0].badge = { query: 'missing', field: 'count' };
+    expect(() => validateAppComposition(JSON.stringify(badBadge), files)).toThrow('badge');
+    const badState = JSON.parse(JSON.stringify(starter.app));
+    const detail = badState.screens.find((s: { id: string }) => s.id === 'detail');
+    const form = detail.root.slots.content.find((n: { id: string }) => n.id === 'review-form');
+    form.props.recordState = 'missingState';
+    expect(() => validateAppComposition(JSON.stringify(badState), files)).toThrow(
+      'declared text state',
+    );
+  });
+
   it('rejects payload state that the app does not declare', async () => {
     const { walletSmsStarter } = await import('./app-templates');
     const starter = walletSmsStarter();
