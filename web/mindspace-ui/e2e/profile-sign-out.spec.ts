@@ -21,7 +21,7 @@ for (const mobile of [false, true]) {
     await page.route('**/api/**', async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === '/api/auth/status') return route.fulfill({ json: { enabled: true } });
+      if (path === '/api/auth/ready') return route.fulfill({ json: { enabled: true, ready: true } });
       if (request.headers()['authorization'] !== `Bearer ${token}`) return route.fulfill({ status: 401 });
       const vault = { id: 'profile-fixture', name: 'Mindspace', revision: 1 };
       if (path === '/api/session') return route.fulfill({ json: { name: 'Server token', isAdmin: false } });

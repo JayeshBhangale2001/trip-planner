@@ -25,6 +25,29 @@ public sealed class SharedAuthApi(HttpClient client, IConfiguration configuratio
     public Task<AuthReply<AuthTokens>> RefreshAsync(string refreshToken, CancellationToken ct)
         => SendAsync<AuthTokens>(HttpMethod.Post, "auth/refresh", new { refreshToken, client = "mindspace" }, null, ct);
 
+    /// <summary>Checks the identity endpoint with a deliberately invalid bearer; it never uses a user session.</summary>
+    public async Task<bool> IsReachableAsync(CancellationToken ct)
+    {
+        if (origin is null) return false;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, "auth/mindspace/session"));
+            request.Headers.Authorization = new("Bearer", "mindspace-readiness-probe-intentionally-invalid-token");
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            return response.IsSuccessStatusCode || response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+        }
+        catch (HttpRequestException)
+        {
+            logger.LogWarning("Shared sign-in readiness probe could not connect to the account service.");
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Shared sign-in readiness probe exceeded its request timeout.");
+            return false;
+        }
+    }
+
     public async Task LogoutAsync(string refreshToken, CancellationToken ct)
     {
         await SendAsync<object>(HttpMethod.Post, "auth/logout", new { refreshToken, client = "mindspace" }, null, ct);

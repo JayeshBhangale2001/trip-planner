@@ -9,7 +9,7 @@ async function openConnectors(page: Page, mobile: boolean) {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
-    if (path === '/api/auth/status') return route.fulfill({ json: { enabled: true } });
+    if (path === '/api/auth/ready') return route.fulfill({ json: { enabled: true, ready: true } });
     if (path === '/api/auth/login' || path === '/api/auth/refresh')
       return route.fulfill({ json: { tokens: { accessToken: 'test-access', expiresIn: 3600 } } });
     if (path === '/api/session') return route.fulfill({ json: { name: 'Test account', account: true, isAdmin: false } });

@@ -22,6 +22,14 @@ const headings: Record<View, string> = {
   imports: [IconComponent],
   styleUrl: './account-sign-in.component.scss',
   template: `
+    @if (availability() === 'checking' || availability() === 'waking') {
+      <section class="sign-in-card" role="status" aria-live="polite" aria-busy="true">
+        <p class="sign-in-brand">Mindspace</p>
+        <p class="sign-in-status"><span class="sign-in-spinner" aria-hidden="true"></span>
+          {{ availability() === 'checking' ? 'Checking the sign-in service…' : 'Waking the sign-in service…' }}
+        </p>
+      </section>
+    } @else {
     <section class="sign-in-card" aria-labelledby="sign-in-title">
       @if (view() !== 'methods') {
         <button type="button" class="sign-in-back" [disabled]="pending() !== null" (click)="show('methods')">
@@ -37,10 +45,8 @@ const headings: Record<View, string> = {
             <button type="button" class="sign-in-method" (click)="show('email')">
               <app-icon name="mail" /> <span>Sign in with email</span><app-icon name="chevron-right" />
             </button>
-          } @else if (availability() === 'checking') {
-            <p class="sign-in-status" role="status"><span class="sign-in-spinner" aria-hidden="true"></span> Checking sign-in methods…</p>
           }
-          @if (accountsOnly() && availability() === 'disabled') { <p role="alert">Account sign-in is unavailable on this server.</p> }
+          @if (availability() === 'disabled') { <p class="sign-in-hint" role="status">Shared account sign-in is not configured on this server.</p> }
           @if (!accountsOnly()) {
           <button type="button" class="sign-in-method" (click)="show('token')">
             <app-icon name="lock" /> <span>Use a server token</span><app-icon name="chevron-right" />
@@ -134,6 +140,7 @@ const headings: Record<View, string> = {
       }
       @if (error()) { <p class="sign-in-error" role="alert">{{ error() }}</p> }
     </section>
+    }
   `
 })
 export class AccountSignInComponent {
@@ -144,7 +151,7 @@ export class AccountSignInComponent {
   readonly connectToken = input.required<(token: string, server: string) => Promise<void>>();
 
   protected readonly auth = inject(AuthService);
-  protected readonly availability = signal<'checking' | 'enabled' | 'disabled'>('checking');
+  protected readonly availability = signal<'checking' | 'enabled' | 'disabled' | 'waking'>('checking');
   protected readonly view = signal<View>('methods');
   protected readonly heading = computed(() => headings[this.view()]);
   protected readonly pending = signal<Action | null>(null);
@@ -159,11 +166,19 @@ export class AccountSignInComponent {
     effect(onCleanup => {
       const endpoint = this.authEndpoint();
       let active = true;
+      let retry: ReturnType<typeof setTimeout> | undefined;
       this.availability.set('checking');
-      void this.auth.available(endpoint).then(enabled => {
-        if (active) this.availability.set(enabled ? 'enabled' : 'disabled');
+      const check = async () => {
+        const state = await this.auth.available(endpoint);
+        if (!active) return;
+        this.availability.set(state);
+        if (state === 'waking') retry = setTimeout(() => void check(), 5_000);
+      };
+      void check();
+      onCleanup(() => {
+        active = false;
+        if (retry !== undefined) clearTimeout(retry);
       });
-      onCleanup(() => { active = false; });
     });
   }
 

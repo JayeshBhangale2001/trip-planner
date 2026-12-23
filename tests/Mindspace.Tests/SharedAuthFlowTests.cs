@@ -42,6 +42,15 @@ public sealed class SharedAuthFlowTests
         using var rejected = await client.PostAsJsonAsync("/api/auth/login", loginBody);
         Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
 
+        using var readiness = await client.GetAsync("/api/auth/ready");
+        Assert.Equal(HttpStatusCode.OK, readiness.StatusCode);
+        Assert.Equal("no-store", readiness.Headers.CacheControl.ToString());
+        using (var status = JsonDocument.Parse(await readiness.Content.ReadAsStringAsync()))
+        {
+            Assert.True(status.RootElement.GetProperty("enabled").GetBoolean());
+            Assert.True(status.RootElement.GetProperty("ready").GetBoolean());
+        }
+
         client.DefaultRequestHeaders.Add("X-Mindspace-Auth", "web");
         using var login = await client.PostAsJsonAsync("/api/auth/login", loginBody);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -54,6 +63,21 @@ public sealed class SharedAuthFlowTests
         using var refreshed = await client.PostAsJsonAsync("/api/auth/refresh", new { });
         Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
         Assert.DoesNotContain("rotated-refresh", await refreshed.Content.ReadAsStringAsync());
+        var rotatedCookie = Assert.Single(refreshed.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("rotated-refresh", rotatedCookie);
+
+        using var nativeClient = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        nativeClient.DefaultRequestHeaders.Add("X-Mindspace-Auth", "native");
+        nativeClient.DefaultRequestHeaders.Add("Origin", "https://localhost");
+        using var nativeLogin = await nativeClient.PostAsJsonAsync("/api/auth/login", loginBody);
+        Assert.Equal(HttpStatusCode.OK, nativeLogin.StatusCode);
+        Assert.False(nativeLogin.Headers.TryGetValues("Set-Cookie", out _));
+        using var nativeLoginBody = JsonDocument.Parse(await nativeLogin.Content.ReadAsStringAsync());
+        Assert.Equal("first-refresh", nativeLoginBody.RootElement.GetProperty("tokens").GetProperty("refreshToken").GetString());
+        using var nativeRefresh = await nativeClient.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = "first-refresh" });
+        Assert.Equal(HttpStatusCode.OK, nativeRefresh.StatusCode);
+        using var nativeRefreshBody = JsonDocument.Parse(await nativeRefresh.Content.ReadAsStringAsync());
+        Assert.Equal("rotated-refresh", nativeRefreshBody.RootElement.GetProperty("tokens").GetProperty("refreshToken").GetString());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "eyJfixture.session.signature");
         using var vault = await client.GetAsync("/api/vault/snapshot");
         Assert.Equal(HttpStatusCode.OK, vault.StatusCode);
@@ -93,6 +117,8 @@ public sealed class SharedAuthFlowTests
                     Assert.Contains("first-refresh", await request.Content!.ReadAsStringAsync(cancellationToken));
                     return Reply(new { accessToken = "eyJfixture.session.signature", refreshToken = "rotated-refresh", expiresIn = 900 });
                 case "/auth/mindspace/session":
+                    if (request.Headers.Authorization?.Parameter == "mindspace-readiness-probe-intentionally-invalid-token")
+                        return new HttpResponseMessage(HttpStatusCode.Unauthorized);
                     if (request.Headers.Authorization?.Parameter == "eyJguest.session.signature")
                         return Reply(new { subject = "guest-2", email = "guest@example.test", name = "Guest", expiresAt = DateTimeOffset.UtcNow.AddMinutes(15) });
                     Assert.Equal("eyJfixture.session.signature", request.Headers.Authorization?.Parameter);

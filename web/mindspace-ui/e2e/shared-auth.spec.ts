@@ -16,7 +16,7 @@ test('an account can verify its email, share a vault and open an invitation', as
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname;
-      if (path === '/api/auth/status') return route.fulfill({ json: { enabled: true } });
+      if (path === '/api/auth/ready') return route.fulfill({ json: { enabled: true, ready: true } });
       if (path === '/api/auth/register') {
         expect(request.postDataJSON()).toMatchObject({ email: 'owner@example.test' });
         return route.fulfill({ json: { verification: {

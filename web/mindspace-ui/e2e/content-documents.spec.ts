@@ -31,7 +31,7 @@ for (const mobile of [false, true])
         drawingWrites.push(route.request().postData() ?? '');
         return route.fulfill({ json: { path: u.searchParams.get('path'), revision: 2 } });
       }
-      if (p === '/api/auth/status') return route.fulfill({ json: { enabled: false } });
+      if (p === '/api/auth/ready') return route.fulfill({ json: { enabled: false, ready: false } });
       if (p === '/api/session') return route.fulfill({ json: { name: 'Test', isAdmin: true } });
       if (p === '/api/vaults') return route.fulfill({ json: [{ ...vault, files: 4 }] });
       if (p === '/api/vault/snapshot')

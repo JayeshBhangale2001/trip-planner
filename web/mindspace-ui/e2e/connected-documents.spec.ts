@@ -102,7 +102,7 @@ async function setup(page: Page, mobile: boolean, count = 2) {
       u = new URL(req.url()),
       p = u.pathname,
       vault = { id: 'test', name: 'Explore', displayName: 'Explore', revision: 1 };
-    if (p === '/api/auth/status') return r.fulfill({ json: { enabled: false } });
+    if (p === '/api/auth/ready') return r.fulfill({ json: { enabled: false, ready: false } });
     if (p === '/api/session') return r.fulfill({ json: { name: 'Test', isAdmin: true } });
     if (p === '/api/vaults') return r.fulfill({ json: [{ ...vault, files: files.size }] });
     if (p === '/api/vault/snapshot')

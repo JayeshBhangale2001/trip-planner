@@ -78,13 +78,17 @@ export class AuthService {
     try { await this.refresh(); } catch { /* The user can retry sign-in when the service recovers. */ }
   }
 
-  async available(server = currentApiBase()): Promise<boolean> {
-    if (!this.canUse(server)) return false;
+  async available(server = currentApiBase()): Promise<'enabled' | 'disabled' | 'waking'> {
+    if (!this.canUse(server)) return 'disabled';
     try {
-      const response = await fetch(this.endpoint(server, 'status'));
-      return response.ok && (await response.json() as { enabled?: boolean }).enabled === true;
+      const response = await fetch(this.endpoint(server, 'ready'), { cache: 'no-store' });
+      if (!response.ok) return 'waking';
+      const status = await response.json() as { enabled?: boolean; ready?: boolean };
+      if (status.enabled === false) return 'disabled';
+      return status.enabled === true && status.ready === true ? 'enabled' : 'waking';
     } catch {
-      return false;
+      // A service that is waking or temporarily unreachable is not the same as a disabled sign-in setup.
+      return 'waking';
     }
   }
 
