@@ -7,7 +7,8 @@ using Mindspace.Infrastructure.Vault;
 namespace Mindspace.Tests;
 
 /// <summary>The C# MCP install recipe (prepare_wallet_sms_install) mirrored against
-/// the shared TS starter: fresh plan creates the five Wallet SMS databases, the app
+/// the shared TS starter: fresh plan creates the six Wallet SMS databases, the Wallet component
+/// presets, the app
 /// and the registry entry; a re-plan refuses and leaves existing rows untouched.</summary>
 public sealed class WalletSmsTemplateTests
 {
@@ -33,6 +34,15 @@ public sealed class WalletSmsTemplateTests
                 "Wallet SMS/MerchantCategories.database.json",
                 "Wallet SMS/Templates.database.json",
                 "Wallet SMS/Devices.database.json",
+                "Wallet SMS/Settings.database.json",
+                "Components/Wallet/Merchant title.app-component.json",
+                "Components/Wallet/Amount value.app-component.json",
+                "Components/Wallet/Category value.app-component.json",
+                "Components/Wallet/Date value.app-component.json",
+                "Components/Wallet/Status value.app-component.json",
+                "Components/Wallet/Review button.app-component.json",
+                "Components/Wallet/Needs review metric.app-component.json",
+                "Components/Wallet/Synced metric.app-component.json",
                 "Apps/WalletSms.app.json",
                 "Mindspace.apps.json",
             ],

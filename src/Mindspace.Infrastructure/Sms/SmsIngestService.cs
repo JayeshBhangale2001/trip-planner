@@ -139,8 +139,10 @@ public sealed class SmsIngestService(AppDbContext db, VaultService vaults, Vault
             {
                 var values = row?["values"]?.AsObject();
                 if (values is not null && values["fingerprint"]?.GetValue<string>() == parsed.Fingerprint)
+                {
                     var existingStatus = values["status"] is JsonValue statusValue && statusValue.TryGetValue<string>(out var existingStatusText) ? existingStatusText : landingStatus;
                     return new SmsIngestOutcome("duplicate", parsed.Fingerprint, existingStatus, parsed.Kind, parsed.AmountMinor, parsed.Merchant, parsed.AccountKey, parsed.Reference, parsed.TransactionDate, row?["id"]?.GetValue<string>(), parsed.Reasons);
+                }
             }
             var title = !string.IsNullOrWhiteSpace(parsed.Merchant) ? parsed.Merchant! : sender;
             var created = receivedAt.ToString("yyyy-MM-dd");
